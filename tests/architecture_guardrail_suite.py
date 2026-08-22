@@ -47,6 +47,9 @@ Guardrails implemented here:
    semaphore, one process sweeper startup, match-before-registry lock ordering,
    and no cleanup leases or chat-based activity refresh.
 
+9. Test-runner status output: PASS/FAIL colors are interactive-TTY-only, while
+   non-TTY, NO_COLOR, and TERM=dumb output preserves the exact plain wording.
+
 Design notes / limitations:
 
 * These checks are deliberately conservative. They catch the *obvious* bad
@@ -70,9 +73,11 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
+from unittest import mock
 
 import path_discovery
 import run_all_tests
+import terminal_output
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -2496,6 +2501,71 @@ def guardrail_aggregate_runner_failure_semantics() -> Tuple[bool, str]:
 
 
 # =========================================================================== #
+# Test-runner terminal output contract.
+# =========================================================================== #
+
+
+def guardrail_terminal_output_color_contract() -> Tuple[bool, str]:
+    """Status colors are TTY-only and preserve exact captured output."""
+    problems: List[str] = []
+
+    class _TTYBuffer(io.StringIO):
+        def isatty(self) -> bool:
+            return True
+
+    def status_tokens(stream: io.StringIO, environment: Dict[str, str]) -> Tuple[str, str]:
+        with mock.patch.dict(os.environ, environment, clear=True):
+            with contextlib.redirect_stdout(stream):
+                return terminal_output.pass_text(), terminal_output.fail_text()
+
+    pass_token, fail_token = status_tokens(_TTYBuffer(), {"TERM": "xterm-256color"})
+    if pass_token != "\033[32mPASS\033[0m":
+        problems.append(f"Interactive PASS token was {pass_token!r}; expected ANSI green.")
+    if fail_token != "\033[31mFAIL\033[0m":
+        problems.append(f"Interactive FAIL token was {fail_token!r}; expected ANSI red.")
+
+    pass_token, fail_token = status_tokens(io.StringIO(), {"TERM": "xterm-256color"})
+    if (pass_token, fail_token) != ("PASS", "FAIL"):
+        problems.append("Non-TTY status tokens must remain exactly plain PASS and FAIL.")
+
+    pass_token, fail_token = status_tokens(
+        _TTYBuffer(),
+        {"TERM": "xterm-256color", "NO_COLOR": ""},
+    )
+    if (pass_token, fail_token) != ("PASS", "FAIL"):
+        problems.append("The presence of NO_COLOR must disable status colors.")
+
+    pass_token, fail_token = status_tokens(_TTYBuffer(), {"TERM": "dumb"})
+    if (pass_token, fail_token) != ("PASS", "FAIL"):
+        problems.append("TERM=dumb must disable status colors.")
+
+    captured = io.StringIO()
+    with mock.patch.dict(os.environ, {"TERM": "xterm-256color"}, clear=True):
+        with contextlib.redirect_stdout(captured):
+            print(f"{terminal_output.pass_text()}: scenario_name")
+            print(f"{terminal_output.fail_text()}: scenario_name -> failure reason")
+    captured_output = captured.getvalue()
+    expected_output = (
+        "PASS: scenario_name\n"
+        "FAIL: scenario_name -> failure reason\n"
+    )
+    if "\x1b[" in captured_output:
+        problems.append("Captured non-TTY status output contained an ANSI escape sequence.")
+    if captured_output != expected_output:
+        problems.append(
+            f"Captured status wording was {captured_output!r}; expected {expected_output!r}."
+        )
+
+    if problems:
+        return False, "; ".join(problems)
+
+    return True, (
+        "PASS is green and FAIL is red only on an interactive TTY; non-TTY output, "
+        "NO_COLOR, and TERM=dumb remain escape-free with exact legacy wording."
+    )
+
+
+# =========================================================================== #
 # Runner plumbing (mirrors the other suites' run_all() contract).
 # =========================================================================== #
 
@@ -3132,6 +3202,10 @@ _GUARDRAILS: Tuple[Tuple[str, Callable[[], Tuple[bool, str]]], ...] = (
     (
         "guardrail_aggregate_runner_failure_semantics",
         guardrail_aggregate_runner_failure_semantics,
+    ),
+    (
+        "guardrail_terminal_output_color_contract",
+        guardrail_terminal_output_color_contract,
     ),
 )
 
