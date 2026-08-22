@@ -39,7 +39,7 @@ MAX_ITEM_ID_CHARACTERS = 150
 MAX_EQUIPMENT_SLOT_CHARACTERS = 32
 MAX_CHAT_CHARACTERS = 500
 MAX_PREP_TOP_LEVEL_FIELDS = 2
-MAX_ACTION_TOP_LEVEL_FIELDS = 1
+MAX_ACTION_TOP_LEVEL_FIELDS = 2
 MAX_EQUIPMENT_FIELDS = 3
 
 _PREP_FIELDS = frozenset({"class_id", "items"})
@@ -51,6 +51,7 @@ MATCH_SETUP_FAILED_MESSAGE = "Match setup failed. Queue again to continue."
 MATCH_SETUP_INTERRUPTED_MESSAGE = (
     "Match setup was interrupted. Queue again to continue."
 )
+TURN_RESOLUTION_FAILED_MESSAGE = "Turn resolution failed. Duel closed."
 
 logger = logging.getLogger(__name__)
 
@@ -112,9 +113,9 @@ def _parse_action_payload(payload):
         raise ValueError("Invalid action submission.")
     if len(payload) > MAX_ACTION_TOP_LEVEL_FIELDS:
         raise ValueError("Unknown action field.")
-    if any(key != "ability_id" for key in payload):
+    if any(key not in {"ability_id", "turn"} for key in payload):
         raise ValueError("Unknown action field.")
-    if set(payload) != {"ability_id"}:
+    if set(payload) != {"ability_id", "turn"}:
         raise ValueError("Invalid action submission.")
 
     raw_ability_id = payload["ability_id"]
@@ -126,7 +127,15 @@ def _parse_action_payload(payload):
     action = resolver.normalize_player_action({"ability_id": raw_ability_id})
     if action["ability_id"] not in ABILITIES:
         raise ValueError("Unknown ability.")
-    return action
+
+    submitted_turn = payload["turn"]
+    if (
+        isinstance(submitted_turn, bool)
+        or not isinstance(submitted_turn, int)
+        or submitted_turn < 0
+    ):
+        raise ValueError("Invalid action turn.")
+    return action, submitted_turn
 
 
 def _parse_chat_payload(payload):
@@ -1027,11 +1036,12 @@ def register_duel_socket_handlers(socketio):
 
         payload = payload_args[0]
         try:
-            action = _parse_action_payload(payload)
+            action, submitted_turn = _parse_action_payload(payload)
         except ValueError as exc:
             emit("duel_system", str(exc))
             return
         ability_id = action["ability_id"]
+        detached = None
         with match.turn_lock:
             if not state.is_registered_match(match, sid=sid):
                 emit("duel_system", "Not in a duel.")
@@ -1039,10 +1049,13 @@ def register_duel_socket_handlers(socketio):
             if match.phase != "combat":
                 emit("duel_system", "Prep phase: choose class/items before combat.")
                 return
-            first_submission = sid not in match.submitted
-            resolver.submit_action(match, sid, action)
-            if first_submission:
-                match.last_gameplay_activity_at = state.current_monotonic_time()
+            if submitted_turn != match.turn:
+                emit("duel_system", "Action is no longer valid for the current turn.")
+                return
+            if not resolver.submit_action(match, sid, action):
+                emit("duel_system", "Action already submitted for this turn.")
+                return
+            match.last_gameplay_activity_at = state.current_monotonic_time()
             ability_name = ABILITIES.get(ability_id, {}).get("name", ability_id)
             cooldown_remaining = 0
             ps = match.state.get(sid)
@@ -1053,22 +1066,32 @@ def register_duel_socket_handlers(socketio):
             else:
                 emit("duel_system", f"🛡️ Action received. {ability_name}")
 
-            if resolver.ready_to_resolve(match) and not match.turn_in_progress:
-                payload_key = resolver.resolution_key(match)
-                if payload_key != match.last_resolved_key:
-                    match.turn_in_progress = True
-                    try:
-                        resolver.resolve_turn(match)
-                    except Exception:
-                        match.turn_in_progress = False
-                        emit("duel_system", "Turn resolution failed. Please submit your action again.")
-                        raise
+            try:
+                resolved = resolver.resolve_turn(match)
+            except Exception:
+                logger.exception("Turn resolution failed for room %s", match.room_id)
+                detached = state.detach_match_if_current(
+                    match,
+                    reason="turn_resolution_failed",
+                    message=TURN_RESOLUTION_FAILED_MESSAGE,
+                )
+            else:
+                if resolved:
                     if match.phase == "ended" and match.ended_at is None:
                         match.ended_at = state.current_monotonic_time()
                     socketio.emit("duel_snapshot", snapshot_for(match, match.players[0]), to=match.players[0])
                     socketio.emit("duel_snapshot", snapshot_for(match, match.players[1]), to=match.players[1])
                     if match.phase == "ended":
                         socketio.emit("duel_system", "Duel ended.", to=match.room_id)
+
+        if detached is not None:
+            apply_detached_room_cleanup(socketio, detached)
+            _recover_room_capacity(
+                socketio,
+                1,
+                now=state.current_monotonic_time(),
+                admission_policy=state.ADMISSION_POLICY,
+            )
 
     @socketio.on("duel_chat")
     def duel_chat(*payload_args):

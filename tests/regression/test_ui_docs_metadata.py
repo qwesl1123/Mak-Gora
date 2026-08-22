@@ -269,6 +269,22 @@ def scenario_command_input_normalizes_abilities_and_items() -> bool:
     normalized_items = SOCKETS._normalized_item_updates({"": " rage   crystal ", "armor": " leather  armor "})
     assert normalized_items == {"trinket": "rage_crystal", "armor": "leather_armor"}, "item payloads should infer slots and normalize names generically"
     assert SOCKETS._prep_selection_name({"items": {"": " rage   crystal "}}) == "Rage Crystal", "selection logging should use normalized item ids"
+
+    duel_html = _detect_duel_html_path().read_text(encoding="utf-8")
+    helper_start = duel_html.index("function submitDuelAction(abilityId) {")
+    helper_end = duel_html.index("function sendCommand() {", helper_start)
+    action_helper = duel_html[helper_start:helper_end]
+    assert "let currentTurn = null;" in duel_html
+    assert "currentTurn = data.turn;" in duel_html
+    assert 'socket.emit("duel_action", {' in action_helper
+    assert "ability_id: abilityId," in action_helper
+    assert "turn: currentTurn," in action_helper
+    assert 'submitDuelAction(text);' in duel_html
+    assert 'passBtn.addEventListener("click", () => submitDuelAction("pass_turn"));' in duel_html
+    assert duel_html.count('socket.emit("duel_action"') == 1, \
+        "Typed commands and Pass Turn must share one action-payload helper"
+    assert "currentTurn +=" not in duel_html and "currentTurn++" not in duel_html, \
+        "The browser must wait for an authoritative snapshot instead of predicting turns"
     return True
 
 
