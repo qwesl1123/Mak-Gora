@@ -42,6 +42,8 @@ import sys
 from pathlib import Path
 from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from terminal_output import fail_text, pass_text
+
 
 # Anchored on this file, never on the invocation directory.
 TESTS_DIR = Path(__file__).resolve().parent
@@ -144,9 +146,9 @@ def run_suites(
 
         _emit()
         if exit_code == 0:
-            _emit(f"PASS: {name}")
+            _emit(f"{pass_text()}: {name}")
         else:
-            _emit(f"FAIL: {name} (exit code {exit_code})")
+            _emit(f"{fail_text()}: {name} (exit code {exit_code})")
         _emit()
 
     return _report_summary(results)
@@ -161,9 +163,9 @@ def _report_summary(results: Sequence[Tuple[str, int]]) -> int:
     failed = [(name, code) for name, code in results if code != 0]
     for name, exit_code in results:
         if exit_code == 0:
-            _emit(f"PASS: {name}")
+            _emit(f"{pass_text()}: {name}")
         else:
-            _emit(f"FAIL: {name} (exit code {exit_code})")
+            _emit(f"{fail_text()}: {name} (exit code {exit_code})")
 
     _emit()
     if failed:
