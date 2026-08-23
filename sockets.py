@@ -1099,8 +1099,19 @@ def register_duel_socket_handlers(socketio):
                 if resolved:
                     if match.phase == "ended" and match.ended_at is None:
                         match.ended_at = state.current_monotonic_time()
-                    socketio.emit("duel_snapshot", snapshot_for(match, match.players[0]), to=match.players[0])
-                    socketio.emit("duel_snapshot", snapshot_for(match, match.players[1]), to=match.players[1])
+                    for player_sid in match.players:
+                        try:
+                            socketio.emit(
+                                "duel_snapshot",
+                                snapshot_for(match, player_sid),
+                                to=player_sid,
+                            )
+                        except Exception:
+                            logger.exception(
+                                "Failed post-resolution snapshot for room %s SID %s",
+                                match.room_id,
+                                player_sid,
+                            )
                     if match.phase == "ended":
                         socketio.emit("duel_system", "Duel ended.", to=match.room_id)
 

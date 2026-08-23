@@ -238,6 +238,37 @@ def scenario_atomic_turn_acknowledgement_failure_does_not_block_resolution() -> 
             for sid in match.players
         )
         assert socketio.closed_rooms == []
+
+        socketio.emit_attempts.clear()
+        socketio.emitted.clear()
+        socketio.fail_emit_once_targets.add(p1_sid)
+        with _captured_server_failures() as snapshot_failures:
+            with _registered_action_handlers(socketio):
+                _call_action(socketio, p1_sid, "pass_turn", 1)
+                _call_action(socketio, p2_sid, "pass_turn", 1)
+
+        assert snapshot_failures == [
+            (
+                f"Failed post-resolution snapshot for room {match.room_id} "
+                f"SID {p1_sid}"
+            )
+        ]
+        assert match.turn == 2 and match.submitted == {}
+        assert match.turn_in_progress is False
+        assert sum(
+            event == "duel_snapshot"
+            for event, _payload_data, _kwargs in socketio.emit_attempts
+        ) == 2
+        delivered_snapshots = [
+            (payload_data, kwargs)
+            for event, payload_data, kwargs in socketio.emitted
+            if event == "duel_snapshot"
+        ]
+        assert len(delivered_snapshots) == 1
+        assert delivered_snapshots[0][0]["turn"] == 2
+        assert delivered_snapshots[0][1].get("to") == p2_sid
+        assert state.duel_rooms.get(match.room_id) is match
+        assert socketio.closed_rooms == []
     return True
 
 
