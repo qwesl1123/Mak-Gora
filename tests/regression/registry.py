@@ -73,6 +73,7 @@ from .test_lifecycle_expiration import (
 )
 from .test_atomic_turn_state import (
     scenario_atomic_turn_concurrent_submissions_match_sequential_control,
+    scenario_atomic_turn_acknowledgement_failure_does_not_block_resolution,
     scenario_atomic_turn_first_submission_wins_duplicate_burst,
     scenario_atomic_turn_delayed_previous_packet_cannot_cross_turns,
     scenario_atomic_turn_future_packet_is_rejected_without_mutation,
@@ -517,6 +518,7 @@ SCENARIOS = [
     scenario_lifecycle_ordinary_two_tab_duel,
     scenario_lifecycle_exact_boundaries_and_source_guardrails,
     scenario_atomic_turn_concurrent_submissions_match_sequential_control,
+    scenario_atomic_turn_acknowledgement_failure_does_not_block_resolution,
     scenario_atomic_turn_first_submission_wins_duplicate_burst,
     scenario_atomic_turn_delayed_previous_packet_cannot_cross_turns,
     scenario_atomic_turn_future_packet_is_rejected_without_mutation,

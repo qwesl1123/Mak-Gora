@@ -155,6 +155,92 @@ def scenario_atomic_turn_concurrent_submissions_match_sequential_control() -> bo
     return True
 
 
+def scenario_atomic_turn_acknowledgement_failure_does_not_block_resolution() -> bool:
+    control = make_match("warrior", "mage", seed=8105)
+    submit_turn(control, "basic_attack", "fireball")
+
+    with _isolated_state() as (_clock, _policy):
+        match = _register_match(make_match("warrior", "mage", seed=8105), 0)
+        p1_sid, p2_sid = match.players
+        socketio = FakeSocketIO()
+        ready_actions: list[dict[str, dict[str, Any]]] = []
+        successful_resolutions: list[int] = []
+        original_resolve = resolver.resolve_turn
+
+        def tracked_resolve(current: Any) -> bool:
+            if resolver.ready_to_resolve(current):
+                ready_actions.append(
+                    {
+                        sid: dict(current.submitted[sid])
+                        for sid in current.players
+                    }
+                )
+            resolved = original_resolve(current)
+            if resolved:
+                successful_resolutions.append(current.turn)
+            return resolved
+
+        resolver.resolve_turn = tracked_resolve
+        try:
+            with _captured_server_failures() as failures:
+                with _registered_action_handlers(socketio):
+                    _call_action(socketio, p1_sid, "basic_attack", 0)
+                    normal_emit = SOCKETS.emit
+
+                    def fail_second_acknowledgement(
+                        event: str,
+                        payload: Any = None,
+                        *args: Any,
+                        **kwargs: Any,
+                    ) -> None:
+                        if (
+                            SOCKETS.request.sid == p2_sid
+                            and event == "duel_system"
+                            and isinstance(payload, str)
+                            and "Action received." in payload
+                        ):
+                            raise RuntimeError("forced acknowledgement failure")
+                        normal_emit(event, payload, *args, **kwargs)
+
+                    SOCKETS.emit = fail_second_acknowledgement
+                    _call_action(socketio, p2_sid, "fireball", 0)
+        finally:
+            resolver.resolve_turn = original_resolve
+
+        assert failures == [
+            f"Failed action acknowledgement for room {match.room_id}"
+        ]
+        assert ready_actions == [
+            {
+                p1_sid: {"ability_id": "basic_attack"},
+                p2_sid: {"ability_id": "fireball"},
+            }
+        ]
+        assert successful_resolutions == [1]
+        assert match.turn == 1 and match.submitted == {}
+        assert match.turn_in_progress is False
+        assert match.last_resolved_key is not None
+        assert state_extract(match) == state_extract(control)
+        assert list(match.log) == list(control.log)
+        assert match.combat_totals == control.combat_totals
+        assert match.winner == control.winner
+        assert sum(
+            event == "duel_snapshot"
+            for event, _payload_data, _kwargs in socketio.emit_attempts
+        ) == 2
+        assert sum(
+            event == "duel_snapshot"
+            for event, _payload_data, _kwargs in socketio.emitted
+        ) == 2
+        assert state.duel_rooms.get(match.room_id) is match
+        assert all(
+            state.sid_to_room.get(sid) == match.room_id
+            for sid in match.players
+        )
+        assert socketio.closed_rooms == []
+    return True
+
+
 def scenario_atomic_turn_first_submission_wins_duplicate_burst() -> bool:
     clock = FakeClock(0)
     with _isolated_state(clock=clock) as (_clock, _policy):
@@ -208,19 +294,46 @@ def scenario_atomic_turn_delayed_previous_packet_cannot_cross_turns() -> bool:
             _call_action(socketio, p2_sid, "fireball", 0)
             assert match.turn == 1 and match.submitted == {}
             snapshots_after_turn_zero = len(socketio.emitted)
+            resync_attempts_after_turn_zero = len(socketio.emit_attempts)
+            resolved_key_after_turn_zero = match.last_resolved_key
+            log_after_turn_zero = list(match.log)
 
             clock.set(3)
             _call_action(socketio, p1_sid, "execute", 0)
             assert match.turn == 1 and match.submitted == {}
             assert match.last_gameplay_activity_at == 2
-            assert len(socketio.emitted) == snapshots_after_turn_zero
+            assert match.last_resolved_key == resolved_key_after_turn_zero
+            assert list(match.log) == log_after_turn_zero
+            assert len(socketio.emitted) == snapshots_after_turn_zero + 1
+            assert len(socketio.emit_attempts) == resync_attempts_after_turn_zero + 1
             assert _direct_messages(socketio, p1_sid)[-1] == (
                 "Action is no longer valid for the current turn."
             )
+            resync_event, resync_payload, resync_kwargs = socketio.emitted[-1]
+            assert resync_event == "duel_snapshot"
+            assert resync_payload["turn"] == 1
+            assert resync_kwargs.get("to") == p1_sid
 
+            socketio.fail_emit_once_targets.add(p1_sid)
             clock.set(4)
-            _call_action(socketio, p1_sid, "pass_turn", 1)
+            with _captured_server_failures() as failures:
+                _call_action(socketio, p1_sid, "execute", 0)
+            assert failures == [
+                f"Failed stale action resynchronization for room {match.room_id}"
+            ]
+            assert match.turn == 1 and match.submitted == {}
+            assert match.last_gameplay_activity_at == 2
+            assert match.last_resolved_key == resolved_key_after_turn_zero
+            assert list(match.log) == log_after_turn_zero
+            assert len(socketio.emitted) == snapshots_after_turn_zero + 1
+            assert len(socketio.emit_attempts) == resync_attempts_after_turn_zero + 2
+            assert state.duel_rooms.get(match.room_id) is match
+            assert state.sid_to_room.get(p1_sid) == match.room_id
+            assert state.sid_to_room.get(p2_sid) == match.room_id
+
             clock.set(5)
+            _call_action(socketio, p1_sid, "pass_turn", 1)
+            clock.set(6)
             _call_action(socketio, p2_sid, "pass_turn", 1)
 
         assert match.turn == 2 and match.submitted == {}
@@ -245,7 +358,11 @@ def scenario_atomic_turn_future_packet_is_rejected_without_mutation() -> bool:
         assert _direct_messages(socketio, sid) == [
             "Action is no longer valid for the current turn."
         ]
-        assert not socketio.emitted
+        assert len(socketio.emitted) == 1
+        event, payload, kwargs = socketio.emitted[0]
+        assert event == "duel_snapshot"
+        assert payload["turn"] == 0
+        assert kwargs.get("to") == sid
     return True
 
 

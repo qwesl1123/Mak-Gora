@@ -1051,6 +1051,17 @@ def register_duel_socket_handlers(socketio):
                 return
             if submitted_turn != match.turn:
                 emit("duel_system", "Action is no longer valid for the current turn.")
+                try:
+                    socketio.emit(
+                        "duel_snapshot",
+                        snapshot_for(match, sid),
+                        to=sid,
+                    )
+                except Exception:
+                    logger.exception(
+                        "Failed stale action resynchronization for room %s",
+                        match.room_id,
+                    )
                 return
             if not resolver.submit_action(match, sid, action):
                 emit("duel_system", "Action already submitted for this turn.")
@@ -1062,9 +1073,18 @@ def register_duel_socket_handlers(socketio):
             if ps:
                 cooldown_remaining = resolver.cooldown_remaining(ps, ability_id, ABILITIES.get(ability_id, {}))
             if cooldown_remaining > 0:
-                emit("duel_system", f"🛡️ Action received. Warning {ability_name} is on cooldown.")
+                acknowledgement = (
+                    f"🛡️ Action received. Warning {ability_name} is on cooldown."
+                )
             else:
-                emit("duel_system", f"🛡️ Action received. {ability_name}")
+                acknowledgement = f"🛡️ Action received. {ability_name}"
+            try:
+                emit("duel_system", acknowledgement)
+            except Exception:
+                logger.exception(
+                    "Failed action acknowledgement for room %s",
+                    match.room_id,
+                )
 
             try:
                 resolved = resolver.resolve_turn(match)
