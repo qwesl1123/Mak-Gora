@@ -774,6 +774,12 @@ trusted TLS reverse proxy and restrict direct backend access to trusted peers.
 
 ## Admission state and Socket.IO event rates
 
+Draw a fresh server-only 128-bit seed with `secrets.randbits(128)` for each
+production pairing attempt, including every recovery retry. Never derive it
+from clocks or other seeds, accept it from clients, log it or serialize it.
+Preserve the full seed in deterministic turn RNG and support explicit fixed
+seeds in tests.
+
 Matchmaking admission remains process-local and is coordinated by the single
 Eventlet `Semaphore(1)` in `state.py`. It protects `duel_queue`,
 `queued_at_by_sid`, `duel_rooms`, `sid_to_room`, the lifetime room-ID sequence,
