@@ -3530,6 +3530,7 @@
 
       const socket = io();
       let myRole = null;
+      let currentTurn = null;
 
       function escapeHtml(text) {
         return text
@@ -5260,6 +5261,9 @@
       }
 
       socket.on("duel_snapshot", (data) => {
+        if (Number.isInteger(data.turn) && data.turn >= 0) {
+          currentTurn = data.turn;
+        }
         // Update class names
         if (data.you_class) {
           setChampionLabel(friendlyLabel, data.you_class, data.you_entity_type);
@@ -5363,6 +5367,16 @@
           .join("_");
       }
 
+      function submitDuelAction(abilityId) {
+        if (!Number.isInteger(currentTurn)) {
+          return;
+        }
+        socket.emit("duel_action", {
+          ability_id: abilityId,
+          turn: currentTurn,
+        });
+      }
+
       function sendCommand() {
         const text = cmdInput.value.trim();
         if (!text) return;
@@ -5391,7 +5405,7 @@
             socket.emit("duel_prep_submit", { items: { [slot]: itemId } });
           }
         } else {
-          socket.emit("duel_action", { ability_id: text });
+          submitDuelAction(text);
         }
 
         cmdInput.value = "";
@@ -5423,7 +5437,7 @@
 
       queueBtn.addEventListener("click", () => socket.emit("duel_queue"));
       lockBtn.addEventListener("click", () => socket.emit("duel_lock_in"));
-      passBtn.addEventListener("click", () => socket.emit("duel_action", { ability_id: "pass_turn" }));
+      passBtn.addEventListener("click", () => submitDuelAction("pass_turn"));
 
       // ── Item Tooltip System ──────────────────────────────────────────────────
       // Each entry: { nameColor, meta, stats, lines: [{type:'passive'|'active', text}], flavor }

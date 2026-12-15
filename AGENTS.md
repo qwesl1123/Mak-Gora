@@ -740,6 +740,31 @@ For visual/frontend changes:
 
 Static docs should match backend behavior. If a mechanic has an intentional exception, document it clearly.
 
+## Atomic combat turns
+
+`MatchState.turn_lock` is the sole combat-turn synchronization primitive. A
+transport action carries the authoritative non-negative integer `turn`, which
+is compared with `match.turn` only after the match semaphore is acquired and
+registration/phase are revalidated. Stale and future actions are rejected.
+Transport metadata never enters the canonical action stored in
+`match.submitted`.
+
+Each authoritative player may have one accepted action per turn, and the first
+accepted submission wins. Resolver readiness requires one action from every
+SID in `match.players`; arbitrary extra submissions do not satisfy it. The
+resolver entry point owns readiness, `last_resolved_key`, and
+`turn_in_progress`, clears submissions and increments `match.turn` only on a
+successful commit, and resolves one logical turn at most once.
+
+`turn_in_progress` is temporary and must unwind on both success and exception.
+`last_resolved_key` records only a successfully committed turn. An unexpected
+resolver exception fails closed: detach the duel through the authoritative
+lifecycle path while holding `turn_lock`, then notify players, close the room,
+and recover capacity outside locks. Never replay the turn or automatically
+requeue its players. Resolution never runs while `state_lock` is held, and no
+additional turn lock, lease, background task, or synchronization state is
+used.
+
 ## Admission state and Socket.IO event rates
 
 Matchmaking admission remains process-local and is coordinated by the single

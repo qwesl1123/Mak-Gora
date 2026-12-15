@@ -248,6 +248,10 @@ def _register_match(match: MatchState, now: float) -> MatchState:
     return match
 
 
+def _action(match: MatchState, ability_id: str = "pass_turn") -> dict[str, Any]:
+    return {"ability_id": ability_id, "turn": match.turn}
+
+
 def scenario_lifecycle_queue_background_expiration() -> bool:
     policy = _admission_policy(max_active_rooms=1, queue_ttl_seconds=10)
     lifecycle = _lifecycle_policy(prep_idle_ttl_seconds=10)
@@ -393,12 +397,12 @@ def scenario_lifecycle_combat_idle_expiration() -> bool:
         socketio = FakeSocketIO()
         with _registered_handlers(socketio):
             clock.set(5)
-            _call(socketio, match.players[0], state.ACTION_EVENT, {"ability_id": "pass_turn"})
+            _call(socketio, match.players[0], state.ACTION_EVENT, _action(match))
             assert match.last_gameplay_activity_at == 5
             clock.set(6)
-            _call(socketio, match.players[0], state.ACTION_EVENT, {"ability_id": "pass_turn"})
+            _call(socketio, match.players[0], state.ACTION_EVENT, _action(match))
             clock.set(7)
-            _call(socketio, match.players[0], state.ACTION_EVENT, {"ability_id": "unknown"})
+            _call(socketio, match.players[0], state.ACTION_EVENT, _action(match, "unknown"))
             clock.set(8)
             _call(socketio, match.players[0], state.CHAT_EVENT, "still here")
             assert match.last_gameplay_activity_at == 5
@@ -433,7 +437,7 @@ def scenario_lifecycle_combat_absolute_expiration() -> bool:
                 (59, match.players[1]),
             ):
                 clock.set(timestamp)
-                _call(socketio, sid, state.ACTION_EVENT, {"ability_id": "pass_turn"})
+                _call(socketio, sid, state.ACTION_EVENT, _action(match))
         assert match.phase_started_at == 0
         assert match.last_gameplay_activity_at == 59
         exact = SOCKETS.run_lifecycle_sweep(
@@ -453,20 +457,23 @@ def scenario_lifecycle_ended_grace_period() -> bool:
         socketio = FakeSocketIO()
         original_resolve = SOCKETS.resolver.resolve_turn
 
-        def finish(current: MatchState) -> None:
+        def finish(current: MatchState) -> bool:
             assert not state.state_lock.locked()
+            if not SOCKETS.resolver.ready_to_resolve(current):
+                return False
             current.phase = "ended"
             current.winner = current.players[0]
             current.submitted.clear()
             current.turn += 1
             current.turn_in_progress = False
+            return True
 
         SOCKETS.resolver.resolve_turn = finish
         try:
             with _registered_handlers(socketio):
                 clock.set(20)
                 for sid in match.players:
-                    _call(socketio, sid, state.ACTION_EVENT, {"ability_id": "pass_turn"})
+                    _call(socketio, sid, state.ACTION_EVENT, _action(match))
                 assert match.ended_at == 20
                 assert sum(event == "duel_snapshot" for event, _p, _k in socketio.emitted) == 2
                 clock.set(22)
@@ -632,9 +639,9 @@ def scenario_lifecycle_registry_lock_not_held_during_work() -> bool:
         original_resolve = SOCKETS.resolver.resolve_turn
         resolver_checks: list[bool] = []
 
-        def tracked_resolve(match: MatchState) -> None:
+        def tracked_resolve(match: MatchState) -> bool:
             resolver_checks.append(not state.state_lock.locked())
-            original_resolve(match)
+            return original_resolve(match)
 
         SOCKETS.resolver.resolve_turn = tracked_resolve
         try:
@@ -647,9 +654,9 @@ def scenario_lifecycle_registry_lock_not_held_during_work() -> bool:
                 _call(socketio, "setup-b", state.PREP_EVENT, {"class_id": "mage"})
                 _call(socketio, "setup-a", state.LOCK_EVENT)
                 _call(socketio, "setup-b", state.LOCK_EVENT)
-                _call(socketio, "setup-a", state.ACTION_EVENT, {"ability_id": "pass_turn"})
-                _call(socketio, "setup-b", state.ACTION_EVENT, {"ability_id": "pass_turn"})
-                assert resolver_checks == [True]
+                _call(socketio, "setup-a", state.ACTION_EVENT, _action(match))
+                _call(socketio, "setup-b", state.ACTION_EVENT, _action(match))
+                assert resolver_checks == [True, True]
 
                 clock.set(match.last_gameplay_activity_at + lifecycle.combat_idle_ttl_seconds)
                 result = SOCKETS.run_lifecycle_sweep(
@@ -1558,8 +1565,8 @@ def scenario_lifecycle_ordinary_two_tab_duel() -> bool:
             _call(socketio, "tab-a", state.LOCK_EVENT)
             _call(socketio, "tab-b", state.LOCK_EVENT)
             assert match.phase == "combat"
-            _call(socketio, "tab-a", state.ACTION_EVENT, {"ability_id": "pass_turn"})
-            _call(socketio, "tab-b", state.ACTION_EVENT, {"ability_id": "pass_turn"})
+            _call(socketio, "tab-a", state.ACTION_EVENT, _action(match))
+            _call(socketio, "tab-b", state.ACTION_EVENT, _action(match))
             assert match.log[:3] == [
                 "Turn 1",
                 "tab-a uses their bare hands to cast Pass Turn. Passes the turn.",
@@ -1568,8 +1575,8 @@ def scenario_lifecycle_ordinary_two_tab_duel() -> bool:
             _call(socketio, "tab-a", state.CHAT_EVENT, "gg")
             match.state["tab-b"].res.hp = 0
             clock.set(20)
-            _call(socketio, "tab-a", state.ACTION_EVENT, {"ability_id": "pass_turn"})
-            _call(socketio, "tab-b", state.ACTION_EVENT, {"ability_id": "pass_turn"})
+            _call(socketio, "tab-a", state.ACTION_EVENT, _action(match))
+            _call(socketio, "tab-b", state.ACTION_EVENT, _action(match))
             assert match.phase == "ended" and match.ended_at == 20
             assert match.winner == "tab-a"
 

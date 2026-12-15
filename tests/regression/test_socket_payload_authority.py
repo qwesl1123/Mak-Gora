@@ -318,11 +318,11 @@ def scenario_socket_hidden_action_fields_are_rejected() -> bool:
     match = make_match("warrior", "mage", seed=7404)
     p1_sid, p2_sid = match.players
     hidden_payloads = (
-        {"ability_id": "pass_turn", "damage": 999},
-        {"ability_id": "pass_turn", "target_sid": p2_sid},
-        {"ability_id": "pass_turn", "seed": 1},
-        {"ability_id": "pass_turn", "stats": {}},
-        {"ability_id": "pass_turn", "room_id": "another-room"},
+        {"ability_id": "pass_turn", "turn": 0, "damage": 999},
+        {"ability_id": "pass_turn", "turn": 0, "target_sid": p2_sid},
+        {"ability_id": "pass_turn", "turn": 0, "seed": 1},
+        {"ability_id": "pass_turn", "turn": 0, "stats": {}},
+        {"ability_id": "pass_turn", "turn": 0, "room_id": "another-room"},
     )
     original_submit_action = resolver.submit_action
     original_resolve_turn = resolver.resolve_turn
@@ -333,12 +333,13 @@ def scenario_socket_hidden_action_fields_are_rejected() -> bool:
         current_match: MatchState,
         sid: str,
         action: dict[str, Any],
-    ) -> None:
+    ) -> bool:
         submit_calls.append((sid, copy.deepcopy(action)))
-        original_submit_action(current_match, sid, action)
+        return original_submit_action(current_match, sid, action)
 
-    def tracking_resolve_turn(current_match: MatchState) -> None:
+    def tracking_resolve_turn(current_match: MatchState) -> bool:
         resolve_calls.append(current_match)
+        return False
 
     resolver.submit_action = tracking_submit_action
     resolver.resolve_turn = tracking_resolve_turn
@@ -372,7 +373,7 @@ def scenario_socket_hidden_action_fields_are_rejected() -> bool:
 def scenario_socket_valid_action_is_minimally_canonical() -> bool:
     match = make_match("warrior", "mage", seed=7405)
     p1_sid = match.players[0]
-    original_payload = {"ability_id": "  PASS TURN  "}
+    original_payload = {"ability_id": "  PASS TURN  ", "turn": 0}
 
     with _registered_handlers(match) as (socketio, _direct_emits, _lookups):
         SOCKETS.request.sid = p1_sid
@@ -380,7 +381,7 @@ def scenario_socket_valid_action_is_minimally_canonical() -> bool:
 
     assert match.submitted[p1_sid] == {"ability_id": "pass_turn"}
     assert set(match.submitted[p1_sid]) == {"ability_id"}
-    assert original_payload == {"ability_id": "  PASS TURN  "}
+    assert original_payload == {"ability_id": "  PASS TURN  ", "turn": 0}
     return True
 
 
@@ -393,26 +394,34 @@ def scenario_socket_action_structural_values_are_rejected() -> bool:
         None,
         b"pass_turn",
         {},
-        {"ability_id": "pass_turn", "extra": True},
-        {"ability_id": ["pass_turn"]},
-        {"ability_id": {"nested": "pass_turn"}},
-        {"ability_id": 7},
-        {"ability_id": True},
-        {"ability_id": b"pass_turn"},
-        {"ability_id": ""},
-        {"ability_id": "   "},
+        {"ability_id": "pass_turn"},
+        {"ability_id": "pass_turn", "turn": 0, "extra": True},
+        {"ability_id": ["pass_turn"], "turn": 0},
+        {"ability_id": {"nested": "pass_turn"}, "turn": 0},
+        {"ability_id": 7, "turn": 0},
+        {"ability_id": True, "turn": 0},
+        {"ability_id": b"pass_turn", "turn": 0},
+        {"ability_id": "", "turn": 0},
+        {"ability_id": "   ", "turn": 0},
         {
             "ability_id": "pass_turn".rjust(
                 resolver.MAX_ABILITY_ID_CHARACTERS + 1
             ),
+            "turn": 0,
         },
-        {"ability_id": "not_a_real_ability"},
+        {"ability_id": "not_a_real_ability", "turn": 0},
     )
 
     with _registered_handlers(match) as (socketio, direct_emits, _lookups):
         action_handler = socketio.handlers["duel_action"]
         SOCKETS.request.sid = p1_sid
-        for args in ((), ({"ability_id": "pass_turn"}, {"ability_id": "pass_turn"})):
+        for args in (
+            (),
+            (
+                {"ability_id": "pass_turn", "turn": 0},
+                {"ability_id": "pass_turn", "turn": 0},
+            ),
+        ):
             match.submitted = {p2_sid: {"ability_id": "pass_turn"}}
             direct_before = len(direct_emits)
             _call_socket_handler(action_handler, *args)

@@ -182,6 +182,10 @@ def _call(socketio: _FakeSocketIO, sid: str, event: str, *payload: Any) -> None:
     socketio.handlers[event](*payload)
 
 
+def _action(match: MatchState, ability_id: str = "pass_turn") -> dict[str, Any]:
+    return {"ability_id": ability_id, "turn": match.turn}
+
+
 def _occupy_room(policy, suffix: str = "0") -> MatchState:
     return _create_test_room(
         f"occupied-p1-{suffix}",
@@ -373,7 +377,7 @@ def scenario_admission_per_event_token_buckets() -> bool:
             assert not prep_match.locked_in.get("prep-sid")
 
             _call(socketio, "action-sid", state.ACTION_EVENT, {"hidden": True})
-            _call(socketio, "action-sid", state.ACTION_EVENT, {"ability_id": "pass_turn"})
+            _call(socketio, "action-sid", state.ACTION_EVENT, _action(action_match))
             assert action_match.submitted == {}
 
             _call(socketio, "chat-sid", state.CHAT_EVENT, {"message": "hidden"})
@@ -593,8 +597,8 @@ def scenario_admission_two_tab_same_pc_flow() -> bool:
             _call(socketio, tab_two, state.LOCK_EVENT)
             assert match.phase == "combat"
 
-            _call(socketio, tab_one, state.ACTION_EVENT, {"ability_id": "pass_turn"})
-            _call(socketio, tab_two, state.ACTION_EVENT, {"ability_id": "pass_turn"})
+            _call(socketio, tab_one, state.ACTION_EVENT, _action(match))
+            _call(socketio, tab_two, state.ACTION_EVENT, _action(match))
             assert match.turn == 1 and match.submitted == {}
 
             _call(socketio, tab_one, state.CHAT_EVENT, "gg")

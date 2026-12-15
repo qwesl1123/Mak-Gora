@@ -19,6 +19,7 @@ from typing import Any, Callable, List, Tuple
 from . import (
     test_admission_and_event_rates,
     test_lifecycle_expiration,
+    test_atomic_turn_state,
     test_bounded_combat_log,
     test_resources,
     test_equipment_authority,
@@ -69,6 +70,18 @@ from .test_lifecycle_expiration import (
     scenario_lifecycle_direct_matchmaking_stale_setup_notifies_requester,
     scenario_lifecycle_ordinary_two_tab_duel,
     scenario_lifecycle_exact_boundaries_and_source_guardrails,
+)
+from .test_atomic_turn_state import (
+    scenario_atomic_turn_concurrent_submissions_match_sequential_control,
+    scenario_atomic_turn_acknowledgement_failure_does_not_block_resolution,
+    scenario_atomic_turn_first_submission_wins_duplicate_burst,
+    scenario_atomic_turn_delayed_previous_packet_cannot_cross_turns,
+    scenario_atomic_turn_future_packet_is_rejected_without_mutation,
+    scenario_atomic_turn_malformed_turn_tokens_are_rejected,
+    scenario_atomic_turn_transport_metadata_and_player_readiness,
+    scenario_atomic_turn_resolver_guards_and_exception_unwind,
+    scenario_atomic_turn_resolution_failure_detaches_and_recovers,
+    scenario_atomic_turn_multi_turn_gameplay_matches_control,
 )
 from .test_bounded_combat_log import (
     scenario_bounded_combat_log_retention_rollover,
@@ -453,6 +466,7 @@ from .test_classes_abilities import (
 _DOMAIN_MODULES = (
     test_admission_and_event_rates,
     test_lifecycle_expiration,
+    test_atomic_turn_state,
     test_bounded_combat_log,
     test_resources,
     test_equipment_authority,
@@ -503,6 +517,16 @@ SCENARIOS = [
     scenario_lifecycle_direct_matchmaking_stale_setup_notifies_requester,
     scenario_lifecycle_ordinary_two_tab_duel,
     scenario_lifecycle_exact_boundaries_and_source_guardrails,
+    scenario_atomic_turn_concurrent_submissions_match_sequential_control,
+    scenario_atomic_turn_acknowledgement_failure_does_not_block_resolution,
+    scenario_atomic_turn_first_submission_wins_duplicate_burst,
+    scenario_atomic_turn_delayed_previous_packet_cannot_cross_turns,
+    scenario_atomic_turn_future_packet_is_rejected_without_mutation,
+    scenario_atomic_turn_malformed_turn_tokens_are_rejected,
+    scenario_atomic_turn_transport_metadata_and_player_readiness,
+    scenario_atomic_turn_resolver_guards_and_exception_unwind,
+    scenario_atomic_turn_resolution_failure_detaches_and_recovers,
+    scenario_atomic_turn_multi_turn_gameplay_matches_control,
     scenario_bounded_combat_log_retention_rollover,
     scenario_bounded_combat_log_extend_and_supplied_history,
     scenario_bounded_combat_log_rejects_non_append_mutations,

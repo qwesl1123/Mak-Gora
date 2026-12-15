@@ -1198,11 +1198,14 @@ def apply_prep_build(match: MatchState) -> None:
         
         match.state[sid] = ps
 
-def submit_action(match: MatchState, sid: str, action: Dict[str, Any]) -> None:
+def submit_action(match: MatchState, sid: str, action: Dict[str, Any]) -> bool:
+    if sid in match.submitted:
+        return False
     match.submitted[sid] = normalize_player_action(action)
+    return True
 
 def ready_to_resolve(match: MatchState) -> bool:
-    return len(match.submitted) == 2
+    return all(sid in match.submitted for sid in match.players)
 
 def resolution_key(match: MatchState) -> str:
     sids = match.players
@@ -2415,20 +2418,31 @@ def resolve_action_selection_modifiers(
     }
 
 
-def resolve_turn(match: MatchState) -> None:
+def resolve_turn(match: MatchState) -> bool:
     """
-    Resolves both submitted actions simultaneously.
-    Appends to match.log and updates match.state.
-    Clears submissions and increments match.turn.
+    Resolve one ready logical turn exactly once.
+
+    Returns True only after the turn commits successfully. The caller owns the
+    match semaphore; this entry point owns all other resolution guards.
     """
-    sids = match.players
+    if match.turn_in_progress or not ready_to_resolve(match):
+        return False
+
     payload_key = resolution_key(match)
     if match.last_resolved_key == payload_key:
-        return
-    if len(match.submitted) < len(sids):
-        return
+        return False
 
     match.turn_in_progress = True
+    try:
+        _resolve_committed_turn(match, payload_key)
+    finally:
+        match.turn_in_progress = False
+    return True
+
+
+def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
+    """Apply the existing gameplay pipeline and commit its turn metadata."""
+    sids = match.players
 
     r = rng_for(match.seed, match.turn)
     a1 = match.submitted.get(sids[0], {})
@@ -5331,7 +5345,6 @@ def resolve_turn(match: MatchState) -> None:
     match.submitted.clear()
     match.turn += 1
     match.last_resolved_key = payload_key
-    match.turn_in_progress = False
 
 
 def debug_simulate_swipe_aoe_on_imps() -> Dict[str, Any]:
