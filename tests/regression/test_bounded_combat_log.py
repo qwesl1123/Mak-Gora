@@ -1,12 +1,14 @@
 """Focused regressions for bounded combat logs and socket input limits."""
 from __future__ import annotations
 
+import os
 import random
 import runpy
 import sys
 import types
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from harness import (
     BoundedCombatLog,
@@ -326,7 +328,11 @@ def scenario_socketio_resource_limit_configuration() -> bool:
     duel_package.init_duel = lambda app, socketio: init_calls.append((app, socketio))
     availability.RESOURCE_LIMITS = defaults
     try:
-        runpy.run_path(str(_application_path()), run_name="bounded_log_app_test")
+        with patch.dict(os.environ, {
+            "MAKGORA_SECRET_KEY": "0123456789abcdef" * 4,
+            "MAKGORA_ALLOWED_ORIGINS": "https://arena.example",
+        }, clear=True):
+            runpy.run_path(str(_application_path()), run_name="bounded_log_app_test")
     finally:
         availability.RESOURCE_LIMITS = original_limits
         if had_init_duel:
@@ -347,5 +353,5 @@ def scenario_socketio_resource_limit_configuration() -> bool:
     socket_options = constructor_calls[0]
     assert socket_options["max_http_buffer_size"] == 16 * 1024
     assert socket_options["async_mode"] == "eventlet"
-    assert socket_options["cors_allowed_origins"] == "*"
+    assert socket_options["cors_allowed_origins"] == ["https://arena.example"]
     return True

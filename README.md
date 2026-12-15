@@ -33,12 +33,76 @@ Expect frequent balance passes, new abilities, and new modes as this keeps growi
 
 ## 🚀 Running It Yourself
 
-Rough overview, no need to overthink it:
+Use Python 3.10+ and `python -m pip install flask flask-socketio eventlet`.
+Launch from the **deployed application root**. The source checkout is flat.
+Keep `app.py` at the root, both HTML files under `templates/`, and the duel
+package under `games/duel/`. In that package, put `abilities.py`, `balance.py`,
+`classes.py`, `items.py` and `pets.py` under `content/`. Keep `__init__.py`,
+`availability.py`, `routes.py`, `sockets.py` and `state.py` at package level.
+The remaining game modules go under `engine/`.
 
-1. Have Python 3 installed
-2. Install the dependencies: `pip install flask flask-socketio eventlet`
-3. Run the app: `python app.py`
-4. Open your browser to the address it prints and start dueling
+For local development in a POSIX shell, open `http://localhost:8000` after running
+
+```sh
+export MAKGORA_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+export MAKGORA_ALLOWED_ORIGINS=http://localhost:8000
+python app.py
+```
+
+For LAN testing, set the bind host to the backend's private interface and
+allow the exact URL origin used by the browser, e.g. `http://192.168.10.100:8000`.
+
+### Production deployment
+
+1. **Replace the compromised signing key.** Never reuse the old committed key.
+   Generate a fresh key privately with
+   `python -c "import secrets; print(secrets.token_hex(32))"`.
+   Store it only in the deployment environment. Keep it stable across restarts.
+2. **Set the environment before startup.** `.env.example` is a template.
+   The application does not load files or export variables automatically.
+   For systemd, copy the template to a protected file outside Git such as
+   `/etc/makgora.env` (root-owned, mode 0600), replace the example values,
+   and set `EnvironmentFile=/etc/makgora.env` under `[Service]`.
+
+| Variable | Required or default | Value |
+| --- | --- | --- |
+| `MAKGORA_SECRET_KEY` | Required | 64 hex characters from the generator above, at least 8 distinct hex digits ignoring case |
+| `MAKGORA_ALLOWED_ORIGINS` | Required | Comma-separated exact browser origins, e.g. `https://makgora.example.com` |
+| `MAKGORA_BIND_HOST` | `127.0.0.1` | Backend interface reachable by the proxy |
+| `MAKGORA_BIND_PORT` | `8000` | Integer from 1 to 65535 |
+| `WEB_CONCURRENCY` | Unset | Only `1` is supported if set |
+
+Use the externally visible HTTPS origin in production. Include a non-default
+port if the browser sends one. For multiple origins, an example is
+`https://makgora.example.com,http://localhost:8000`. Empty entries, wildcards,
+credentials, paths (including a trailing slash), queries and fragments fail
+startup. Socket.IO compares the scheme, hostname and port exactly. Clients
+can omit or forge Origin outside browsers. Keep authentication requirements
+and reverse-proxy rate limits separate from browser origin protection.
+
+3. **Configure Nginx Proxy Manager.** Create a Proxy Host for the public domain,
+   enable HTTPS with a valid certificate, Force SSL and Websockets Support.
+   Forward HTTP and WebSocket upgrades, including `/socket.io/`, to the backend
+   over the private network. Preserve the browser's Origin. TLS ends at the
+   proxy. Use loopback if it shares the backend's network namespace. For a
+   separate VM, host or container use a reachable private bind address such
+   as `192.168.10.100` (illustrative) and forward to that address on port 8000.
+   A private bind alone permits other reachable clients. Firewall the backend
+   port to allow only the trusted proxy and explicitly authorized clients.
+4. **Run exactly one process and one Eventlet worker** with `python app.py`.
+   For systemd use the application root as `WorkingDirectory` and the equivalent
+   absolute paths in `ExecStart`. Reload systemd after unit edits and restart
+   the service after any configuration change. Invalid settings stop startup.
+   The worker check cannot detect separately launched copies or replicas.
+   Queues, matches, SID mappings, limiters, locks and the sweeper are local to
+   one process. Restarts discard active duels and queued players.
+5. **Rotate** by generating a new secret, replacing the environment value and
+   restarting the application. This invalidates data signed with the old key.
+
+For Socket.IO HTTP 400 errors, compare the browser's exact Origin with the
+allowlist, including scheme and port. For 502 or failed upgrades, check the
+listener and firewall from the proxy, the upstream HTTP address, the public
+certificate and WebSocket forwarding. Restart after fixing the environment.
 
 ### Resource limits
 
@@ -151,6 +215,9 @@ python tests/run_source_kind_validation.py
 python tests/run_effect_tags_validation.py
 python tests/run_subschool_validation.py
 ```
+
+Run `python tests/test_app_config.py` separately with the Flask dependencies
+installed to check startup and real Engine.IO handshakes without a listener.
 
 ## Have Fun
 

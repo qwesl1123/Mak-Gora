@@ -765,6 +765,13 @@ requeue its players. Resolution never runs while `state_lock` is held, and no
 additional turn lock, lease, background task, or synchronization state is
 used.
 
+## Deployment
+
+Read Flask secrets and an explicit list of exact Socket.IO origins from the
+deployment environment. Fail startup on missing or invalid settings. Never
+commit or log a secret. Run one Eventlet process with one worker behind a
+trusted TLS reverse proxy and restrict direct backend access to trusted peers.
+
 ## Admission state and Socket.IO event rates
 
 Matchmaking admission remains process-local and is coordinated by the single
