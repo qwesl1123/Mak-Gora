@@ -1198,10 +1198,31 @@ def apply_prep_build(match: MatchState) -> None:
         
         match.state[sid] = ps
 
+class IneligibleAction(ValueError):
+    """A private selection error that leaves the turn open for retry."""
+
+
 def submit_action(match: MatchState, sid: str, action: Dict[str, Any]) -> bool:
     if sid in match.submitted:
         return False
-    match.submitted[sid] = normalize_player_action(action)
+    canonical = normalize_player_action(action)
+    actor = match.state[sid]
+    p1, p2 = match.players
+    target = match.state[p2 if sid == p1 else p1]
+    ability_id = canonical["ability_id"]
+    error = ability_selection_error(actor, target, ability_id, private=True)
+    if error:
+        raise IneligibleAction(error)
+
+    # These restrictions are checked later during combat. Keep that ordering
+    # and leave crowd control, targeting and hit outcomes to resolution alone.
+    ability = ABILITIES[ability_id]
+    if attack_disabled(actor, ability):
+        raise IneligibleAction(f"You cannot attack while {flag_source_name(actor, 'disable_attacks')} is active.")
+    summon_id = ability.get("summon_pet_id")
+    if summon_id and (error := fallen_pet_error(actor, summon_id)):
+        raise IneligibleAction(error)
+    match.submitted[sid] = canonical
     return True
 
 def ready_to_resolve(match: MatchState) -> bool:
@@ -2293,6 +2314,111 @@ def setup_turn_resolution_context(
     )
 
 
+def flag_source_name(target: PlayerState | PetState, flag: str, fallback: str = "that effect") -> str:
+    for effect in reversed(target.effects):
+        flags = effect.get("flags", {}) or {}
+        if not flags.get(flag):
+            continue
+        if effect.get("name"):
+            return str(effect["name"])
+        effect_id = effect.get("id")
+        if effect_id:
+            return effect_name(effect_id)
+        break
+    return fallback
+
+
+def attack_disabled(actor: PlayerState, ability: Dict[str, Any]) -> bool:
+    return has_flag(actor, "disable_attacks") and "attack" in (ability.get("tags") or [])
+
+
+def fallen_pet_error(actor: PlayerState, template_id: str) -> str | None:
+    template = PETS.get(template_id, {})
+    if template.get("permanent_death") and actor.dead_hunter_pets.get(template_id):
+        pet_name = template.get("name", template_id.title())
+        return f"{pet_name} has fallen and cannot be summoned again this match."
+    return None
+
+
+def ability_selection_error(
+    actor: PlayerState,
+    target: PlayerState,
+    ability_id: str,
+    *,
+    private: bool,
+    challenger_mode: str | None | object = _LIVE_CHALLENGER_MODE,
+) -> str | None:
+    """Read only combat state. Private feedback and historical logs share the same gates."""
+    ability = ABILITIES.get(ability_id)
+    if not ability:
+        return "Unknown ability." if private else f"{sid_token(actor.sid)} fumbles (unknown ability)."
+
+    name = ability["name"]
+    allowed_classes = ability.get("classes")
+    if allowed_classes and actor.build.class_id not in allowed_classes:
+        return f"Your class cannot use {name}." if private else f"{sid_token(actor.sid)} cannot use {name}."
+
+    if is_on_cooldown(actor, ability_id, ability):
+        if private:
+            remaining = cooldown_remaining(actor, ability_id, ability)
+            unit = "turn" if remaining == 1 else "turns"
+            return f"{name} is on cooldown ({remaining} {unit} remaining)."
+        return f"{sid_token(actor.sid)} tried to use {name} but it is on cooldown."
+
+    form = ability.get("requires_form")
+    if form and current_form_id(actor) != form:
+        if private:
+            return f"{name} requires {effect_name(form)}."
+        return f"{class_display_name(actor.build.class_id)} tried to use {name} but wasn't in {effect_name(form)}."
+
+    effect = ability.get("requires_effect")
+    if effect and not has_effect(actor, effect):
+        if private and "proc" in (effect_template(effect).get("tags") or []):
+            return f"{name} requires the {effect_name(effect)} proc."
+        return f"{name} requires {effect_name(effect)}."
+
+    weapon = ability.get("requires_weapon")
+    if weapon and (actor.build.items or {}).get("weapon") != weapon:
+        return ability.get("requires_weapon_log", "The required weapon is not equipped.")
+
+    threshold = ability.get("requires_target_hp_below")
+    if threshold is not None and target.res.hp / max(1, target.res.hp_max) >= float(threshold):
+        if private:
+            return f"{name} requires a target below {float(threshold):.0%} HP."
+        return f"{name} can only be used as an execute."
+
+    threshold = ability.get("requires_actor_hp_below")
+    if threshold is not None and actor.res.hp / max(1, actor.res.hp_max) >= float(threshold):
+        return str(ability.get("requires_actor_hp_below_log") or f"{name} cannot be used right now.")
+
+    if ability.get("requires_circle") and not has_circle(actor):
+        return "Demonic Circle is required."
+
+    if ability_id == "agony" and has_effect(target, "agony"):
+        return "Agony is not stackable."
+
+    if ability.get("requires_active_pet") and _active_live_pet(actor) is None:
+        if private:
+            return f"{name} requires an active pet."
+        return f"{sid_token(actor.sid)} tried to cast {name} but had no active pet."
+
+    summon_id = ability.get("summon_pet_id")
+    if summon_id and summon_cap_reached(actor, summon_id):
+        template = PETS.get(summon_id, {})
+        pet_name = template.get("name", summon_id)
+        if private:
+            return f"Maximum {pet_name} count reached."
+        return f"{int(template.get('max_count', 1) or 1)} {pet_name} Maximum"
+
+    ok, resource = can_pay_costs(actor, ability.get("cost", {}), challenger_mode=challenger_mode)
+    if not ok:
+        if private:
+            label = "Mana" if resource == "mp" else resource.title()
+            return f"Not enough {label} to use {name}."
+        return resource_failure_log(actor.sid, name, resource)
+    return None
+
+
 def resolve_action_selection_modifiers(
     turn_ctx: TurnResolutionContext,
     actor_sid: str,
@@ -2302,112 +2428,15 @@ def resolve_action_selection_modifiers(
     actor = turn_ctx.match.state[actor_sid]
     target = turn_ctx.match.state[target_sid]
     ability_id = action.get("ability_id")
-    ability = ABILITIES.get(ability_id)
-    if not ability:
-        return {"resolved": True, "damage": 0, "healing": 0, "log": f"{sid_token(actor_sid)} fumbles (unknown ability)."}
-
-    allowed_classes = ability.get("classes")
-    if allowed_classes and actor.build.class_id not in allowed_classes:
-        return {"resolved": True, "damage": 0, "healing": 0, "log": f"{sid_token(actor_sid)} cannot use {ability['name']}."}
-
-    weapon_id = None
-    if actor.build and actor.build.items:
-        weapon_id = actor.build.items.get("weapon")
-
-    if is_on_cooldown(actor, ability_id, ability):
-        return {
-            "resolved": True,
-            "damage": 0,
-            "healing": 0,
-            "log": f"{sid_token(actor_sid)} tried to use {ability['name']} but it is on cooldown.",
-        }
-
-    required_form = ability.get("requires_form")
-    if required_form and current_form_id(actor) != required_form:
-        required_form_name = effect_name(required_form)
-        return {
-            "resolved": True,
-            "damage": 0,
-            "healing": 0,
-            "log": f"{class_display_name(actor.build.class_id)} tried to use {ability['name']} but wasn't in {required_form_name}.",
-        }
-
-    required_effect = ability.get("requires_effect")
-    if required_effect and not has_effect(actor, required_effect):
-        return {
-            "resolved": True,
-            "damage": 0,
-            "healing": 0,
-            "log": f"{ability['name']} requires {effect_name(required_effect)}.",
-        }
-
-    required_weapon = ability.get("requires_weapon")
-    if required_weapon and weapon_id != required_weapon:
-        return {
-            "resolved": True,
-            "damage": 0,
-            "healing": 0,
-            "log": ability.get("requires_weapon_log", "The required weapon is not equipped."),
-        }
-
-    target_hp_threshold = ability.get("requires_target_hp_below")
-    if target_hp_threshold is not None:
-        if target.res.hp / max(1, target.res.hp_max) >= float(target_hp_threshold):
-            return {
-                "resolved": True,
-                "damage": 0,
-                "healing": 0,
-                "log": f"{ability['name']} can only be used as an execute.",
-            }
-
-    actor_hp_threshold = ability.get("requires_actor_hp_below")
-    if actor_hp_threshold is not None:
-        if actor.res.hp / max(1, actor.res.hp_max) >= float(actor_hp_threshold):
-            return {
-                "resolved": True,
-                "damage": 0,
-                "healing": 0,
-                "log": str(ability.get("requires_actor_hp_below_log") or f"{ability['name']} cannot be used right now."),
-            }
-
-    if ability.get("requires_circle") and not has_circle(actor):
-        return {"resolved": True, "damage": 0, "healing": 0, "log": "Demonic Circle is required."}
-
-    if ability_id == "agony" and has_effect(target, "agony"):
-        return {"resolved": True, "damage": 0, "healing": 0, "log": "Agony is not stackable."}
-
-    if ability.get("requires_active_pet") and _active_live_pet(actor) is None:
-        return {
-            "resolved": True,
-            "damage": 0,
-            "healing": 0,
-            "log": f"{sid_token(actor_sid)} tried to cast {ability['name']} but had no active pet.",
-        }
-
-    summon_pet_id = ability.get("summon_pet_id")
-    if summon_pet_id and summon_cap_reached(actor, summon_pet_id):
-        template = PETS.get(summon_pet_id, {})
-        max_count = int(template.get("max_count", 1) or 1)
-        return {
-            "resolved": True,
-            "damage": 0,
-            "healing": 0,
-            "log": f"{max_count} {template.get('name', summon_pet_id)} Maximum",
-        }
-
-    ok, fail_reason = can_pay_costs(
-        actor,
-        ability.get("cost", {}),
+    error = ability_selection_error(
+        actor, target, ability_id, private=False,
         challenger_mode=turn_ctx.challenger_mode_by_sid.get(actor_sid),
     )
-    if not ok:
-        return {
-            "resolved": True,
-            "damage": 0,
-            "healing": 0,
-            "log": resource_failure_log(actor_sid, ability["name"], fail_reason),
-        }
+    if error:
+        return {"resolved": True, "damage": 0, "healing": 0, "log": error}
 
+    ability = ABILITIES[ability_id]
+    weapon_id = (actor.build.items or {}).get("weapon")
     return {
         "resolved": False,
         "actor": actor,
@@ -2555,19 +2584,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         if isinstance(target, PlayerState):
             return sid_token(target.sid)
         return getattr(target, "name", "Target")
-
-    def flag_source_name(target: PlayerState | PetState, flag: str, fallback: str = "that effect") -> str:
-        for effect in reversed(target.effects):
-            flags = effect.get("flags", {}) or {}
-            if not flags.get(flag):
-                continue
-            if effect.get("name"):
-                return str(effect["name"])
-            effect_id = effect.get("id")
-            if effect_id:
-                return effect_name(effect_id)
-            break
-        return fallback
 
     def target_immune_log(log_parts: list) -> None:
         log_parts.append("Target is immune!")
@@ -2928,9 +2944,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return existing, True, None
 
         summon_group = template.get("summon_group")
-        if template.get("permanent_death") and actor.dead_hunter_pets.get(template_id):
-            pet_name = template.get("name", template_id.title())
-            return None, False, f"{pet_name} has fallen and cannot be summoned again this match."
+        if error := fallen_pet_error(actor, template_id):
+            return None, False, error
 
         if summon_group:
             for pet_id, pet in list((actor.pets or {}).items()):
@@ -3132,7 +3147,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     "log": f"{sid_token(actor_sid)} tries to use {ability['name']} but {reason_text}.",
                 }
 
-        if has_flag(actor, "disable_attacks") and "attack" in (ability.get("tags") or []):
+        if attack_disabled(actor, ability):
             return {
                 "damage": 0,
                 "healing": 0,

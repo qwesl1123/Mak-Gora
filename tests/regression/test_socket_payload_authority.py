@@ -496,11 +496,8 @@ def scenario_resolver_action_boundary_rejects_hidden_fields() -> bool:
     assert valid.turn == 1 and valid.submitted == {}
 
     legacy_unknown = make_match("warrior", "mage", seed=7409)
-    resolver.submit_action(
-        legacy_unknown,
-        legacy_unknown.players[0],
-        {"ability_id": "totally_fake_ability"},
-    )
+    # Simulate a legacy commitment that predates admission validation.
+    legacy_unknown.submitted[legacy_unknown.players[0]] = {"ability_id": "totally_fake_ability"}
     resolver.submit_action(
         legacy_unknown,
         legacy_unknown.players[1],

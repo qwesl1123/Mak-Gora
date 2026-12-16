@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from copy import deepcopy
 from typing import Any, Iterator
 
 import eventlet
 from eventlet.corolocal import local
 from eventlet.event import Event
 
-from harness import SOCKETS, make_match, resolver, state_extract, submit_turn
+from harness import SOCKETS, effects, make_match, resolver, state_extract, submit_turn
 from .test_lifecycle_expiration import (
     FakeClock,
     FakeSocketIO,
@@ -17,6 +18,7 @@ from .test_lifecycle_expiration import (
     _captured_server_failures,
     _isolated_state,
     _register_match,
+    availability,
 )
 
 
@@ -596,4 +598,177 @@ def scenario_atomic_turn_multi_turn_gameplay_matches_control() -> bool:
             event == "duel_snapshot"
             for event, _payload_data, _kwargs in socketio.emitted
         ) == 2 * len(sequence)
+    return True
+
+
+def _assert_private_rejection(match: Any, ability: str, reason: str) -> None:
+    sid = match.players[0]
+    socketio = FakeSocketIO()
+    before = deepcopy((match.state, match.combat_totals, list(match.log), match.last_resolved_key))
+    turn = match.turn
+    with _isolated_state(clock=FakeClock(9)), _registered_action_handlers(socketio):
+        _register_match(match, 2)
+        _call_action(socketio, sid, ability, turn)
+        assert len(socketio.direct_emitted) == 1 and not socketio.emitted
+        messages = _direct_messages(socketio, sid)
+        assert len(messages) == 1 and reason in messages[0], (ability, messages)
+        assert "Action received" not in messages[0]
+        assert match.submitted == {} and not resolver.ready_to_resolve(match)
+        assert match.turn == turn and match.last_gameplay_activity_at == 2
+        assert (match.state, match.combat_totals, list(match.log), match.last_resolved_key) == before
+        _call_action(socketio, sid, "pass_turn", turn)
+        assert match.submitted == {sid: {"ability_id": "pass_turn"}}
+        assert match.last_gameplay_activity_at == 9
+
+
+def scenario_atomic_turn_private_selection_errors() -> bool:
+    for actor_class, ability, reason in (
+        ("mage", "unknown_skill", "Unknown ability."),
+        ("mage", "demonic_gateway", "Your class cannot use Demonic Gateway."),
+        ("rogue", "ambush", "Ambush requires the Ambush proc."),
+        ("warrior", "fury_of_azzinoth", "Twin Blades of Azzinoth must be equipped."),
+        ("druid", "maul", "Bear Form"),
+        ("warrior", "execute", "below 20% HP"),
+        ("shaman", "astral_shift", "below 50% HP"),
+        ("hunter", "kill_command", "requires an active pet"),
+        ("warlock", "teleport", "Demonic Circle is required."),
+    ):
+        _assert_private_rejection(make_match(actor_class, "mage"), ability, reason)
+
+    for actor_class, ability, resource, label in (
+        ("warlock", "unstable_affliction", "mp", "Mana"),
+        ("warrior", "mortal_strike", "rage", "Rage"),
+        ("rogue", "eviscerate", "energy", "Energy"),
+    ):
+        match = make_match(actor_class, "mage")
+        setattr(match.state[match.players[0]].res, resource, 0)
+        _assert_private_rejection(match, ability, f"Not enough {label}")
+
+    match = make_match("rogue", "mage")
+    actor = match.state[match.players[0]]
+    effects.apply_effect_by_id(actor, "ambush")
+    actor.res.energy = 0
+    _assert_private_rejection(match, "ambush", "Not enough Energy")
+
+    match = make_match("druid", "mage", {"armor": "challengers_chestplate"})
+    actor = match.state[match.players[0]]
+    effects.apply_effect_by_id(actor, "tree_form")
+    actor.res.mp = 70
+    assert resolver.challenger_resource_stance_mode(actor) == "might"
+    _assert_private_rejection(match, "wild_growth", "Not enough Mana")
+
+    match = make_match("warlock", "mage")
+    effects.apply_effect_by_id(match.state[match.players[1]], "agony")
+    _assert_private_rejection(match, "agony", "Agony is not stackable.")
+    match = make_match("hunter", "mage")
+    actor = match.state[match.players[0]]
+    actor.dead_hunter_pets["frostsaber"] = True
+    _assert_private_rejection(match, "call_saber", "has fallen")
+    match = make_match("hunter", "mage")
+    effects.apply_effect_by_id(match.state[match.players[0]], "aspect_of_turtle")
+    _assert_private_rejection(match, "aimed_shot", "cannot attack")
+    match = make_match("warlock", "mage")
+    for _ in range(3):
+        submit_turn(match, "summon_imp", "pass_turn")
+        match.state[match.players[0]].cooldowns.clear()
+    _assert_private_rejection(match, "summon_imp", "Maximum Imp count reached.")
+    return True
+
+
+def scenario_atomic_turn_shared_cooldowns_and_charges() -> bool:
+    match = make_match("priest", "mage")
+    submit_turn(match, "penance", "pass_turn")
+    _assert_private_rejection(match, "penance_self", "on cooldown")
+
+    match = make_match("warrior", "mage")
+    sid = match.players[0]
+    match.state[sid].cooldowns["victory_rush"] = [4, 1]
+    _assert_private_rejection(match, "victory_rush", "1 turn remaining")
+    match = make_match("warrior", "mage")
+    match.state[sid].cooldowns["victory_rush"] = [4]
+    assert resolver.submit_action(match, sid, {"ability_id": "victory_rush"})
+    assert match.state[sid].cooldowns["victory_rush"] == [4]
+    return True
+
+
+def scenario_atomic_turn_rejection_preserves_concurrent_commitment() -> bool:
+    for opponent_action in ("pass_turn", "fireball"):
+        with _isolated_state() as (clock, _policy):
+            match = _register_match(make_match("paladin", "mage"), 0)
+            p1, p2 = match.players
+            match.state[p1].cooldowns["judgment"] = [2]
+            socketio = FakeSocketIO()
+            with _registered_action_handlers(socketio):
+                clock.set(3)
+                _run_concurrent_actions(socketio, match, {p1: "judgment", p2: opponent_action}, (p2, p1))
+                clock.set(5)
+                _call_action(socketio, p1, "judgment", 0)
+                assert _direct_messages(socketio, p1) == ["Judgment is on cooldown (2 turns remaining)."] * 2
+                assert len(_direct_messages(socketio, p2)) == 1 and not socketio.emitted
+                assert match.last_gameplay_activity_at == 3 and not list(match.log)
+                _call_action(socketio, p2, "judgment", 0)
+                assert _direct_messages(socketio, p2)[-1] == "Action already submitted for this turn."
+                assert match.submitted == {p2: {"ability_id": opponent_action}}
+                _call_action(socketio, p1, "basic_attack", 0)
+                assert match.turn == 1 and not match.submitted
+                assert "Action received. Basic Attack" in _direct_messages(socketio, p1)[-1]
+                assert all("Judgment" not in line for line in match.log)
+    return True
+
+
+def scenario_atomic_turn_combat_failures_remain_committed() -> bool:
+    for opponent, action, seed, outcome in (
+        ("rogue", "kidney_shot", 123, "stunned and cannot act"),
+        ("mage", "iceblock", 0, "Immune!"),
+        ("mage", "blink", 123, "blinks away"),
+        ("mage", "pass_turn", 46, "Roll d6 = 2. Miss!"),
+    ):
+        with _isolated_state():
+            match = _register_match(make_match("mage", opponent, seed=seed), 0)
+            p1, p2 = match.players
+            socketio = FakeSocketIO()
+            with _registered_action_handlers(socketio):
+                _call_action(socketio, p2, action, 0)
+                _call_action(socketio, p1, "fireball", 0)
+                assert _direct_messages(socketio, p1) == ["Action received. Fireball"]
+                assert match.turn == 1 and any(outcome in line for line in match.log)
+    return True
+
+
+def scenario_atomic_turn_ineligible_attempts_still_count_toward_rate_limit() -> bool:
+    policy = _admission_policy(action_rate=availability.EventRate(1, 10, 1))
+    with _isolated_state(admission_policy=policy) as (clock, _policy):
+        match = _register_match(make_match("mage", "mage"), 0)
+        sid = match.players[0]
+        socketio = FakeSocketIO()
+        with _registered_action_handlers(socketio):
+            clock.set(1)
+            _call_action(socketio, sid, "ambush", 0)
+            _call_action(socketio, sid, "pass_turn", 0)
+            assert _direct_messages(socketio, sid) == ["Your class cannot use Ambush.", SOCKETS.THROTTLE_WARNING]
+            assert not match.submitted and match.last_gameplay_activity_at == 0
+            clock.set(12)
+            _call_action(socketio, sid, "pass_turn", 0)
+            assert match.submitted == {sid: {"ability_id": "pass_turn"}}
+    return True
+
+
+def scenario_atomic_turn_live_prerequisites_rechecked_after_lock() -> bool:
+    match = make_match("mage", "mage")
+    p1, p2 = match.players
+    actor = match.state[p1]
+    effects.apply_effect_by_id(actor, "hot_streak")
+    assert resolver.submit_action(match, p1, {"ability_id": "pyroblast"})
+    assert resolver.submit_action(match, p2, {"ability_id": "pass_turn"})
+    # Simulate loss of the prerequisite after both selections were valid.
+    effects.remove_effect(actor, "hot_streak")
+    assert resolver.resolve_turn(match)
+    assert any("Pyroblast requires Hot Streak." in line for line in match.log)
+
+    match = make_match("mage", "mage")
+    effects.apply_effect_by_id(match.state[p1], "stunned")
+    assert resolver.submit_action(match, p1, {"ability_id": "iceblock"})
+    assert resolver.submit_action(match, p2, {"ability_id": "pass_turn"})
+    assert resolver.resolve_turn(match)
+    assert effects.has_effect(match.state[p1], "iceblock")
     return True

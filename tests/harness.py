@@ -246,8 +246,11 @@ def make_match(p1_class, p2_class, p1_items=None, p2_items=None, seed=123):
 def submit_turn(match, p1_ability_id, p2_ability_id):
     s1, s2 = match.players
     prior_turn, prior_log_sequence = match.turn, match.log.sequence
-    submit_action(match, s1, {"ability_id": p1_ability_id})
-    submit_action(match, s2, {"ability_id": p2_ability_id})
+    # Resolver fixtures include deliberately invalid commitments to exercise
+    # defensive checks and denial priority. Socket tests use real admission.
+    for sid, ability_id in ((s1, p1_ability_id), (s2, p2_ability_id)):
+        assert sid not in match.submitted
+        match.submitted[sid] = resolver.normalize_player_action({"ability_id": ability_id})
     resolve_turn(match)
     if match.turn == prior_turn + 1:
         _assert_invariants(match, prior_turn, prior_log_sequence)
