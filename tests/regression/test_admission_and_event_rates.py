@@ -2,18 +2,21 @@
 from __future__ import annotations
 
 import ast
+import random
 import sys
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
+from unittest.mock import call, patch
 
 import eventlet
 
-from harness import MatchState, SOCKETS, make_match, submit_turn
+from harness import MatchState, SOCKETS, make_match, resolver, submit_turn
 
 
 availability = sys.modules["games.duel.availability"]
 state = SOCKETS.state
+TEST_SEED = 0xAD8B63A9B0204336FF027ED31676EE93
 
 
 class FakeClock:
@@ -75,7 +78,8 @@ def _isolated_admission(
         state.ADMISSION_POLICY = active_policy
         state.monotonic_clock = active_clock
     try:
-        yield
+        with patch.object(SOCKETS.secrets, "randbits", return_value=TEST_SEED):
+            yield
     finally:
         with state.state_lock:
             state.duel_queue[:] = saved["queue"]
@@ -520,6 +524,7 @@ def scenario_admission_capacity_recovery_transport() -> bool:
         assert len(state.duel_rooms) == 1
         replacement = next(iter(state.duel_rooms.values()))
         assert replacement.players == ["replacement-p1", "replacement-p2"]
+        assert replacement.seed == TEST_SEED
         assert replacement.room_id != old_match.room_id
         assert leaves == [old_match.room_id]
         assert joins == [
@@ -566,6 +571,51 @@ def scenario_admission_capacity_recovery_transport() -> bool:
             transport.update({"socketio": socketio, "joins": joins})
             _call(socketio, "ordered-p1", state.QUEUE_EVENT)
             _call(socketio, "ordered-p2", state.QUEUE_EVENT)
+    return True
+
+
+def scenario_secure_match_seed_and_turn_rng() -> bool:
+    with (
+        _isolated_admission(),
+        _registered_handlers(assert_unlocked=True) as (socketio, direct, _, _),
+        patch.object(SOCKETS.secrets, "randbits", side_effect=[1 << 127, TEST_SEED]) as draw,
+    ):
+        _call(socketio, "a", state.QUEUE_EVENT, {"seed": 42})
+        assert direct[-1][2] == "Invalid queue submission."
+        assert not state.duel_queue and not draw.called
+        _call(socketio, "a", state.QUEUE_EVENT)
+        _call(socketio, "b", state.QUEUE_EVENT)
+        assert draw.call_args_list == [call(128), call(128)]
+        match = state.get_match_by_sid("a")
+        assert match.seed == TEST_SEED
+        for sid, class_id in (("a", "warrior"), ("b", "mage")):
+            _call(socketio, sid, state.PREP_EVENT, {"class_id": class_id})
+            _call(socketio, sid, state.LOCK_EVENT)
+        _call(socketio, "a", state.ACTION_EVENT, {**_action(match), "seed": 42})
+        assert direct[-1][2] == "Unknown action field."
+        assert match.seed == TEST_SEED and not match.submitted
+        with patch.object(resolver, "rng_for", wraps=resolver.rng_for) as derive:
+            _call(socketio, "a", state.ACTION_EVENT, _action(match, "basic_attack"))
+            _call(socketio, "b", state.ACTION_EVENT, _action(match, "fireball"))
+            derive.assert_called_once_with(TEST_SEED, 0)
+        assert match.turn == 1
+        assert str(TEST_SEED) not in repr((direct, socketio.emitted, match.log[:]))
+        assert all("seed" not in payload for event, payload, _ in socketio.emitted
+                   if event == "duel_snapshot")
+
+    expected = random.Random(f"{TEST_SEED}:0").getstate()
+    assert resolver.rng_for(TEST_SEED, 0).getstate() == expected
+    assert resolver.rng_for(TEST_SEED & 0xFFFFFFFF, 0).getstate() != expected
+    return True
+
+
+def scenario_fixed_seed_combat_compatibility() -> bool:
+    first, replay = (make_match("warrior", "mage", seed=8100) for _ in range(2))
+    assert submit_turn(first, "basic_attack", "fireball") == submit_turn(
+        replay, "basic_attack", "fireball"
+    )
+    assert first.log[:] == replay.log[:]
+    assert [first.state[sid].res.hp for sid in first.players] == [103, 86]
     return True
 
 

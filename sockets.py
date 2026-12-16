@@ -1,7 +1,7 @@
 # games/duel/sockets.py
 from dataclasses import dataclass
 import logging
-import time
+import secrets
 
 from eventlet.semaphore import Semaphore
 from flask import request
@@ -704,6 +704,10 @@ def _match_expiration(match, now, policy):
     return None
 
 
+def _new_match_seed() -> int:
+    return secrets.randbits(128)
+
+
 def _recover_room_capacity(
     socketio,
     room_count,
@@ -712,8 +716,6 @@ def _recover_room_capacity(
     admission_policy,
 ):
     replacements = []
-    seed_base = int(now * 1000) & 0xFFFFFFFF
-    pairing_attempt = 0
     expired_queue_sids = state.expire_queued_sids(
         now=now,
         policy=admission_policy,
@@ -722,10 +724,9 @@ def _recover_room_capacity(
     _notify_queue_expirations(socketio, expired_queue_sids)
     for _slot in range(room_count):
         while True:
-            seed = (seed_base + pairing_attempt) & 0xFFFFFFFF
-            pairing_attempt += 1
             attempt_expired_sids = []
             try:
+                seed = _new_match_seed()
                 attempt_now = state.current_monotonic_time()
                 replacement = state.try_pair_waiting(
                     seed,
@@ -879,8 +880,7 @@ def register_duel_socket_handlers(socketio):
         if not _accepts_empty_event_payload(payload_args):
             emit("duel_system", "Invalid queue submission.")
             return
-        seed = int(time.time() * 1000) & 0xFFFFFFFF
-        result = state.request_matchmaking(sid, seed)
+        result = state.request_matchmaking(sid, _new_match_seed())
         _notify_queue_expirations(
             socketio,
             tuple(

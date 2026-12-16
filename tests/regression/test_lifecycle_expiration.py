@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 from typing import Any, Iterator
+from unittest.mock import call, patch
 
 import eventlet
 from eventlet.event import Event
@@ -17,6 +18,7 @@ from harness import MatchState, SOCKETS, make_match
 
 availability = sys.modules["games.duel.availability"]
 state = SOCKETS.state
+RECOVERY_SEEDS = [0x9A743645DA503BCC88E31B32FA18D421, 0xE1B06318DF340373775C486BCB158793]
 
 
 class FakeClock:
@@ -92,7 +94,8 @@ def _isolated_state(
         state.monotonic_clock = active_clock
         state.ADMISSION_POLICY = active_policy
     try:
-        yield active_clock, active_policy
+        with patch.object(SOCKETS.secrets, "randbits", return_value=RECOVERY_SEEDS[0]):
+            yield active_clock, active_policy
     finally:
         with state.state_lock:
             state.duel_queue[:] = saved["queue"]
@@ -723,7 +726,10 @@ def scenario_lifecycle_one_sweeper_only() -> bool:
 def scenario_lifecycle_capacity_recovery() -> bool:
     policy = _admission_policy(max_active_rooms=2, queue_ttl_seconds=100)
     lifecycle = _lifecycle_policy()
-    with _isolated_state(admission_policy=policy):
+    with (
+        _isolated_state(admission_policy=policy),
+        patch.object(SOCKETS.secrets, "randbits", side_effect=RECOVERY_SEEDS) as draw,
+    ):
         old_rooms = (
             _create_room("old-1a", "old-1b"),
             _create_room("old-2a", "old-2b"),
@@ -747,6 +753,8 @@ def scenario_lifecycle_capacity_recovery() -> bool:
         assert not ({room.room_id for room in old_rooms} & set(result.replacement_room_ids))
         assert len(socketio.entered_rooms) == 4
         replacements = list(state.duel_rooms.values())
+        assert draw.call_args_list == [call(128), call(128)]
+        assert [room.seed for room in replacements] == RECOVERY_SEEDS
         assert result.replacement_room_ids == tuple(
             replacement.room_id for replacement in replacements
         )
@@ -823,7 +831,10 @@ def scenario_lifecycle_cleanup_failure_isolation() -> bool:
 def scenario_lifecycle_partial_setup_failure_detaches_and_retries() -> bool:
     policy = _admission_policy(max_active_rooms=1, queue_ttl_seconds=100)
     lifecycle = _lifecycle_policy()
-    with _isolated_state(admission_policy=policy):
+    with (
+        _isolated_state(admission_policy=policy),
+        patch.object(SOCKETS.secrets, "randbits", side_effect=RECOVERY_SEEDS) as draw,
+    ):
         old = _create_room("old-a", "old-b")
         for sid in ("failed-a", "failed-b", "success-a", "success-b"):
             state.request_matchmaking(sid, 30, now=1, policy=policy)
@@ -887,6 +898,8 @@ def scenario_lifecycle_partial_setup_failure_detaches_and_retries() -> bool:
         success = state.get_match_by_sid("success-a")
         assert success is not None
         assert success.players == ["success-a", "success-b"]
+        assert draw.call_args_list == [call(128), call(128)]
+        assert [failed.seed, success.seed] == RECOVERY_SEEDS
         assert state.get_match_by_sid("success-b") is success
         assert result.replacement_room_ids == (success.room_id,)
         assert len(state.duel_rooms) == policy.max_active_rooms
@@ -954,7 +967,10 @@ def scenario_lifecycle_initial_emit_setup_failure_detaches_and_retries() -> bool
 
 def scenario_lifecycle_stale_replacement_setup_retries_same_slot() -> bool:
     policy = _admission_policy(max_active_rooms=1, queue_ttl_seconds=10)
-    with _isolated_state(admission_policy=policy) as (clock, _active_policy):
+    with (
+        _isolated_state(admission_policy=policy) as (clock, _active_policy),
+        patch.object(SOCKETS.secrets, "randbits", side_effect=RECOVERY_SEEDS) as draw,
+    ):
         old = _create_room("old-a", "old-b")
         for sid in ("stale-a", "stale-b", "deadline-expired"):
             state.request_matchmaking(sid, 32, now=1, policy=policy)
@@ -1023,7 +1039,8 @@ def scenario_lifecycle_stale_replacement_setup_retries_same_slot() -> bool:
             state.detach_match_if_current = original_detach
 
         stale = stale_matches[0]
-        assert pairing_seeds == [10000, 10001]
+        assert draw.call_args_list == [call(128), call(128)]
+        assert pairing_seeds == RECOVERY_SEEDS
         assert pairing_times == [10, 11]
         assert detach_calls == [stale]
         assert stale.room_id not in state.duel_rooms

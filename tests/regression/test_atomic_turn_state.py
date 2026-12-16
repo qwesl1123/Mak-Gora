@@ -12,6 +12,7 @@ from harness import SOCKETS, make_match, resolver, state_extract, submit_turn
 from .test_lifecycle_expiration import (
     FakeClock,
     FakeSocketIO,
+    RECOVERY_SEEDS,
     _admission_policy,
     _captured_server_failures,
     _isolated_state,
@@ -560,6 +561,7 @@ def scenario_atomic_turn_resolution_failure_detaches_and_recovers() -> bool:
         assert len(state.duel_rooms) == 1
         replacement = next(iter(state.duel_rooms.values()))
         assert replacement.players == ["replacement-a", "replacement-b"]
+        assert replacement.seed == RECOVERY_SEEDS[0]
     return True
 
 

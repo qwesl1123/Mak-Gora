@@ -5,6 +5,7 @@ import copy
 
 from contextlib import contextmanager
 from typing import Any, Iterator
+from unittest.mock import patch
 
 from harness import MatchState, SOCKETS, make_match, resolver
 
@@ -600,7 +601,10 @@ def scenario_socket_identity_and_no_payload_events_are_authoritative() -> bool:
     try:
         SOCKETS.state.duel_queue.clear()
         SOCKETS.state.queued_at_by_sid.clear()
-        with _registered_handlers(None) as (socketio, direct_emits, lookups):
+        with (
+            _registered_handlers(None) as (socketio, direct_emits, lookups),
+            patch.object(SOCKETS.secrets, "randbits", return_value=1 << 127),
+        ):
             queue = socketio.handlers["duel_queue"]
             SOCKETS.request.sid = "queue_sid"
             direct_before = len(direct_emits)
