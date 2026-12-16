@@ -252,11 +252,23 @@
   .doc-section { margin-bottom: 18px; }
   .doc-section h3 { font-size: 19px; padding-bottom: 5px; margin-bottom: 8px; }
   .doc-subtitle, .doc-item h4 { font-size: 16px; }
-  .doc-grid, .druid-lanes { grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 8px; }
+  .druid-lanes { grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 8px; }
   .doc-item { padding: 10px; min-width: 0; }
   .doc-item p, .doc-content { font-size: 15px; line-height: 1.5; }
   .kbd { font-size: 12px; padding: 2px 4px; max-width: 100%; white-space: normal; }
   .doc-icon-cluster { top: 5px; right: 5px; gap: 0; max-width: 96px; }
+
+  .doc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+  .doc-grid .doc-item { padding: 7px; }
+  .doc-grid .doc-item h4 { font-size: 14px; line-height: 1.35; margin-bottom: 5px; }
+  .doc-grid .doc-item p { font-size: 13px; line-height: 1.4; }
+  .doc-grid .kbd { font-size: 11px; overflow-wrap: anywhere; }
+
+  /* Icons are appended after the copy. Keep them in flow just below the title. */
+  .doc-grid .has-doc-icons { display: flex; flex-direction: column; }
+  .doc-grid .has-doc-icons h4 { order: -1; padding-right: 0; margin-bottom: 0; }
+  .doc-grid .doc-icon-cluster { position: static; order: -1; max-width: none; justify-content: flex-start; }
+
   .doc-icon-tip { width: 32px; height: 32px; align-items: center; justify-content: center; }
   .doc-icon-tip:hover .doc-icon-tooltip { display: none; }
   .doc-icon-tip .doc-icon-tooltip.tip-visible {
