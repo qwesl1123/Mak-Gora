@@ -30,6 +30,18 @@ Core files:
 
 New regression scenarios belong in the appropriate `tests/regression/` domain module and must be registered in `tests/regression/registry.py`. `tests/regression_suite.py` is now only a compatibility import shim and is not the place to add scenarios.
 
+## Static asset versioning
+
+Use `{{ versioned_static('css/example.css') }}` for local CSS and JavaScript
+in Jinja templates. Leave CDN URLs unchanged. The app-wide helper in
+`routes.py` resolves paths inside Flask's static folder and uses the first
+16 hex digits of SHA-256. File identity, size and nanosecond timestamps
+invalidate a bounded per-process cache. Keep revalidation scoped to the
+HTML that references these assets and preserve Flask's static validators.
+Deploy the route and template together, then replace assets by atomic rename
+as described in README.md. Run `python tests/test_app_config.py` separately
+from the standard suite when changing this behavior.
+
 ## Non-goals
 
 Do not rewrite the engine.

@@ -47,6 +47,24 @@ under the application root, then copy `duel.html` to `templates/duel.html`.
 Keep the three files from the same revision. Verify that `/duel` loads both
 assets successfully from Flask's `/static/` route.
 
+### Static asset updates
+
+For the initial upgrade, copy `routes.py` to `games/duel/routes.py` and
+`duel.html` to `templates/duel.html` together with the assets above. Restart
+Gunicorn once to load the Python and template changes. No Git checkout,
+build step, extra dependency or proxy change is required.
+
+For later CSS or JavaScript updates, copy the new file to a temporary name
+in the same directory, then rename it over the live file. This avoids partial
+reads and changes file identity even when size and modification time match.
+No worker restart is needed. Navigate to `/duel` again and check that the
+changed file has a new `?v=` value and loads with HTTP 200. Open tabs need
+a reload. The query identifies content for caching and does not archive old files.
+
+Flask asks browsers to revalidate `/duel` on navigation. Static responses keep
+their ordinary validators, so an unchanged asset can return HTTP 304. Missing
+files get an unversioned URL and return HTTP 404 until restored.
+
 For local development in a POSIX shell, open `http://localhost:8000` after running
 
 ```sh
@@ -223,7 +241,8 @@ python tests/run_subschool_validation.py
 ```
 
 Run `python tests/test_app_config.py` separately with the Flask dependencies
-installed to check startup and real Engine.IO handshakes without a listener.
+installed to check startup, real Engine.IO handshakes and static asset
+versioning without a listener.
 
 ## Have Fun
 

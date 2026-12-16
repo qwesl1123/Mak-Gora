@@ -728,7 +728,7 @@ def scenario_duel_mobile_assets_share_the_production_page() -> bool:
     html = _detect_duel_html_path().read_text(encoding="utf-8")
     static = path_discovery.duel_static_directory()
     for asset in ("css/duel-mobile.css", "js/duel-mobile.js"):
-        assert html.count(f"url_for('static', filename='{asset}')") == 1, asset
+        assert html.count(f"versioned_static('{asset}')") == 1, asset
     assert html.index("js/duel-mobile.js") > html.index("function showEffectTip(")
     for element_id in ("log", "chatBox", "cooldownTracker", "commandInput", "mkgTooltip", "mkgChampionTip"):
         assert html.count(f'id="{element_id}"') == 1, element_id
