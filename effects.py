@@ -2730,9 +2730,8 @@ def apply_player_hp_sacrifice(
 
 
 def tick_dots(ps: PlayerState, log: List[str], label: str) -> list[dict[str, Any]]:
-    """Compute DoT tick events after mitigation; resolution/logging happens in resolver."""
-    if is_immune_all(ps):
-        return []
+    """Advance scheduled DoTs and queue only eligible damage for the resolver."""
+    immune_all = is_immune_all(ps)
     damage_sources: list[dict[str, Any]] = []
     for effect in ps.effects:
         effect_id = effect.get("id")
@@ -2751,7 +2750,8 @@ def tick_dots(ps: PlayerState, log: List[str], label: str) -> list[dict[str, Any
         else:
             raw_damage = max(0, int(effect.get("tick_damage", effect.get("value", 0)) or 0))
 
-        if raw_damage <= 0:
+        # Immunity suppresses the packet after the scheduled skip or ramp advances.
+        if immune_all or raw_damage <= 0:
             continue
 
         school = normalize_school(effect.get("school") or "physical") or "physical"
@@ -2908,6 +2908,8 @@ def end_of_turn(
             "self_damage_sources": [],
         }
 
+    # Cyclone blocks damage and regeneration, but effect durations still elapse.
+    damage_sources = tick_dots(ps, log, label)
     if has_flag(ps, "cycloned"):
         return {
             "damage_sources": [],
@@ -2917,7 +2919,6 @@ def end_of_turn(
             "self_damage_sources": [],
         }
 
-    damage_sources = tick_dots(ps, log, label)
     total_healing, total_overhealing, player_healing_events = trigger_end_of_turn_effects(
         ps,
         log,

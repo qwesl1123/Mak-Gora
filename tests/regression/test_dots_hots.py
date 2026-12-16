@@ -1255,8 +1255,11 @@ def scenario_agony_ramp_progression_restored() -> bool:
     assert not any("suffers" in line and "Agony" in line for line in turn_1_lines), "Agony should not tick on the cast turn"
 
     observed_ticks: list[int] = []
-    for _ in range(10):
+    warrior = match.state[warrior_sid]
+    for expected in range(1, 11):
+        hp = warrior.res.hp
         submit_turn(match, _DEF_PASS, _DEF_PASS)
+        assert hp - warrior.res.hp == expected, f"Agony should deal {expected} HP damage"
         turn_lines = _turn_lines(match, match.turn)
         agony_line = next((line for line in turn_lines if warrior_sid[:5] in line and "suffers" in line and "Agony" in line), None)
         assert agony_line is not None, "Agony should produce a per-turn visible tick log"
@@ -1277,6 +1280,117 @@ def scenario_agony_ramp_progression_restored() -> bool:
     recast_turn = _turn_lines(match, match.turn)
     assert any("uses their bare hands to cast Agony." in line for line in recast_turn), "Warlock should be able to recast Agony once the prior effect expires"
     assert not any("Agony is not stackable." in line for line in recast_turn), "Expired Agony should not block recast"
+    return True
+
+
+def scenario_agony_divine_shield_duel() -> bool:
+    match = make_match("paladin", "warlock", seed=444)
+    paladin, warlock = _player_states(match)
+    submit_turn(match, _DEF_PASS, _DEF_PASS)
+    hp = paladin.res.hp
+    submit_turn(match, _DEF_PASS, "agony")
+    assert paladin.res.hp == hp and _has_effect(paladin, "agony")
+
+    for turn, damage in enumerate((1, 2, 3, 4, 0, 0, 0, 8, 9, 10), start=3):
+        submit_turn(match, "divine_shield" if turn == 7 else _DEF_PASS, _DEF_PASS)
+        actual = hp - paladin.res.hp
+        assert actual == damage, f"Turn {turn}: expected {damage} from Agony, got {actual}"
+        hp = paladin.res.hp
+        ticks = [line for line in _turn_lines(match, turn) if "damage from Agony" in line]
+        assert ticks == ([f"{paladin.sid[:5]} suffers {damage} damage from Agony."] if damage else [])
+        assert _has_effect(paladin, "agony") == (turn < 12)
+    assert match.combat_totals[warlock.sid]["damage"] == 37
+    return True
+
+
+def scenario_agony_immunity_tick_boundaries() -> bool:
+    for immune_tick in (1, 10):
+        match = make_match("warlock", "warlock", seed=445)
+        caster, target = _player_states(match)
+        submit_turn(match, "agony", _DEF_PASS)
+        for tick in range(1, 11):
+            hp = target.res.hp
+            submit_turn(match, _DEF_PASS, "unending_resolve" if tick == immune_tick else _DEF_PASS)
+            assert hp - target.res.hp == (0 if tick == immune_tick else tick), (immune_tick, tick)
+        assert not _has_effect(target, "agony")
+        submit_turn(match, _DEF_PASS, _DEF_PASS)
+        assert match.combat_totals[caster.sid]["damage"] == 55 - immune_tick
+    return True
+
+
+def scenario_agony_application_and_immunity() -> bool:
+    match = make_match("paladin", "warlock", seed=446)
+    paladin, warlock = _player_states(match)
+    submit_turn(match, _DEF_PASS, "corruption")
+    assert _has_effect(paladin, "corruption")
+    submit_turn(match, "divine_shield", _DEF_PASS)
+    assert not _has_effect(paladin, "corruption")
+    submit_turn(match, _DEF_PASS, "agony")
+    assert not _has_effect(paladin, "agony")
+    assert any("Agony. Target is immune!" in line for line in _turn_lines(match, 3))
+
+    # Model immunity gained after a successful application, before the turn ends.
+    match = make_match("paladin", "warlock", seed=446)
+    paladin, warlock = _player_states(match)
+    effects.apply_effect_by_id(paladin, "agony", overrides={
+        "source_sid": warlock.sid, "duration": 11, "skip_first_tick": True,
+    })
+    effects.apply_effect_by_id(paladin, "divine_shield", overrides={"duration": 1})
+    hp = paladin.res.hp
+    submit_turn(match, _DEF_PASS, _DEF_PASS)
+    agony = effects.get_effect(paladin, "agony")
+    assert not agony["skip_first_tick"] and agony["tick_damage"] == 1
+    assert agony["duration"] == 10 and paladin.res.hp == hp
+    submit_turn(match, _DEF_PASS, _DEF_PASS)
+    assert hp - paladin.res.hp == 1
+    return True
+
+
+def scenario_agony_absorbed_ticks() -> bool:
+    match = make_match("warlock", "warrior", seed=447)
+    warlock, warrior = _player_states(match)
+    submit_turn(match, "agony", _DEF_PASS)
+    effects.add_absorb(warrior, 2, source_name="Test Shield")
+    for damage, remaining in ((0, 1), (1, 0), (3, 0)):
+        hp = warrior.res.hp
+        submit_turn(match, _DEF_PASS, _DEF_PASS)
+        assert hp - warrior.res.hp == damage
+        assert effects.absorb_total(warrior) == remaining
+    assert match.combat_totals[warlock.sid]["damage"] == 4
+    return True
+
+
+def scenario_agony_immune_ticks_have_no_damage_reactions() -> bool:
+    for immunity in ("unending_resolve", "cyclone"):
+        match = make_match("warlock", "druid", seed=448)
+        caster, target = _player_states(match)
+        submit_turn(match, "agony", _DEF_PASS)
+        # Pair Agony with a lifestealing DoT and real damage reactions.
+        effects.apply_effect_by_id(target, "devouring_plague", overrides={
+            "source_sid": caster.sid, "tick_damage": 12, "duration": 2,
+        })
+        effects.apply_effect_by_id(target, "bear_form")
+        effects.apply_effect_by_id(target, "feared", overrides={"duration": 3})
+        effects.apply_effect_by_id(target, immunity, overrides={"duration": 1})
+        effects.add_absorb(target, 2, source_name="Test Shield")
+        caster.res.hp -= 20
+        target.res.rage = 0
+        target.res.mp = 0
+        hp = caster.res.hp, target.res.hp
+        totals = {sid: dict(values) for sid, values in match.combat_totals.items()}
+        submit_turn(match, _DEF_PASS, _DEF_PASS)
+        assert (caster.res.hp, target.res.hp) == hp and match.combat_totals == totals
+        assert effects.absorb_total(target) == 2 and target.res.rage == 0
+        assert _has_effect(target, "feared") and _has_effect(target, "devouring_plague")
+        assert not any("suffers" in line for line in _turn_lines(match, 2))
+        if immunity == "cyclone":
+            assert target.res.mp == 0
+        assert effects.get_effect(target, "agony")["tick_damage"] == 2, immunity
+
+        # On the next turn Agony consumes the shield and Plague triggers reactions.
+        submit_turn(match, _DEF_PASS, _DEF_PASS)
+        assert effects.absorb_total(target) == 0 and target.res.rage > 0
+        assert caster.res.hp > hp[0] and not _has_effect(target, "feared")
     return True
 
 
