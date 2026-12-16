@@ -2,13 +2,18 @@
 import hashlib
 import os
 from pathlib import Path
+import re
 import runpy
 import sys
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
 from flask_socketio import SocketIO
+from jinja2 import FileSystemLoader
+
+from path_discovery import detect_duel_html_path
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -91,6 +96,75 @@ class DeploymentTests(unittest.TestCase):
                 response = client.get(path, headers={"Origin": origin})
                 self.assertEqual(response.status_code, 400)
                 self.assertNotIn("Access-Control-Allow-Origin", response.headers)
+
+
+class AssetTests(unittest.TestCase):
+    def setUp(self):
+        self.app, _, _ = start()
+        routes = runpy.run_path(str(ROOT / "routes.py"))
+        self.app.register_blueprint(routes["duel_bp"])
+        self.app.jinja_loader = FileSystemLoader(detect_duel_html_path().parent)
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name) / "assets"
+        self.app.static_folder = str(self.root)
+        self.client = self.app.test_client()
+        self.css = self.root / "css/duel-mobile.css"
+        self.js = self.root / "js/duel-mobile.js"
+        for path in (self.css, self.js):
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b"/* A */")
+
+    def urls(self):
+        response = self.client.get("/duel")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.cache_control.no_cache)
+        urls = re.findall(r'(/static/[^"]+\?v=[0-9a-f]+)"', response.get_data(as_text=True))
+        self.assertEqual(len(urls), 2)
+        return urls
+
+    def test_live_replacements_and_revalidation(self):
+        css, js = self.urls()
+        self.assertEqual(css.split("?")[1], js.split("?")[1])
+        with patch.object(Path, "open", side_effect=AssertionError("rehashed")):
+            self.assertEqual(self.urls(), [css, js])
+        for index, path in enumerate((self.css, self.js)):
+            before = self.urls()
+            replacement = path.with_suffix(".tmp")
+            replacement.write_bytes(b"/* B */")
+            stamp = path.stat().st_mtime_ns
+            os.utime(replacement, ns=(stamp, stamp))
+            replacement.replace(path)
+            after = self.urls()
+            self.assertNotEqual(after[index], before[index])
+            self.assertEqual(after[1 - index], before[1 - index])
+            with self.client.get(after[index]) as response:
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data, path.read_bytes())
+                self.assertFalse(response.cache_control.no_store)
+                headers = {"If-None-Match": response.headers["ETag"]}
+            with self.client.get(after[index], headers=headers) as cached:
+                self.assertEqual(cached.status_code, 304)
+            path.write_bytes(b"/* A */")
+            os.utime(path, ns=(stamp, stamp + 2_000_000_000))
+            self.assertEqual(self.urls(), [css, js])
+
+    def test_missing_and_unsafe_paths(self):
+        self.css.unlink()
+        missing = "/static/css/duel-mobile.css"
+        self.assertIn(missing, self.client.get("/duel").get_data(as_text=True))
+        self.assertEqual(self.client.get(missing).status_code, 404)
+        outside = self.root.parent / "private"
+        outside.write_bytes(b"private")
+        with self.app.test_request_context():
+            helper = self.app.jinja_env.globals["versioned_static"]
+            for name in ("../private", str(outside), "css/../../private"):
+                with self.assertRaises(ValueError):
+                    helper(name)
+            with patch.object(Path, "resolve", side_effect=[self.root, outside]):
+                with self.assertRaises(ValueError):
+                    helper("link")
+        self.assertEqual(self.client.get("/static/../private").status_code, 404)
 
 
 if __name__ == "__main__":
