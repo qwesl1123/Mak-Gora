@@ -66,6 +66,12 @@ def detect_duel_html_path() -> Path:
     )
 
 
+def duel_static_directory() -> Path:
+    """Static files sit beside the flat template or beside Flask's templates/ directory."""
+    parent = detect_duel_html_path().parent
+    return (parent if parent == _PACKAGE_ROOT else parent.parent) / "static"
+
+
 _NESTED_PACKAGE_NAME = "duel"
 _NESTED_PACKAGE_PARENT = "games"
 

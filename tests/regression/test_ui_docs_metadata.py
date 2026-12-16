@@ -723,6 +723,32 @@ def scenario_ability_doc_type_labels_and_druid_stat_rows() -> bool:
     return True
 
 
+def scenario_duel_mobile_assets_share_the_production_page() -> bool:
+    """Phone assets must load once and leave rendering and submission on the existing page."""
+    html = _detect_duel_html_path().read_text(encoding="utf-8")
+    static = path_discovery.duel_static_directory()
+    for asset in ("css/duel-mobile.css", "js/duel-mobile.js"):
+        assert html.count(f"url_for('static', filename='{asset}')") == 1, asset
+    assert html.index("js/duel-mobile.js") > html.index("function showEffectTip(")
+    for element_id in ("log", "chatBox", "cooldownTracker", "commandInput", "mkgTooltip", "mkgChampionTip"):
+        assert html.count(f'id="{element_id}"') == 1, element_id
+
+    css = (static / "css/duel-mobile.css").read_text(encoding="utf-8")
+    js = (static / "js/duel-mobile.js").read_text(encoding="utf-8")
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S).strip()
+    assert css.startswith("@media (max-width: 600px)") and '(max-width: 600px)' in js
+    depth = 0
+    for index, char in enumerate(css):
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            assert depth > 0 or index == len(css) - 1, "Styles escaped the phone breakpoint"
+    assert depth == 0
+    assert not re.search(r"\bsocket\s*\.|\.innerHTML\s*=|\bfunction\s+(?:renderRes|flipCard|appendLine)\b", js)
+    return True
+
+
 def scenario_test_path_discovery_is_layout_and_cwd_independent() -> bool:
     """Canonical path discovery covers both layouts and ignores the cwd.
 

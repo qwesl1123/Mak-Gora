@@ -18,6 +18,8 @@ Core files:
 * `pet_ai.py`: pet/totem action behavior and pet resource handling.
 * `sockets.py`: viewer-relative snapshot serialization and the post-combat summary line.
 * `duel.html`: frontend UI and player-facing static documentation.
+* `static/css/duel-mobile.css`: phone layout, responsive spacing and tooltip sizing. Keep every rule inside the 600 CSS pixel maximum-width breakpoint.
+* `static/js/duel-mobile.js`: phone tap and tooltip interactions, panel expansion and viewport handling. Activate only at the same breakpoint and undo mobile bindings on exit.
 * `tests/regression/`: domain-organized deterministic regression scenarios.
 * `tests/regression/registry.py`: authoritative scenario registration and execution order (`SCENARIOS`, `run_all`, `validate_scenario_registry`).
 * `tests/architecture_guardrail_suite.py`: static guardrails (e.g. direct player-HP-write rejection).
@@ -739,6 +741,10 @@ For visual/frontend changes:
 * do not change gameplay logic for visual-only tasks
 
 Static docs should match backend behavior. If a mechanic has an intentional exception, document it clearly.
+
+Keep one duel template and DOM. Use Flask's static URLs for both phone assets.
+Reuse the template's renderers, tooltip data, FX and command handlers. Keep
+phone-specific code in the two static files and desktop behavior in `duel.html`.
 
 ## Atomic combat turns
 
