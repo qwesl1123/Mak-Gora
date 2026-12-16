@@ -2111,6 +2111,7 @@
         font-style: normal;
       }
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/duel-mobile.css') }}" />
   </head>
 
   <body>
@@ -2246,7 +2247,7 @@
     <div class="container">
       <div class="header">
         <a href="/" style="display:inline-block; margin-bottom:15px; color: var(--gold); text-decoration: none; font-size: 1.1rem; transition: color 0.3s;">
-          ← Return to Main Hub
+          ← <span>Return to </span>Main Hub
         </a>
         <h1>Mak'Gora</h1>
         <div class="subtitle">Trial by Combat - Turn-Based PvP</div>
@@ -2381,7 +2382,7 @@
               </div>
             </div>
 
-            <div class="hint">
+            <div class="hint" id="commandHelp">
               <strong>Choose your class:</strong><br>
               <span class="kbd">/class warrior</span>, <span class="kbd">/class mage</span>, <span class="kbd">/class rogue</span>, <span class="kbd">/class paladin</span>, <span class="kbd">/class druid</span>, <span class="kbd">/class warlock</span>, <span class="kbd">/class priest</span>, <span class="kbd">/class hunter</span>, or <span class="kbd">/class shaman</span><br>
               <strong>Equip weapon:</strong><br>
@@ -5809,7 +5810,7 @@
       }
 
       function showPetTip(petName, e) {
-        const d = petTipData[petName];
+        const d = petTipData[petName] || abilityTipData[petName];
         if (!d) return;
 
         tipName.textContent = petName;
@@ -5931,7 +5932,7 @@
       // ── End Item Tooltip System ──────────────────────────────────────────────
 
       // ── Champion mouseover tooltip ───────────────────────────────────────────
-      (function () {
+      const championTips = (function () {
         const tip = document.getElementById('mkgChampionTip');
         const tipName = document.getElementById('cmpTipName');
         const tipMeta = document.getElementById('cmpTipMeta');
@@ -6132,8 +6133,10 @@
             }
           });
         }
+        return { show: showTipFor, hide: hideTip };
       })();
       // ── End Champion Mouseover Tooltip ───────────────────────────────────────
     </script>
+    <script src="{{ url_for('static', filename='js/duel-mobile.js') }}"></script>
   </body>
 </html>

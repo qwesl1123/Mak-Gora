@@ -41,6 +41,12 @@ package under `games/duel/`. In that package, put `abilities.py`, `balance.py`,
 `availability.py`, `routes.py`, `sockets.py` and `state.py` at package level.
 The remaining game modules go under `engine/`.
 
+For the duel UI, create `static/css/` and `static/js/` beside `app.py`. Copy
+`static/css/duel-mobile.css` and `static/js/duel-mobile.js` to those same paths
+under the application root, then copy `duel.html` to `templates/duel.html`.
+Keep the three files from the same revision. Verify that `/duel` loads both
+assets successfully from Flask's `/static/` route.
+
 For local development in a POSIX shell, open `http://localhost:8000` after running
 
 ```sh
