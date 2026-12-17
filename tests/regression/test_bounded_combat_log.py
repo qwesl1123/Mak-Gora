@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import eventlet
+
 from harness import (
     BoundedCombatLog,
     MatchState,
@@ -20,6 +22,10 @@ from harness import (
 )
 
 from games.duel.engine import periodic_items
+from .test_admission_and_event_rates import (
+    FakeClock, _call, _isolated_admission, _registered_handlers,
+)
+from .test_lifecycle_expiration import _register_match
 
 
 availability = sys.modules["games.duel.availability"]
@@ -133,7 +139,14 @@ def scenario_bounded_combat_log_snapshot_cursor_rollover() -> bool:
         players=["p1_sid", "p2_sid"],
         max_retained_log_entries=35,
     )
-    match.log.extend(f"entry-{index}" for index in range(50))
+    for count in (0, 1, 30, 50):
+        match.log.extend(f"entry-{index}" for index in range(match.log.sequence, count))
+        view = SOCKETS.snapshot_for(match, match.players[0])
+        assert view["match_id"] == match.room_id
+        assert view["log_length"] == count
+        assert view["log_start"] == max(1, count - 29)
+        assert view["log_retained_start"] == max(1, count - 34)
+        assert view["log"] == match.log[-30:]
 
     first = SOCKETS.snapshot_for(match, match.players[0])
     second = SOCKETS.snapshot_for(match, match.players[0])
@@ -146,6 +159,7 @@ def scenario_bounded_combat_log_snapshot_cursor_rollover() -> bool:
     third = SOCKETS.snapshot_for(match, match.players[0])
     assert len(match.log) == 35
     assert third["log_length"] == 51
+    assert (third["log_start"], third["log_retained_start"]) == (22, 17)
     assert third["log"][-1] == "entry-50"
     return True
 
@@ -227,32 +241,117 @@ def scenario_bounded_combat_log_short_duel_is_unchanged() -> bool:
 
 def scenario_bounded_combat_log_new_match_cursor_reset() -> bool:
     html = _detect_duel_html_path().read_text(encoding="utf-8")
-    handler_start = html.index('socket.on("duel_role", (role) => {')
-    handler_end = html.index("      });", handler_start)
-    handler = html[handler_start:handler_end]
-    assert "lastLogLength = 0;" in handler
-    assert handler.index("lastLogLength = 0;") < handler.index("myRole = role;")
+    handler = html.split('socket.on("duel_role",', 1)[1].split("      });", 1)[0]
+    assert handler.index("resetLogSync(matchId);") < handler.index("myRole = role;")
+    reset = html.split("function resetLogSync(", 1)[1].split("function continueLogSync(", 1)[0]
+    assert "lastLogLength = 0;" in reset and "clearTimeout(" in reset
+    assert 'socket.on("duel_log_sync_response"' in html
+    assert 'socket.emit("duel_log_sync_request"' in html
+    assert "lastLogLength = total;" not in html
 
-    clamped_slice = "Math.max(data.log.length - newCount, 0)"
-    assert clamped_slice in html
+    with _isolated_admission(), _registered_handlers(assert_unlocked=True) as (io, *_):
+        for sid in ("first", "second"):
+            _call(io, sid, "duel_queue")
+        match = SOCKETS.state.get_match_by_sid("first")
+        for sid, role in zip(match.players, ("P1", "P2")):
+            events = [(name, data) for name, data, kw in io.emitted if kw["to"] == sid]
+            assert events[0] == ("duel_role", (role, match.room_id))
+            assert events[1][0] == "duel_snapshot"
+            assert events[1][1]["match_id"] == match.room_id
+    return True
 
-    def cursor_result(
-        last_log_length: int,
-        log_length: int,
-        visible_log_length: int,
-    ) -> tuple[int, int]:
-        new_count = max(log_length - last_log_length, 0)
-        slice_start = max(visible_log_length - new_count, 0)
-        return slice_start, visible_log_length - slice_start
 
-    assert cursor_result(0, 50, 30) == (0, 30)
-    assert cursor_result(47, 50, 30) == (27, 3)
-    assert cursor_result(50, 50, 30) == (30, 0)
+def scenario_combat_log_recovery_ranges_and_summary() -> bool:
+    clock = FakeClock(100)
+    with _isolated_admission(clock=clock), _registered_handlers(assert_unlocked=True) as (io, *_):
+        match = _register_match(make_match("warrior", "priest"), clock())
+        p1, p2 = match.players
 
-    socket_source = Path(SOCKETS.__file__).read_text(encoding="utf-8")
-    role_emit = socket_source.index('socketio.emit("duel_role", "P1"')
-    initial_snapshots = socket_source.index("# Send initial snapshots", role_emit)
-    assert role_emit < initial_snapshots
+        def recover(sid, after):
+            clock.advance(5)
+            before = repr(match), match.log.sequence
+            count = len(io.emitted)
+            _call(io, sid, "duel_log_sync_request", {"match_id": match.room_id, "after": after})
+            assert (repr(match), match.log.sequence) == before
+            assert len(io.emitted) == count + 1
+            event, payload, target = io.emitted[-1]
+            assert event == "duel_log_sync_response" and target == {"to": sid}
+            assert set(payload) == {"match_id", "after", "log_start", "log_retained_start", "log_length", "log"}
+            assert (payload["match_id"], payload["after"]) == (match.room_id, after)
+            return payload
+
+        match.log.extend(str(n) for n in range(1, 71))
+        view = SOCKETS.snapshot_for(match, p1)
+        assert (view["log_start"], view["log_length"]) == (41, 70)
+        result = recover(p1, 25)
+        assert (result["log_start"], result["log_retained_start"]) == (26, 1)
+        assert result["log"] == [str(n) for n in range(26, 71)]
+        empty = recover(p1, 70)
+        assert empty["log"] == [] and empty["log_start"] == 71 and empty["log_length"] == 70
+
+        match.log = BoundedCombatLog(match.log, capacity=35)
+        match.log.extend(str(n) for n in range(71, 81))
+        result = recover(p1, 25)
+        assert result["log_start"] == result["log_retained_start"] == 46
+        assert result["log"] == [str(n) for n in range(46, 81)]
+        match.log.append(f"p1_si Victory Rush p2_si Imp {SOCKETS.THUNDERFURY_NAME}")
+        match.state[p1].stats["acc"] = 999
+        match.state[p2].res.hp = 1
+        for sid, ability in ((p1, "basic_attack"), (p2, "pass_turn")):
+            _call(io, sid, "duel_action", {"ability_id": ability, "turn": 0})
+        assert match.phase == "ended" and match.ended_at == clock()
+        assert io.emitted[-1][1] == ("Duel ended.", {"match_id": match.room_id, "log_length": match.log.sequence})
+        for sid, label in ((p1, "Warrior(you)"), (p2, "Priest(you)")):
+            result = recover(sid, 0)
+            assert len(result["log"]) == 35 and result["log_length"] == match.log.sequence
+            assert result["log"][-30:] == SOCKETS.snapshot_for(match, sid)["log"]
+            line = next(line for line in result["log"] if "Victory Rush" in line)
+            assert label in line and "Imp" in line and "[[fx:fx_thunderfury]]" in line
+            assert result["log"][-2].startswith("Post-Combat Summary|T:1|FD:")
+            assert "{" not in result["log"][-2]
+    return True
+
+
+def scenario_combat_log_recovery_authority_and_limits() -> bool:
+    state = SOCKETS.state
+    clock = FakeClock(100)
+    with _isolated_admission(availability.DEFAULT_ADMISSION_POLICY, clock), _registered_handlers(
+        assert_unlocked=True
+    ) as (io, direct, *_):
+        match = _register_match(make_match("warrior", "mage"), clock())
+        sid = match.players[0]
+        match.log.append("private")
+        valid = {"match_id": match.room_id, "after": 0}
+        event = "duel_log_sync_request"
+        before = repr(match)
+        for args in (
+            (), (valid, valid), (None,), ([],), ({},), ({"after": 0},),
+            ({"match_id": match.room_id},), ({**valid, "sid": sid},),
+            *[({**valid, "match_id": value},) for value in (None, [], 1, "", "other")],
+            *[({**valid, "after": value},) for value in (-1, True, False, 0.0, "0", [], {}, None, 2)],
+        ):
+            clock.advance(10)
+            _call(io, sid, event, *args)
+        _call(io, "outside", event, valid)
+        assert not io.emitted and not direct and repr(match) == before
+        assert set(state.limiter_records[sid].buckets) == {event}
+        clock.advance(10)
+        for _ in range(3):
+            _call(io, sid, event, valid)
+        assert len(io.emitted) == 2 and direct[-1][2] == SOCKETS.THROTTLE_WARNING
+        assert state.consume_event_token(sid, state.ACTION_EVENT).allowed
+        assert repr(match) == before
+
+        # Detach between the SID lookup and lock acquisition. A stale reader
+        # must recheck the registry and never emit the old room's history.
+        clock.advance(10)
+        with match.turn_lock:
+            worker = eventlet.spawn(_call, io, sid, event, valid)
+            eventlet.sleep(0)
+            assert not worker.dead
+            assert state.detach_match_if_current(match, reason="test", message="closed")
+        worker.wait()
+        assert len(io.emitted) == 2
     return True
 
 

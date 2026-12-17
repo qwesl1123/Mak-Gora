@@ -768,7 +768,7 @@ Suspend work for hidden pages, inactive panels and offscreen entries. Resume
 without replaying missed updates. Preserve the visible geometry, timing,
 interactions and accessibility behavior on desktop and mobile.
 
-For the isolated legendary FX and history checks, run `python tests/run_legendary_fx.py`
+For the isolated legendary FX, history and log recovery checks, run `python tests/run_legendary_fx.py`
 and open the printed local URL in a browser.
 
 ### Browser history retention
@@ -780,6 +780,33 @@ retained nodes. Follow new content only from near the bottom of each panel.
 Otherwise keep the reader's position, accounting for browser scroll anchoring,
 or clamp to the first surviving row. Never derive or adjust the server log
 cursor (`lastLogLength`) from DOM retention.
+
+### Match-scoped combat log delivery
+
+`duel_role` sends the role and room ID as separate arguments. Reset the cursor,
+pending request, timeout and end banner on role assignment and connection
+changes, keeping visible history. Prep and combat share one sequence.
+
+Under `match.turn_lock`, use `_combat_log_payload()` for both the latest 30
+snapshot entries and recovery. Only `BoundedCombatLog` owns the sequence.
+`match_id` identifies the room. `log_length` is the cumulative append count,
+`log_retained_start = log_length - len(match.log) + 1` and `log_start` is the
+first included sequence. Ranges are one-based and inclusive. An empty suffix
+starts at `log_length + 1`.
+
+`duel_log_sync_request` accepts exactly `{match_id, after}`. Charge the dedicated
+SID bucket first. Resolve by request SID and recheck registration, membership
+and cursor bounds under the match lock. Reply only to that SID with
+`duel_log_sync_response`, echoing `after` and formatting the retained suffix
+through the same viewer-specific path. Allow registered ended rooms during
+grace. Never refresh activity, resolve combat or retain per-client logs.
+
+The cursor starts at zero. Advance only after `appendLine()` renders the next
+entry or reports the exact expired range below `log_retained_start`. Ignore
+overlap and stale matches. Keep one outstanding request and the highest seen
+sequence. After three attempts four seconds apart without progress, report
+incomplete synchronization. Show the end banner once after catching up to
+the final sequence supplied by the ended snapshot or terminal system event.
 
 ## Atomic combat turns
 
@@ -888,9 +915,12 @@ machine.
 Lifecycle state remains process-local. Multiple application workers are not
 supported.
 
-The five protected incoming events (`duel_queue`, `duel_prep_submit`,
-`duel_lock_in`, `duel_action`, and `duel_chat`) use independent per-SID,
-per-category token buckets. Limiter records have a hard cap with deterministic
+The six protected incoming events (`duel_queue`, `duel_prep_submit`,
+`duel_lock_in`, `duel_action`, `duel_chat` and `duel_log_sync_request`) use
+independent per-SID, per-category token buckets. Recovery defaults to 3 events
+per 10 seconds with burst 2 (`MAKGORA_LOG_SYNC_RATE_*`). This allows a prompt
+follow-up while limiting repeated full-history formatting.
+Limiter records have a hard cap with deterministic
 least-recently-seen eviction, warnings share one SID-wide cooldown, and
 disconnect removes the SID's limiter immediately. Arbitrary event names must
 not create buckets. These controls are not per-IP and do not replace external

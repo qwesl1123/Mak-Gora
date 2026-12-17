@@ -248,10 +248,9 @@ def apply_item_fx_markup(text):
         formatted = formatted.replace(item_name, f"[[fx:{fx_id}]]{item_name}[[/fx]]")
     return formatted
 
-def snapshot_for(match, viewer_sid):
-    """
-    Returns a UI-friendly snapshot with friendly/enemy HP/Mana/Energy/Rage.
-    """
+
+def _combat_log_payload(match, viewer_sid, *, after=None):
+    """Under turn_lock, format a snapshot tail or the retained suffix after a cursor."""
     p1, p2 = match.players
     you = viewer_sid
     enemy = p2 if you == p1 else p1
@@ -269,6 +268,70 @@ def snapshot_for(match, viewer_sid):
 
     friendly_dpt = damage_per_turn(friendly_totals)
     enemy_dpt = damage_per_turn(enemy_totals)
+
+    def display_name_for(sid):
+        class_name = _picked_class_name(match, sid, default="Unselected")
+        if sid == viewer_sid:
+            return f"{class_name}(you)"
+        return class_name
+
+    def sid_token(sid):
+        return sid[:5]
+
+    def format_log_line(line):
+        formatted = line
+        for sid in match.players:
+            formatted = formatted.replace(sid_token(sid), display_name_for(sid))
+        if "{friendly_damage}" in formatted:
+            formatted = formatted.format(
+                turns=completed_turns,
+                friendly_damage=friendly_totals.get("damage", 0),
+                friendly_healing=friendly_totals.get("healing", 0),
+                friendly_pet_healing=friendly_totals.get("pet_healing", 0),
+                friendly_dpt=f"{friendly_dpt:.1f}",
+                enemy_damage=enemy_totals.get("damage", 0),
+                enemy_healing=enemy_totals.get("healing", 0),
+                enemy_pet_healing=enemy_totals.get("pet_healing", 0),
+                enemy_dpt=f"{enemy_dpt:.1f}",
+            )
+        return apply_item_fx_markup(formatted)
+
+    log = match.log
+    latest = log.sequence
+    retained_start = latest - len(log) + 1
+    # One-based inclusive sequences. Empty ranges start at latest + 1.
+    start = max(retained_start, latest - SNAPSHOT_LOG_ENTRY_LIMIT + 1 if after is None else after + 1)
+    payload = {
+        "match_id": match.room_id,
+        "log_start": start,
+        "log_retained_start": retained_start,
+        "log_length": latest,
+        "log": [format_log_line(line) for line in log[start - retained_start:]],
+    }
+    if after is not None:
+        return {**payload, "after": after}
+
+    return {
+        **payload,
+        "friendly_total_damage": friendly_totals.get("damage", 0),
+        "friendly_total_healing": friendly_totals.get("healing", 0),
+        "friendly_total_pet_healing": friendly_totals.get("pet_healing", 0),
+        "enemy_total_damage": enemy_totals.get("damage", 0),
+        "enemy_total_healing": enemy_totals.get("healing", 0),
+        "enemy_total_pet_healing": enemy_totals.get("pet_healing", 0),
+        "completed_turns": completed_turns,
+        "friendly_damage_per_turn": friendly_dpt,
+        "enemy_damage_per_turn": enemy_dpt,
+    }
+
+
+def snapshot_for(match, viewer_sid):
+    """
+    Returns a UI-friendly snapshot with friendly/enemy HP/Mana/Energy/Rage.
+    """
+    p1, p2 = match.players
+    you = viewer_sid
+    enemy = p2 if you == p1 else p1
 
     def class_name_for(sid):
         return _picked_class_name(match, sid, default="Unselected")
@@ -459,33 +522,6 @@ def snapshot_for(match, viewer_sid):
             })
         return packed
 
-    def display_name_for(sid):
-        class_name = class_name_for(sid)
-        if sid == viewer_sid:
-            return f"{class_name}(you)"
-        return class_name
-
-    def sid_token(sid):
-        return sid[:5]
-
-    def format_log_line(line):
-        formatted = line
-        for sid in match.players:
-            formatted = formatted.replace(sid_token(sid), display_name_for(sid))
-        if "{friendly_damage}" in formatted:
-            formatted = formatted.format(
-                turns=completed_turns,
-                friendly_damage=friendly_totals.get("damage", 0),
-                friendly_healing=friendly_totals.get("healing", 0),
-                friendly_pet_healing=friendly_totals.get("pet_healing", 0),
-                friendly_dpt=f"{friendly_dpt:.1f}",
-                enemy_damage=enemy_totals.get("damage", 0),
-                enemy_healing=enemy_totals.get("healing", 0),
-                enemy_pet_healing=enemy_totals.get("pet_healing", 0),
-                enemy_dpt=f"{enemy_dpt:.1f}",
-            )
-        return apply_item_fx_markup(formatted)
-
     def primary_resource_for(sid):
         form_id = form_for(sid)
         if form_id == "bear_form":
@@ -543,21 +579,8 @@ def snapshot_for(match, viewer_sid):
         "enemy_effect_panel": effect_panel_for(enemy),
         "you_pets": pets_for(you),
         "enemy_pets": pets_for(enemy),
-        "log": [
-            format_log_line(line)
-            for line in match.log[-SNAPSHOT_LOG_ENTRY_LIMIT:]
-        ],
+        **_combat_log_payload(match, viewer_sid),
         "winner": match.winner,
-        "friendly_total_damage": friendly_totals.get("damage", 0),
-        "friendly_total_healing": friendly_totals.get("healing", 0),
-        "friendly_total_pet_healing": friendly_totals.get("pet_healing", 0),
-        "enemy_total_damage": enemy_totals.get("damage", 0),
-        "enemy_total_healing": enemy_totals.get("healing", 0),
-        "enemy_total_pet_healing": enemy_totals.get("pet_healing", 0),
-        "completed_turns": completed_turns,
-        "friendly_damage_per_turn": friendly_dpt,
-        "enemy_damage_per_turn": enemy_dpt,
-        "log_length": match.log.sequence,
         "friendly_cooldowns": friendly_cooldowns,
         "ability_meta": ability_meta,
     }
@@ -577,8 +600,8 @@ def _deliver_match_setup_locked(socketio, match):
     socketio.server.enter_room(p1, match.room_id, namespace="/")
     socketio.server.enter_room(p2, match.room_id, namespace="/")
 
-    socketio.emit("duel_role", "P1", to=p1)
-    socketio.emit("duel_role", "P2", to=p2)
+    socketio.emit("duel_role", ("P1", match.room_id), to=p1)
+    socketio.emit("duel_role", ("P2", match.room_id), to=p2)
     socketio.emit(
         "duel_system",
         "Match found. Prep phase: pick class + items.",
@@ -1126,7 +1149,11 @@ def register_duel_socket_handlers(socketio):
                                 player_sid,
                             )
                     if match.phase == "ended":
-                        socketio.emit("duel_system", "Duel ended.", to=match.room_id)
+                        # Keep the terminal sequence available even if a final snapshot failed.
+                        socketio.emit("duel_system", ("Duel ended.", {
+                            "match_id": match.room_id,
+                            "log_length": match.log.sequence,
+                        }), to=match.room_id)
 
         if detached is not None:
             apply_detached_room_cleanup(socketio, detached)
@@ -1136,6 +1163,30 @@ def register_duel_socket_handlers(socketio):
                 now=state.current_monotonic_time(),
                 admission_policy=state.ADMISSION_POLICY,
             )
+
+    @socketio.on("duel_log_sync_request")
+    def duel_log_sync_request(*payload_args):
+        sid = request.sid
+        if not _consume_protected_event(sid, state.LOG_SYNC_EVENT):
+            return
+        if len(payload_args) != 1 or not isinstance(payload_args[0], dict):
+            return
+        payload = payload_args[0]
+        if payload.keys() != {"match_id", "after"}:
+            return
+        after = payload["after"]
+        if type(after) is not int or after < 0 or not isinstance(payload["match_id"], str):
+            return
+        match = state.get_match_by_sid(sid)
+        if not match or payload["match_id"] != match.room_id:
+            return
+        with match.turn_lock:
+            if not state.is_registered_match(match, sid=sid) or sid not in match.players:
+                return
+            if after > match.log.sequence:
+                return
+            response = _combat_log_payload(match, sid, after=after)
+            socketio.emit("duel_log_sync_response", response, to=sid)
 
     @socketio.on("duel_chat")
     def duel_chat(*payload_args):

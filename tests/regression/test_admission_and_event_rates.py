@@ -46,6 +46,7 @@ def _policy(**overrides: Any):
         "lock_rate": rate,
         "action_rate": rate,
         "chat_rate": rate,
+        "log_sync_rate": rate,
     }
     values.update(overrides)
     return availability.AdmissionPolicy(**values)
@@ -659,6 +660,10 @@ def scenario_admission_two_tab_same_pc_flow() -> bool:
                 and kwargs.get("to") == match.room_id
                 for event, payload, kwargs in socketio.emitted
             )
+            for sid in match.players:
+                _call(socketio, sid, state.LOG_SYNC_EVENT, {"match_id": match.room_id, "after": 0})
+                assert socketio.emitted[-1][0] == "duel_log_sync_response"
+                assert socketio.emitted[-1][2] == {"to": sid}
             assert set(state.limiter_records[tab_one].buckets) == state.PROTECTED_EVENTS
             assert set(state.limiter_records[tab_two].buckets) == state.PROTECTED_EVENTS
     return True
@@ -765,6 +770,7 @@ def scenario_admission_policy_configuration_validation() -> bool:
     assert defaults.lock_rate == availability.EventRate(4, 10, 4)
     assert defaults.action_rate == availability.EventRate(10, 10, 8)
     assert defaults.chat_rate == availability.EventRate(8, 10, 5)
+    assert defaults.log_sync_rate == availability.EventRate(3, 10, 2)
 
     configured = availability.load_admission_policy({
         "MAKGORA_MAX_QUEUED_SIDS": "7",
@@ -775,6 +781,9 @@ def scenario_admission_policy_configuration_validation() -> bool:
         "MAKGORA_CHAT_RATE_EVENTS": "4",
         "MAKGORA_CHAT_RATE_WINDOW_SECONDS": "6.5",
         "MAKGORA_CHAT_RATE_BURST": "2",
+        "MAKGORA_LOG_SYNC_RATE_EVENTS": "5",
+        "MAKGORA_LOG_SYNC_RATE_WINDOW_SECONDS": "12",
+        "MAKGORA_LOG_SYNC_RATE_BURST": "3",
     })
     assert configured.max_queued_sids == 7
     assert configured.max_active_rooms == 3
@@ -782,6 +791,7 @@ def scenario_admission_policy_configuration_validation() -> bool:
     assert configured.max_limiter_sids == 9
     assert configured.throttle_warning_cooldown_seconds == 1.25
     assert configured.chat_rate == availability.EventRate(4, 6.5, 2)
+    assert configured.log_sync_rate == availability.EventRate(5, 12, 3)
 
     invalid_environments = (
         {"MAKGORA_MAX_QUEUED_SIDS": "0"},
@@ -792,6 +802,7 @@ def scenario_admission_policy_configuration_validation() -> bool:
         {"MAKGORA_QUEUE_RATE_EVENTS": "0"},
         {"MAKGORA_PREP_RATE_WINDOW_SECONDS": "0"},
         {"MAKGORA_LOCK_RATE_BURST": "0"},
+        {"MAKGORA_LOG_SYNC_RATE_BURST": "-1"},
     )
     for environment in invalid_environments:
         try:
