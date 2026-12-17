@@ -103,6 +103,8 @@ from .test_bounded_combat_log import (
     scenario_bounded_combat_log_periodic_immunity_detector,
     scenario_bounded_combat_log_short_duel_is_unchanged,
     scenario_bounded_combat_log_new_match_cursor_reset,
+    scenario_combat_log_recovery_ranges_and_summary,
+    scenario_combat_log_recovery_authority_and_limits,
     scenario_socketio_resource_limit_configuration,
 )
 from .test_equipment_authority import (
@@ -566,6 +568,8 @@ SCENARIOS = [
     scenario_bounded_combat_log_periodic_immunity_detector,
     scenario_bounded_combat_log_short_duel_is_unchanged,
     scenario_bounded_combat_log_new_match_cursor_reset,
+    scenario_combat_log_recovery_ranges_and_summary,
+    scenario_combat_log_recovery_authority_and_limits,
     scenario_socketio_resource_limit_configuration,
     scenario_grant_player_resource_central_helper,
     scenario_apply_player_healing_helper_contract,

@@ -1,12 +1,15 @@
 // Injected only into the standalone browser copy by run_legendary_fx.py.
 (() => {
   const handlers = {};
+  const requests = [];
   window.io = () => ({
     on(name, fn) { (handlers[name] ??= []).push(fn); },
-    emit() {},
+    emit(name, data) {
+      if (name === "duel_log_sync_request") requests.push(data);
+    },
   });
-  function receive(name, data) {
-    handlers[name].forEach(fn => fn(data));
+  function receive(name, ...args) {
+    handlers[name].forEach(fn => fn(...args));
   }
   Math.random = () => 0.25;
   const intervals = new Map(), frames = new Map(), delays = new Map();
@@ -123,18 +126,110 @@
     check(logDiv.firstElementChild === retained, "Chat trimmed combat");
     checkScrolling(logDiv, () => appendLine("more"));
 
-    receive("duel_snapshot", { log_length: 901, log: ["a", "b"] });
+    receive("duel_role", "P1", "retention");
+    const initial = range("retention", 900, 901, 900);
+    receive("duel_snapshot", initial);
     const last = logDiv.lastElementChild;
-    receive("duel_snapshot", { log_length: 901, log: ["a", "b"] });
+    receive("duel_snapshot", initial);
     check(lastLogLength === 901 && logDiv.lastElementChild === last, "Replayed snapshot");
-    receive("duel_snapshot", { log_length: 902, log: ["b", "c"] });
-    check(last.nextElementSibling === logDiv.lastElementChild && logDiv.lastElementChild.textContent === "c",
+    receive("duel_snapshot", range("retention", 901, 902, 900));
+    check(last.nextElementSibling === logDiv.lastElementChild && logDiv.lastElementChild.textContent === "#902",
       "Snapshot cursor depended on DOM size");
-    receive("duel_role", "P1");
+    receive("duel_role", "P1", "next");
     check(lastLogLength === 0 && last.isConnected && chatBox.childElementCount === 200, "Role reset cleared history");
     for (let i = 0; i < 500; i++) appendLine(String(i));
     check(!watched.size && [...logDiv.children].every((row, i) => row.textContent === String(i)),
       "Suspended FX leaked or combat burst reordered");
+  }
+
+  function range(match_id, log_start, log_length, log_retained_start = 1) {
+    const log = Array.from({ length: log_length - log_start + 1 }, (_, i) => "#" + (log_start + i));
+    return { match_id, log_start, log_length, log_retained_start, log };
+  }
+
+  function testLogSync() {
+    const snapshot = data => receive("duel_snapshot", data);
+    const reply = (after, data) => receive("duel_log_sync_response", { after, ...data });
+    const tail = n => [...logDiv.children].slice(-n).map(row => row.textContent);
+    const checkRange = (first, last) => check(
+      tail(last - first + 1).every((line, i) => line === "#" + (first + i)), "Gap or overlap");
+    receive("duel_role", "P1", "a");
+    snapshot({ ...range("a", 1, 0), phase: "prep" });
+    snapshot({ ...range("a", 1, 25), phase: "combat" });
+    snapshot(range("a", 1, 25));
+    check(!requests.length && lastLogLength === 25, "Requested contiguous history");
+    snapshot(range("a", 41, 70));
+    snapshot(range("a", 41, 70));
+    check(requests.length === 1 && requests[0].match_id === "a" && requests[0].after === 25 &&
+      lastLogLength === 25 && tail(1)[0] === "#25", "Advanced over missing entries");
+    snapshot(range("a", 81, 110));
+    reply(25, range("a", 26, 70));
+    checkRange(1, 70);
+    check(requests.length === 2 && requests[1].after === 70, "Lost high-water mark");
+    reply(25, range("a", 26, 70));
+    reply(70, range("a", 71, 70));
+    snapshot(range("a", 1, 25));
+    check(lastLogLength === 70 && requests.length === 2, "Duplicate or empty reply retried immediately");
+    reply(70, range("a", 71, 110));
+    reply(70, range("a", 71, 110));
+    snapshot(range("a", 82, 111));
+    checkRange(1, 111);
+
+    snapshot(range("a", 171, 200, 120));
+    snapshot(range("a", 171, 200, 120));
+    check(lastLogLength === 119 && requests.at(-1).after === 119, "Skipped retained entries");
+    reply(119, range("a", 120, 200, 120));
+    checkRange(120, 200);
+    check(tail(83)[0] === "#111" && tail(82)[0].includes("112–119") &&
+      tail(82)[0].includes("8 omitted"), "Missing, incorrect or repeated expiration notice");
+
+    snapshot(range("a", 221, 250));
+    receive("duel_role", "P2", "b");
+    const old = logDiv.lastElementChild;
+    reply(200, range("a", 201, 250));
+    snapshot(range("a", 221, 250));
+    check(!lastLogLength && logDiv.lastElementChild === old, "Stale match rendered");
+    const final = { ...range("b", 21, 50), phase: "ended" };
+    const end = { match_id: "b", log_length: 50 };
+    snapshot(final);
+    receive("duel_system", "Duel ended.", end);
+    check(logDiv.lastElementChild === old, "Premature end message");
+    const suffix = range("b", 1, 50);
+    suffix.log.splice(-3, 3, "Victory Rush Imp <b>& [[fx:fx_thunderfury]]" + orangeItems[0] + "[[/fx]]",
+      "Post-Combat Summary|T:2|FD:17", "Warrior wins the duel.");
+    reply(0, suffix);
+    const banner = logDiv.lastElementChild;
+    snapshot(final);
+    reply(0, suffix);
+    receive("duel_system", "Duel ended.", end);
+    check(lastLogLength === 50 && banner === logDiv.lastElementChild && banner.textContent.includes("DUEL ENDED!") &&
+      tail(2)[0].includes("wins the duel") && logDiv.children[497].querySelector(".log-summary"),
+      "Final summary or banner out of order");
+    const hit = logDiv.children[496];
+    check(hit.querySelector("[data-tip-pet]") && hit.querySelector(".fx") && !hit.querySelector("b") &&
+      hit.textContent.includes("<b>&"), "Recovery bypassed log formatting");
+    hit.querySelector("[data-tip-ability]").dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    check(tipDesc.textContent.includes("Heals for Attack (1.3x) and d8 power"), "Stale Victory Rush tooltip");
+
+    receive("duel_role", "P1", "c");
+    const count = requests.length;
+    receive("duel_system", "Duel ended.", { match_id: "c", log_length: 40 });
+    for (let i = 0; i < 3; i++) {
+      reply(0, range("c", 1, 0));
+      fire(delays, LOG_SYNC_TIMEOUT_MS);
+    }
+    snapshot(range("c", 11, 40));
+    check(requests.length === count + 3 && !lastLogLength && tail(1)[0].includes("incomplete") &&
+      ![...delays.values()].some(job => job.ms === LOG_SYNC_TIMEOUT_MS), "Retry limit failed");
+    reply(0, range("c", 1, 40));
+    check(lastLogLength === 40 && tail(1)[0].includes("DUEL ENDED!"), "Late final recovery failed");
+    receive("duel_role", "P2", "d");
+    snapshot(range("d", 11, 40));
+    receive("disconnect");
+    receive("connect");
+    reply(0, range("d", 1, 40));
+    check(!lastLogLength && ![...delays.values()].some(job => job.ms === LOG_SYNC_TIMEOUT_MS),
+      "Disconnect leaked recovery state");
   }
 
   async function test() {
@@ -242,13 +337,14 @@
     check(!friendlyWeapon.querySelector("img,b") && friendlyWeapon.textContent === "<img><b>&", "Escaping");
     setItemLabel(friendlyWeapon, null);
     testHistory();
+    testLogSync();
   }
 
   document.addEventListener("DOMContentLoaded", async () => {
     const result = document.createElement("pre");
     try {
       await test();
-      result.textContent = "PASS — legendary animation lifecycle and bounded browser history";
+      result.textContent = "PASS — legendary animation lifecycle, bounded browser history and combat log recovery";
     } catch (error) {
       result.textContent = "FAIL — " + error.stack;
     }

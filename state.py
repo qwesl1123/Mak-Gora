@@ -16,12 +16,14 @@ PREP_EVENT = "duel_prep_submit"
 LOCK_EVENT = "duel_lock_in"
 ACTION_EVENT = "duel_action"
 CHAT_EVENT = "duel_chat"
+LOG_SYNC_EVENT = "duel_log_sync_request"
 PROTECTED_EVENTS = frozenset({
     QUEUE_EVENT,
     PREP_EVENT,
     LOCK_EVENT,
     ACTION_EVENT,
     CHAT_EVENT,
+    LOG_SYNC_EVENT,
 })
 _EVENT_RATE_FIELDS = {
     QUEUE_EVENT: "queue_rate",
@@ -29,6 +31,7 @@ _EVENT_RATE_FIELDS = {
     LOCK_EVENT: "lock_rate",
     ACTION_EVENT: "action_rate",
     CHAT_EVENT: "chat_rate",
+    LOG_SYNC_EVENT: "log_sync_rate",
 }
 
 

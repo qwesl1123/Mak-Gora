@@ -2721,7 +2721,7 @@
             <h4>Victory Rush</h4>
             <p><span class="stat">Cost: 0 Rage</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 20 (2 charges)</span></p>
             <p><span class="stat">Command: <span class="kbd">victory_rush</span></span></p>
-            <p>Quick strike that scales with Attack (0.5x) and d2 power. Heals for Attack (1.6x) and d8 power on hit and generates 5 Rage.</p>
+            <p>Quick strike that scales with Attack (0.5x) and d2 power. Heals for Attack (1.3x) and d8 power on hit and generates 5 Rage.</p>
           </div>
 
           <div class="doc-item">
@@ -4842,24 +4842,110 @@
       applyDocumentationItemRarityColors();
       renderAbilityDocIcons();
 
-      socket.on("connect", () => {
+      const LOG_SYNC_TIMEOUT_MS = 4000;
+      const LOG_SYNC_ATTEMPTS = 3;
+      let lastLogLength = 0;
+      let logSync = null;
+
+      function resetLogSync(matchId = null) {
+        clearTimeout(logSync?.timer);
         lastLogLength = 0;
+        logSync = matchId ? {
+          matchId, latest: 0, after: null, timer: null, attempts: 0,
+          ended: false, bannerShown: false,
+        } : null;
+      }
+
+      function continueLogSync() {
+        const sync = logSync;
+        if (lastLogLength >= sync.latest) {
+          clearTimeout(sync.timer);
+          sync.timer = sync.after = null;
+          sync.attempts = 0;
+          if (sync.ended && !sync.bannerShown) {
+            appendLine("🏆 DUEL ENDED!", "logLineSystem");
+            sync.bannerShown = true;
+          }
+          return;
+        }
+        if (sync.timer !== null || sync.attempts >= LOG_SYNC_ATTEMPTS) return;
+        sync.after = lastLogLength;
+        sync.attempts++;
+        const timer = setTimeout(() => {
+          if (sync !== logSync || timer !== sync.timer) return;
+          sync.timer = null;
+          if (sync.attempts >= LOG_SYNC_ATTEMPTS) {
+            appendLine("Combat log synchronization incomplete. Some entries are missing.", "logLineSystem");
+            return;
+          }
+          continueLogSync();
+        }, LOG_SYNC_TIMEOUT_MS);
+        sync.timer = timer;
+        socket.emit("duel_log_sync_request", { match_id: sync.matchId, after: sync.after });
+      }
+
+      function receiveCombatLog(data, recovery = false) {
+        const sync = logSync;
+        if (!sync || data.match_id !== sync.matchId) return;
+        if (recovery && (sync.after === null || data.after !== sync.after)) return;
+        const { log, log_start: start, log_length: latest, log_retained_start: retained } = data;
+        if (!Array.isArray(log) || ![start, latest, retained].every(Number.isSafeInteger) ||
+            retained < 1 || retained > start || start + log.length !== latest + 1) return;
+
+        // Keep only the high-water mark while an older suffix is in flight.
+        sync.latest = Math.max(sync.latest, latest);
+        if (data.phase === "ended") sync.ended = true;
+        if (!recovery && sync.timer !== null && start > lastLogLength + 1) return;
+        const before = lastLogLength;
+        if (retained > lastLogLength + 1) {
+          const omitted = retained - lastLogLength - 1;
+          appendLine(`Older combat log entries ${lastLogLength + 1}–${retained - 1} are no longer available (${omitted} omitted).`, "logLineSystem");
+          lastLogLength = retained - 1;
+        }
+        if (start <= lastLogLength + 1) {
+          while (lastLogLength < latest) {
+            appendLine(log[lastLogLength + 1 - start], "logLineTurn");
+            lastLogLength++;
+          }
+        }
+        if (lastLogLength > before) sync.attempts = 0;
+        // Empty or stale replies cannot trigger an immediate retry loop.
+        if (recovery && latest > sync.after) {
+          clearTimeout(sync.timer);
+          sync.timer = sync.after = null;
+        }
+        continueLogSync();
+      }
+
+      socket.on("duel_log_sync_response", data => receiveCombatLog(data, true));
+      socket.on("connect", () => {
+        resetLogSync();
         connDot.classList.add("connected");
         connText.textContent = "Connected";
         appendLine("⚔️ Connected to Arena Server", "logLineSystem");
       });
 
       socket.on("disconnect", () => {
-        lastLogLength = 0;
+        resetLogSync();
         connDot.classList.remove("connected");
         connText.textContent = "Disconnected";
         roleText.textContent = "Awaiting Match";
         appendLine("❌ Disconnected from Arena Server", "logLineSystem");
       });
 
-      socket.on("duel_system", (msg) => appendLine("🛡️ " + msg, "logLineSystem"));
-      socket.on("duel_role", (role) => {
-        lastLogLength = 0;
+      socket.on("duel_system", (msg, end) => {
+        if (msg === "Duel ended." && end) {
+          if (logSync && end.match_id === logSync.matchId) {
+            logSync.latest = Math.max(logSync.latest, end.log_length);
+            logSync.ended = true;
+            continueLogSync();
+          }
+          return;
+        }
+        appendLine("🛡️ " + msg, "logLineSystem");
+      });
+      socket.on("duel_role", (role, matchId) => {
+        resetLogSync(matchId);
         myRole = role;
         roleText.textContent = role;
         appendLine("⚔️ You are " + role, "logLineSystem");
@@ -4889,8 +4975,6 @@
 
       socket.on("duel_log", (msg) => appendLine(msg, "logLineTurn"));
       
-      let lastLogLength = 0;
-
       function renderFriendlyCooldowns(cooldowns, abilityMeta) {
         if (!cooldownTracker) {
           return;
@@ -5363,6 +5447,7 @@
       }
 
       socket.on("duel_snapshot", (data) => {
+        if (!logSync || data.match_id !== logSync.matchId) return;
         if (Number.isInteger(data.turn) && data.turn >= 0) {
           currentTurn = data.turn;
         }
@@ -5430,17 +5515,7 @@
 
         renderFriendlyCooldowns(data.friendly_cooldowns, data.ability_meta);
         
-        if (data.log) {
-          const total = data.log_length ?? data.log.length;
-          const newCount = Math.max(total - lastLogLength, 0);
-          const sliceStart = Math.max(data.log.length - newCount, 0);
-          data.log.slice(sliceStart).forEach(line => appendLine(line, "logLineTurn"));
-          lastLogLength = total;
-        }
-        
-        if (data.phase === "ended") {
-          appendLine("🏆 DUEL ENDED!", "logLineSystem");
-        }
+        receiveCombatLog(data);
 
         lockBtn.disabled = data.phase !== "prep";
       });

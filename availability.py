@@ -49,6 +49,7 @@ class AdmissionPolicy:
     lock_rate: EventRate = EventRate(4, 10, 4)
     action_rate: EventRate = EventRate(10, 10, 8)
     chat_rate: EventRate = EventRate(8, 10, 5)
+    log_sync_rate: EventRate = EventRate(3, 10, 2)
 
     def __post_init__(self) -> None:
         _require_positive_integer("max_queued_sids", self.max_queued_sids)
@@ -128,6 +129,7 @@ _EVENT_RATE_PREFIXES = {
     "lock_rate": "LOCK",
     "action_rate": "ACTION",
     "chat_rate": "CHAT",
+    "log_sync_rate": "LOG_SYNC",
 }
 
 

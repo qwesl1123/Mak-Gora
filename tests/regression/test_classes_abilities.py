@@ -73,6 +73,15 @@ def scenario_special_handler_healthstone_mindgames_parity() -> bool:
 
 
 def scenario_generic_on_hit_healing_mindgames_backend() -> bool:
+    rush = ABILITIES["victory_rush"]
+    assert rush["heal_scaling"] == {"atk": 1.3} and rush["scaling"] == {"atk": 0.5}
+    assert rush["heal_dice"] == {"type": "d8", "power_on": "roll"}
+    assert rush["dice"] == {"type": "d2", "power_on": "roll"}
+    assert rush["cost"] == {"rage": 0} and rush["resource_gain"] == {"rage": 5}
+    assert (rush["cooldown"], rush["charges"]) == (20, 2)
+    card = _detect_duel_html_path().read_text(encoding="utf-8").split("<h4>Victory Rush</h4>")[1].split("</div>")[0]
+    assert "Heals for Attack (1.3x) and d8 power on hit and generates 5 Rage." in card
+
     normal_match = make_match("warrior", "priest", seed=9128)
     warrior_sid, priest_sid = normal_match.players
     warrior = normal_match.state[warrior_sid]
@@ -84,8 +93,11 @@ def scenario_generic_on_hit_healing_mindgames_backend() -> bool:
 
     submit_turn(normal_match, "victory_rush", _DEF_PASS)
 
-    assert warrior.res.hp > normal_hp_before, "Victory Rush should preserve normal on-hit healing without Mindgames"
-    assert normal_match.combat_totals[warrior_sid]["healing"] > 0, "Normal Victory Rush healing should count toward healing totals"
+    # Seed 9128 rolls d2 = 1 and d8 = 2. The heal truncates after adding the die.
+    assert warrior.res.hp - normal_hp_before == int(12 * 1.3 + 2) == 17
+    assert normal_match.combat_totals[warrior_sid]["healing"] == 17
+    assert normal_match.combat_totals[warrior_sid]["damage"] == 6
+    assert warrior.res.rage == 5 and warrior.cooldowns["victory_rush"] == [19]
     normal_turn = _turn_lines(normal_match, 1)
     assert any("Heals" in line for line in normal_turn), "Normal Victory Rush healing log should be preserved"
 

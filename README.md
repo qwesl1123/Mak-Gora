@@ -177,6 +177,20 @@ Set `MAKGORA_MAX_RETAINED_LOG_ENTRIES` or
 The retained-log value must be at least 30 and the socket buffer at least 4096
 bytes; invalid explicit values stop startup with a configuration error.
 
+Combat log numbering starts at 1 for each match. Snapshots identify the match,
+first included entry, latest sequence and oldest retained entry with
+`match_id`, `log_start`, `log_length` and `log_retained_start`. An empty range
+starts one past the latest sequence. The browser starts at zero and requests
+the missing suffix after its last processed entry when a turn exceeds the
+snapshot window. Only a participant can recover their own view, including
+during the ended-room grace period. Recovery does not extend the duel.
+
+The browser reports expired entries before resuming at the oldest available
+entry. If three four-second attempts fail, it reports the gap and leaves the
+cursor in place. The final banner waits for the last entries. Visible history
+keeps 500 combat rows and 200 chat messages across matches, independently of
+the server limit and the current match cursor.
+
 Matchmaking retains at most 100 queued Socket.IO SIDs and 50 duel rooms by
 default. Queue entries expire after 15 minutes, both lazily when matchmaking is
 accessed and proactively by the lifecycle sweeper. Expired clients receive a
@@ -238,10 +252,13 @@ High-frequency client events use per-SID token buckets:
 | `duel_lock_in` | 4 events / 10 seconds | 4 |
 | `duel_action` | 10 events / 10 seconds | 8 |
 | `duel_chat` | 8 events / 10 seconds | 5 |
+| `duel_log_sync_request` | 3 events / 10 seconds | 2 |
 
-Use `MAKGORA_<QUEUE|PREP|LOCK|ACTION|CHAT>_RATE_EVENTS`,
-`MAKGORA_<QUEUE|PREP|LOCK|ACTION|CHAT>_RATE_WINDOW_SECONDS`, and
-`MAKGORA_<QUEUE|PREP|LOCK|ACTION|CHAT>_RATE_BURST` to override a category.
+The recovery burst allows a second request if another turn arrives during
+recovery. Its lower sustained rate limits repeated full-history responses.
+Use `MAKGORA_<QUEUE|PREP|LOCK|ACTION|CHAT|LOG_SYNC>_RATE_EVENTS`,
+`MAKGORA_<QUEUE|PREP|LOCK|ACTION|CHAT|LOG_SYNC>_RATE_WINDOW_SECONDS`, and
+`MAKGORA_<QUEUE|PREP|LOCK|ACTION|CHAT|LOG_SYNC>_RATE_BURST` to override a category.
 Throttle warnings are limited to one per SID every 2 seconds, configurable with
 `MAKGORA_THROTTLE_WARNING_COOLDOWN_SECONDS`.
 

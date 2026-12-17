@@ -3190,6 +3190,34 @@ def guardrail_match_lifecycle_coordination() -> Tuple[bool, str]:
         ):
             problems.append(f"{function_name} uses wall-clock time.")
 
+    sync_handlers = [
+        node for node in ast.walk(socket_tree)
+        if isinstance(node, ast.FunctionDef) and node.name == "duel_log_sync_request"
+    ]
+    if len(sync_handlers) != 1:
+        problems.append("Expected one protected combat log recovery handler.")
+    else:
+        handler = sync_handlers[0]
+        locks = [
+            node for node in handler.body if isinstance(node, ast.With)
+            and any(context_name(item.context_expr) == "match.turn_lock" for item in node.items)
+        ]
+        checks = calls_in(handler, "_consume_protected_event")
+        if not (
+            len(checks) == len(locks) == 1
+            and [context_name(arg) for arg in checks[0].args] == ["sid", "state.LOG_SYNC_EVENT"]
+            and checks[0].lineno < locks[0].lineno
+            and calls_in(locks[0], "state.is_registered_match")
+            and calls_in(locks[0], "_combat_log_payload")
+        ):
+            problems.append("Log recovery requires its own limiter and a revalidated, locked log read.")
+        if any(
+            isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store)
+            or isinstance(node, ast.Call) and context_name(node.func).startswith("resolver.")
+            for node in ast.walk(handler)
+        ):
+            problems.append("Combat log recovery must not write gameplay state or call the resolver.")
+
     chat_handlers = [
         node
         for node in ast.walk(socket_tree)
