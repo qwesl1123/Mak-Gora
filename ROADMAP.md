@@ -52,7 +52,7 @@ The combat architecture these classes run on is stabilized:
 ### Phase 0.1 — Automated validation
 
 - [x] 0.1.1 — Reproducible dependency management
-- [ ] 0.1.2 — GitHub Actions CI and verified baseline
+- [x] 0.1.2 — GitHub Actions CI and [verified baseline](https://github.com/qwesl1123/Mak-Gora/actions/runs/49959951493)
 
 ### Phase 0.2 — Reliability fixes
 

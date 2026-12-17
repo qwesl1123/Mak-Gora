@@ -15,7 +15,7 @@ Mak'Gora is under active, ongoing development. The 1v1 PvP duel is live today, a
 - **Raids** — epic encounters — 🔒 coming soon
 - **More Modes** — 🔒 uncharted realms
 
-The current priority is automated validation, followed by reliability fixes and safeguards for class expansion. The remaining classes come before larger PvE work. See the [Roadmap](ROADMAP.md) for progress.
+Automated validation is in place. Reliability fixes and expansion safeguards come next, followed by the remaining classes and then larger PvE work. See the [Roadmap](ROADMAP.md) for progress.
 
 Expect frequent balance passes, new abilities, and new modes as this keeps growing.
 
