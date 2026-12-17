@@ -4728,6 +4728,45 @@
         );
       }
 
+      const MAX_COMBAT_LOG_ENTRIES = 500;
+      const MAX_CHAT_MESSAGES = 200;
+      const HISTORY_BOTTOM_TOLERANCE_PX = 12;
+      const historyScrollRemainders = new WeakMap();
+
+      function nearHistoryBottom(container) {
+        return container.scrollHeight - container.clientHeight - container.scrollTop <= HISTORY_BOTTOM_TOLERANCE_PX;
+      }
+
+      function finishHistoryAppend(container, limit, following, beforeRemove) {
+        const excess = container.childElementCount - limit;
+        // Measure the first survivor so we correct only movement the browser
+        // didn't already anchor, including wrapped lines and inter-row margins.
+        const anchor = !following && excess > 0 ? container.children[excess] : null;
+        const top = anchor?.getBoundingClientRect().top;
+        for (let i = 0; i < excess; i++) {
+          const entry = container.firstElementChild;
+          beforeRemove?.(entry);
+          entry.remove();
+        }
+        if (following) {
+          historyScrollRemainders.delete(container);
+          container.scrollTop = container.scrollHeight;
+        } else if (anchor) {
+          const shift = anchor.getBoundingClientRect().top - top;
+          // Some browsers round scrollTop. Carry the fraction across trims so
+          // a burst of fractional-height rows can't move the reader by a line.
+          const desired = Math.max(0, container.scrollTop + shift + (historyScrollRemainders.get(container) || 0));
+          container.scrollTop = desired;
+          historyScrollRemainders.set(container, desired - container.scrollTop);
+        }
+      }
+
+      let activeLogTip = null;
+      function disposeLogEntry(entry) {
+        if (activeLogTip && entry.contains(activeLogTip.target)) activeLogTip.dismiss();
+        disposeLegendaryFx(entry);
+      }
+
       function appendLine(msg, cls = "") {
         const line = document.createElement("div");
         const classes = ['log-line'];
@@ -4776,9 +4815,10 @@
         }
         line.className = classes.join(" ");
         line.innerHTML = stampPetTips(stampAbilityTips(highlightLogLine(msg)));
+        const following = nearHistoryBottom(logDiv);
         logDiv.appendChild(line);
         initLegendaryFx(line);
-        logDiv.scrollTop = logDiv.scrollHeight;
+        finishHistoryAppend(logDiv, MAX_COMBAT_LOG_ENTRIES, following, disposeLogEntry);
       }
 
       function appendChatMessage(playerClass, message, isMe) {
@@ -4794,8 +4834,9 @@
         
         msgDiv.appendChild(playerSpan);
         msgDiv.appendChild(textSpan);
+        const following = nearHistoryBottom(chatBox);
         chatBox.appendChild(msgDiv);
-        chatBox.scrollTop = chatBox.scrollHeight;
+        finishHistoryAppend(chatBox, MAX_CHAT_MESSAGES, following);
       }
 
       applyDocumentationItemRarityColors();
@@ -5755,6 +5796,7 @@
       }
 
       function hideItemTip() {
+        activeLogTip = null;
         mkgTooltip.classList.remove("tip-visible");
       }
 
@@ -5956,11 +5998,13 @@
           const name = abilityEl.getAttribute("data-tip-ability");
           const cls  = Array.from(abilityEl.classList).find(c => c.startsWith("log-ability-")) || "";
           showAbilityTip(name, cls, e);
+          activeLogTip = { target: abilityEl, dismiss: hideItemTip };
           return;
         }
         const petEl = e.target.closest("[data-tip-pet]");
         if (petEl && logDiv.contains(petEl)) {
           showPetTip(petEl.getAttribute("data-tip-pet"), e);
+          activeLogTip = { target: petEl, dismiss: hideItemTip };
         }
       });
       logDiv.addEventListener("mousemove", (e) => {

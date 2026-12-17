@@ -56,7 +56,7 @@
       return button;
     });
 
-    let target, tip;
+    let target, tip, targetTop;
     function dismiss() {
       observer.disconnect();
       hideItemTip();
@@ -80,6 +80,7 @@
     function position() {
       if (!target) return;
       const rect = target.getBoundingClientRect();
+      targetTop = rect.top;
       const left = viewport?.offsetLeft || 0;
       const top = viewport?.offsetTop || 0;
       const width = viewport?.width || innerWidth;
@@ -118,6 +119,7 @@
       }
       if (!tip.classList.contains("tip-visible")) return;
       target = el;
+      if (logDiv.contains(el)) activeLogTip = { target: el, dismiss };
       tip.querySelector(".tip-inner")?.scrollTo(0, 0);
       position();
       observer.observe(document.body, { childList: true, subtree: true });
@@ -150,6 +152,9 @@
       if (el && el !== previous) show(el, event);
     }, { signal });
     document.addEventListener("scroll", event => {
+      // Trimming can scroll the log while the tapped label stays in place.
+      if (event.target === logDiv && activeLogTip &&
+          Math.abs(target.getBoundingClientRect().top - targetTop) < 1) return;
       if (target && !tip.contains(event.target)) dismiss();
     }, { capture: true, signal });
     document.addEventListener("keydown", event => {

@@ -398,6 +398,23 @@ def scenario_legendary_fx_rendering_paths() -> bool:
     return True
 
 
+def scenario_bounded_browser_history() -> bool:
+    """Pin both render paths to the limits exercised in the offline browser fixture."""
+    html = _detect_duel_html_path().read_text(encoding="utf-8")
+    assert "const MAX_COMBAT_LOG_ENTRIES = 500;" in html
+    assert "const MAX_CHAT_MESSAGES = 200;" in html
+    history = html.split("function finishHistoryAppend(", 1)[1].split("applyDocumentationItemRarityColors();", 1)[0]
+    assert "lastLogLength" not in history
+    assert history.index("beforeRemove?.(entry)") < history.index("entry.remove()")
+    assert "disposeLegendaryFx(entry)" in history
+    for container, limit in (("logDiv", "MAX_COMBAT_LOG_ENTRIES"), ("chatBox", "MAX_CHAT_MESSAGES")):
+        before = history.index(f"nearHistoryBottom({container})")
+        append = history.index(f"{container}.appendChild(")
+        cleanup = ", disposeLogEntry" if container == "logDiv" else ""
+        assert before < append < history.index(f"finishHistoryAppend({container}, {limit}, following{cleanup})")
+    return True
+
+
 def scenario_demonic_circle_teleport_uses_exact_log_tooltip() -> bool:
     """Demonic Circle keeps the existing highlighter while excluding Teleport."""
     duel_html_text = _detect_duel_html_path().read_text(encoding="utf-8")
