@@ -125,9 +125,6 @@ def _parse_action_payload(payload):
         raise ValueError("Ability ID is too long.")
 
     action = resolver.normalize_player_action({"ability_id": raw_ability_id})
-    if action["ability_id"] not in ABILITIES:
-        raise ValueError("Unknown ability.")
-
     submitted_turn = payload["turn"]
     if (
         isinstance(submitted_turn, bool)
@@ -1063,21 +1060,16 @@ def register_duel_socket_handlers(socketio):
                         match.room_id,
                     )
                 return
-            if not resolver.submit_action(match, sid, action):
+            try:
+                accepted = resolver.submit_action(match, sid, action)
+            except resolver.IneligibleAction as exc:
+                emit("duel_system", str(exc))
+                return
+            if not accepted:
                 emit("duel_system", "Action already submitted for this turn.")
                 return
             match.last_gameplay_activity_at = state.current_monotonic_time()
-            ability_name = ABILITIES.get(ability_id, {}).get("name", ability_id)
-            cooldown_remaining = 0
-            ps = match.state.get(sid)
-            if ps:
-                cooldown_remaining = resolver.cooldown_remaining(ps, ability_id, ABILITIES.get(ability_id, {}))
-            if cooldown_remaining > 0:
-                acknowledgement = (
-                    f"🛡️ Action received. Warning {ability_name} is on cooldown."
-                )
-            else:
-                acknowledgement = f"🛡️ Action received. {ability_name}"
+            acknowledgement = f"Action received. {ABILITIES[ability_id]['name']}"
             try:
                 emit("duel_system", acknowledgement)
             except Exception:
