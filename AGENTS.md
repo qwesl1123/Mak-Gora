@@ -768,8 +768,18 @@ Suspend work for hidden pages, inactive panels and offscreen entries. Resume
 without replaying missed updates. Preserve the visible geometry, timing,
 interactions and accessibility behavior on desktop and mobile.
 
-For the isolated legendary FX checks, run `python tests/run_legendary_fx.py`
+For the isolated legendary FX and history checks, run `python tests/run_legendary_fx.py`
 and open the printed local URL in a browser.
+
+### Browser history retention
+
+Keep the newest 500 rendered combat entries and 200 chat messages independently
+across duels. Remove oldest rows first, dismiss any tooltip owned by the row
+and call `disposeLegendaryFx(entry)` before detaching a combat row. Preserve
+retained nodes. Follow new content only from near the bottom of each panel.
+Otherwise keep the reader's position, accounting for browser scroll anchoring,
+or clamp to the first surviving row. Never derive or adjust the server log
+cursor (`lastLogLength`) from DOM retention.
 
 ## Atomic combat turns
 

@@ -1,6 +1,13 @@
 // Injected only into the standalone browser copy by run_legendary_fx.py.
 (() => {
-  window.io = () => ({ on() {}, emit() {} });
+  const handlers = {};
+  window.io = () => ({
+    on(name, fn) { (handlers[name] ??= []).push(fn); },
+    emit() {},
+  });
+  function receive(name, data) {
+    handlers[name].forEach(fn => fn(data));
+  }
   Math.random = () => 0.25;
   const intervals = new Map(), frames = new Map(), delays = new Map();
   let next = 0;
@@ -35,6 +42,99 @@
     const [id, job] = [...queue].find(([, job]) => job.ms === ms);
     queue.delete(id);
     job.fn();
+  }
+
+  function checkScrolling(box, append) {
+    const atEnd = () => box.scrollHeight - box.clientHeight - box.scrollTop <= 1;
+    check(atEnd(), "Did not follow new history");
+    box.scrollTop = box.scrollHeight / 2;
+    const row = box.children[Math.floor(box.childElementCount / 2)];
+    const top = row.getBoundingClientRect().top;
+    for (let i = 0; i < 30; i++) append();
+    check(!atEnd() && Math.abs(row.getBoundingClientRect().top - top) <= 1, "Reading position drifted");
+    box.scrollTop = 1;
+    append();
+    check(box.scrollTop === 0, "Expired position did not clamp to start");
+    box.scrollTop = box.scrollHeight;
+    append();
+    check(atEnd(), "Did not resume following");
+    box.scrollTop -= 5;
+    append();
+    check(atEnd(), "Near-bottom reader left behind");
+  }
+
+  function testHistory() {
+    const bolt = `[[fx:fx_thunderfury]]${orangeItems[0]}[[/fx]]`;
+    const staff = `[[fx:fx_dragonwrath]]${orangeItems[1]}[[/fx]]`;
+    appendLine("Fireball " + bolt);
+    const oldest = logDiv.firstElementChild;
+    appendLine("Imp " + staff);
+    const second = logDiv.lastElementChild;
+    for (let i = 3; i <= 499; i++) appendLine(i === 302 ? "wrapped ".repeat(80) : "line " + i);
+    check(logDiv.childElementCount === 499 && logDiv.firstElementChild === oldest, "Early eviction");
+    appendLine(bolt);
+    const kept = logDiv.lastElementChild.querySelector(".fx");
+    check(logDiv.childElementCount === 500 && logDiv.firstElementChild === oldest, "Combat boundary");
+    const expired = oldest.querySelector(".fx");
+    for (const span of [expired, second.querySelector(".fx"), kept]) visible(span, true);
+    counts(2, 1, 4);
+    oldest.remove = () => {
+      check(!watched.has(expired) && !legendaryFx.has(expired), "FX still registered at removal");
+      counts(1, 1, 2);
+      Element.prototype.remove.call(oldest);
+    };
+    const hover = el => el.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    const tipOpen = () => mkgTooltip.classList.contains("tip-visible");
+    hover(oldest.querySelector("[data-tip-ability]"));
+    check(tipOpen(), "Missing ability tooltip");
+    receive("duel_system", "system");
+    check(!tipOpen() && !oldest.isConnected && logDiv.firstElementChild === second &&
+      logDiv.childElementCount === 500, "First eviction or tooltip cleanup");
+    hover(second.querySelector("[data-tip-pet]"));
+    check(tipOpen(), "Missing pet tooltip");
+    appendChatMessage("Mage", "1", true);
+    check(tipOpen(), "Chat dismissed a combat tooltip");
+    receive("duel_prep_options", { classes: { Mage: {} } });
+    check(!tipOpen() && !watched.has(second.querySelector(".fx")), "Pet tooltip or frame leaked");
+    counts(1, 0, 2);
+
+    for (let i = 2; i <= 200; i++) appendChatMessage("Mage", String(i), true);
+    const chatFirst = chatBox.firstElementChild;
+    check(chatBox.childElementCount === 200 && chatFirst.lastChild.textContent === " 1", "Chat boundary");
+    for (let i = 503; i <= 800; i++) {
+      appendLine("line " + i);
+      check(logDiv.childElementCount === 500, "Unbounded combat burst");
+    }
+    check(chatBox.firstElementChild === chatFirst && logDiv.firstElementChild.textContent === "line 301" &&
+      logDiv.lastElementChild.textContent === "line 800", "Combat order or independent chat");
+    check(kept.isConnected && watched.size === 1 && watched.has(kept), "Lost retained FX");
+    counts(1, 0, 2);
+    kept.click();
+    counts(1, 0, 3); // Both flashes have a pending class reset.
+    visible(kept, false);
+    counts(0, 0, 0);
+
+    const retained = logDiv.firstElementChild;
+    appendChatMessage("Rogue", "<b>&", false);
+    check(chatBox.childElementCount === 200 && chatBox.firstElementChild.lastChild.textContent === " 2" &&
+      chatBox.firstElementChild.matches(".friendly") && chatBox.lastElementChild.matches(".enemy") &&
+      !chatBox.querySelector("b") && chatBox.lastElementChild.lastChild.textContent === " <b>&", "Chat order or escaping");
+    checkScrolling(chatBox, () => appendChatMessage("Mage", "more", true));
+    check(logDiv.firstElementChild === retained, "Chat trimmed combat");
+    checkScrolling(logDiv, () => appendLine("more"));
+
+    receive("duel_snapshot", { log_length: 901, log: ["a", "b"] });
+    const last = logDiv.lastElementChild;
+    receive("duel_snapshot", { log_length: 901, log: ["a", "b"] });
+    check(lastLogLength === 901 && logDiv.lastElementChild === last, "Replayed snapshot");
+    receive("duel_snapshot", { log_length: 902, log: ["b", "c"] });
+    check(last.nextElementSibling === logDiv.lastElementChild && logDiv.lastElementChild.textContent === "c",
+      "Snapshot cursor depended on DOM size");
+    receive("duel_role", "P1");
+    check(lastLogLength === 0 && last.isConnected && chatBox.childElementCount === 200, "Role reset cleared history");
+    for (let i = 0; i < 500; i++) appendLine(String(i));
+    check(!watched.size && [...logDiv.children].every((row, i) => row.textContent === String(i)),
+      "Suspended FX leaked or combat burst reordered");
   }
 
   async function test() {
@@ -140,13 +240,15 @@
     }
     setItemLabel(friendlyWeapon, "<img>[[fx:fx_thunderfury]]<b>&[[/fx]]");
     check(!friendlyWeapon.querySelector("img,b") && friendlyWeapon.textContent === "<img><b>&", "Escaping");
+    setItemLabel(friendlyWeapon, null);
+    testHistory();
   }
 
   document.addEventListener("DOMContentLoaded", async () => {
     const result = document.createElement("pre");
     try {
       await test();
-      result.textContent = "PASS — legendary animation lifecycle";
+      result.textContent = "PASS — legendary animation lifecycle and bounded browser history";
     } catch (error) {
       result.textContent = "FAIL — " + error.stack;
     }
