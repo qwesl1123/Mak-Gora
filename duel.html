@@ -3725,7 +3725,7 @@
       }
 
       const fxTagPattern = /\[\[fx:(fx_thunderfury|fx_dragonwrath|fx_twin_blades_azzinoth)\]\]([\s\S]*?)\[\[\/fx\]\]/g;
-      let thunderfuryFxCounter = 0;
+      const itemLabels = new WeakMap();
       let dragonwrathFxCounter = 0;
       let twinBladesFxCounter = 0;
 
@@ -3762,20 +3762,25 @@
       }
 
       function setItemLabel(element, name) {
-        const plainName = stripFxTags(name || "");
-        element.classList.remove("log-item-green", "log-item-blue", "log-item-purple", "log-item-orange");
-        if (!name) {
-          element.textContent = "--";
+        const source = name || "";
+        const rarity = itemClassForName(stripFxTags(source));
+        const previous = itemLabels.get(element);
+        // The tagged source distinguishes plain text from FX with the same name.
+        if (previous && previous.source === source && previous.rarity === rarity &&
+            previous.first === element.firstChild) {
           return;
         }
-        const itemClass = itemClassForName(plainName);
-        if (itemClass) {
-          element.classList.add(itemClass);
+
+        disposeLegendaryFx(element);
+        element.classList.remove("log-item-green", "log-item-blue", "log-item-purple", "log-item-orange");
+        if (rarity) element.classList.add(rarity);
+        if (source) {
+          element.innerHTML = renderTextWithFxTags(source);
+          initLegendaryFx(element);
+        } else {
+          element.textContent = "--";
         }
-        element.innerHTML = renderTextWithFxTags(name);
-        initThunderfuryFx(element);
-        initDragonwrathFx(element);
-        initTwinBladesFx(element);
+        itemLabels.set(element, { source, rarity, first: element.firstChild });
       }
 
       function splitChampionLabel(label) {
@@ -3987,11 +3992,121 @@
         return d;
       }
 
-      function triggerThunderfuryFlash(span) {
-        const fx = span._thunderfuryFx;
-        if (!fx) {
+      // Only intersecting spans need revisiting on a page visibility change.
+      const legendaryFx = new WeakMap();
+      const visibleFx = new Set();
+      const fxSelector = ".fx_thunderfury, .fx_dragonwrath, .fx_twin_blades_azzinoth";
+
+      function suspendFx(span, state) {
+        const run = state.run;
+        if (!run) return;
+        state.run = null;
+        if (run.interval != null) clearInterval(run.interval);
+        if (run.frame != null) cancelAnimationFrame(run.frame);
+        run.timeouts.forEach(id => clearTimeout(id));
+        span.removeEventListener("click", run.click);
+        state.effect.stop?.();
+      }
+
+      function syncFx(span) {
+        const state = legendaryFx.get(span);
+        if (!state) return;
+        if (!span.isConnected) {
+          disposeFx(span);
           return;
         }
+        if (document.hidden || !visibleFx.has(span) ||
+            span.closest(".card-inner.flipped, .card-inner.is-animating")) {
+          suspendFx(span, state);
+          return;
+        }
+        if (state.run) return;
+
+        // Delay building SVGs until first visible. A fresh run identity prevents
+        // stale callbacks from an earlier activation touching a resumed effect.
+        const first = !state.effect;
+        if (first) state.effect = state.mount(span);
+        const run = {
+          timeouts: new Set(),
+          current: () => state.run === run && span.isConnected && !document.hidden,
+          later(fn, delay) {
+            const id = setTimeout(() => {
+              if (run.timeouts.delete(id) && run.current()) fn();
+            }, delay);
+            run.timeouts.add(id);
+            return id;
+          },
+          cancel(id) {
+            if (run.timeouts.delete(id)) clearTimeout(id);
+          },
+          click(event) {
+            if (run.current()) state.effect.click(event, run);
+          },
+        };
+        state.run = run;
+        span.addEventListener("click", run.click);
+        state.effect.start(run, first);
+      }
+
+      const fxObserver = new IntersectionObserver(entries => {
+        for (const { target, isIntersecting, intersectionRect } of entries) {
+          if (!legendaryFx.has(target)) continue;
+          if (isIntersecting && intersectionRect.width && intersectionRect.height) {
+            visibleFx.add(target);
+          } else {
+            visibleFx.delete(target);
+          }
+          syncFx(target);
+        }
+      }, { threshold: [0, 0.0001] });
+
+      function initLegendaryFx(root) {
+        const spans = root.matches?.(fxSelector) ? [root] : root.querySelectorAll(fxSelector);
+        spans.forEach(span => {
+          if (legendaryFx.has(span)) return;
+          const mount = span.matches(".fx_thunderfury") ? mountThunderfuryFx
+            : span.matches(".fx_dragonwrath") ? mountDragonwrathFx : mountTwinBladesFx;
+          legendaryFx.set(span, { mount, effect: null, run: null });
+          fxObserver.observe(span);
+        });
+      }
+
+      function disposeFx(span) {
+        const state = legendaryFx.get(span);
+        if (!state) return;
+        suspendFx(span, state);
+        fxObserver.unobserve(span);
+        visibleFx.delete(span);
+        legendaryFx.delete(span);
+        itemLabels.delete(span.parentElement);
+        state.effect?.overlay.remove();
+        span.classList.remove("fx_dragonwrath-log");
+      }
+
+      function disposeLegendaryFx(root) {
+        itemLabels.delete(root);
+        if (legendaryFx.has(root)) disposeFx(root);
+        root.querySelectorAll(fxSelector).forEach(disposeFx);
+      }
+
+      document.addEventListener("visibilitychange", () => visibleFx.forEach(syncFx));
+      window.addEventListener("pagehide", () => {
+        visibleFx.forEach(span => suspendFx(span, legendaryFx.get(span)));
+      });
+      window.addEventListener("pageshow", () => visibleFx.forEach(syncFx));
+
+      // Catch external removals (including a cleared log). A move within the
+      // document must keep the original instance and observer registration.
+      new MutationObserver(records => {
+        for (const record of records) {
+          for (const node of record.removedNodes) {
+            if (itemLabels.get(record.target)?.first === node) itemLabels.delete(record.target);
+            if (node.nodeType === 1 && !node.isConnected) disposeLegendaryFx(node);
+          }
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+
+      function triggerThunderfuryFlash(span, fx, run) {
         // Measure the bolt-inner SVG element — it fills the expanded overlay,
         // so W/H now include the padding beyond the text on all sides.
         const rect = fx.innerSvg.getBoundingClientRect();
@@ -4020,35 +4135,11 @@
         span.classList.remove("is-zapped");
         void span.offsetWidth;
         span.classList.add("is-zapped");
-        setTimeout(() => span.classList.remove("is-zapped"), 650);
-      }
-
-      function zapThunderfury(span) {
-        const fx = span._thunderfuryFx;
-        if (!fx) {
-          return;
-        }
-
-        if (fx.secondFlashTimer) {
-          clearTimeout(fx.secondFlashTimer);
-        }
-
-        triggerThunderfuryFlash(span);
-        fx.secondFlashTimer = setTimeout(() => {
-          if (!span.isConnected) {
-            return;
-          }
-          // Re-roll the paths so the second burst is distinct from the first.
-          triggerThunderfuryFlash(span);
-        }, 140);
+        run.later(() => span.classList.remove("is-zapped"), 650);
       }
 
       function mountThunderfuryFx(span) {
-        const maskId = `thunderfuryMask_${thunderfuryFxCounter}`;
-        thunderfuryFxCounter += 1;
-        const textNode = span.querySelector(".fx-thunderfury-text");
         const overlayHost = span.querySelector(".fx-thunderfury-overlay") || span;
-        const text = textNode ? textNode.textContent : span.textContent;
         const innerSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
         innerSvg.setAttribute("class", "bolt-inner");
         innerSvg.setAttribute("preserveAspectRatio", "none");
@@ -4070,38 +4161,32 @@
         const mainStrike1 = paths[3];
         const mainStrike2 = paths[4];
         const mainStrike3 = paths[5];
-        span._thunderfuryFx = {
-          // Track the visible text span so sizing follows the text element.
-          textNode,
+        const fx = {
           innerSvg,
           strikes: [
             { glow: mainGlow1, path: mainStrike1 },
             { glow: mainGlow2, path: mainStrike2 },
             { glow: mainGlow3, path: mainStrike3 }
           ],
-          secondFlashTimer: null,
         };
-        span.dataset.fxInit = "1";
-        span.addEventListener("click", () => zapThunderfury(span));
-        span._thunderfuryTimer = setInterval(() => {
-          if (Math.random() < 0.45) {  // Less frequent but more noticeable
-            zapThunderfury(span);
-          }
-        }, 1200);  // Longer intervals between strikes
-        zapThunderfury(span);
+        function zap(run) {
+          run.cancel(run.secondFlash);
+          triggerThunderfuryFlash(span, fx, run);
+          // Re-roll the paths so the second burst is distinct from the first.
+          run.secondFlash = run.later(() => triggerThunderfuryFlash(span, fx, run), 140);
+        }
+        return {
+          overlay: innerSvg,
+          start(run, first) {
+            run.interval = setInterval(() => {
+              if (run.current() && Math.random() < 0.45) zap(run);
+            }, 1200);
+            if (first) zap(run);
+          },
+          click: (_, run) => zap(run),
+          stop: () => span.classList.remove("is-zapped"),
+        };
       }
-
-      function initThunderfuryFx(root = document) {
-        const spans = root.querySelectorAll(".fx_thunderfury");
-        spans.forEach((span) => {
-          if (span.dataset.fxInit === "1") {
-            return;
-          }
-          mountThunderfuryFx(span);
-        });
-      }
-
-
 
       function createDragonwrathArcaneOrb(container, index) {
         const orb = document.createElement("div");
@@ -4184,12 +4269,16 @@
         orbit.lastPos = { x, y };
       }
 
-      function animateDragonwrath(span) {
-        const fx = span._dragonwrathFx;
-        if (!fx || !fx.container) {
-          return;
+      // Font loading and phone line wrapping may change the label without
+      // changing its item or intersection. Measure only active orbits on resize.
+      const orbitSizes = new ResizeObserver(entries => {
+        for (const { target } of entries) {
+          const state = legendaryFx.get(target);
+          if (state?.run?.current()) state.effect.resize();
         }
+      });
 
+      function measureDragonwrath(span, fx) {
         const rect = span.getBoundingClientRect();
         const width = rect.width;
         const height = rect.height;
@@ -4205,25 +4294,30 @@
           orbit.trailSvg.style.height = `${boundsH}px`;
         });
 
-        const bounds = {
+        fx.bounds = {
           width: boundsW,
           height: boundsH,
           centerX: boundsW / 2,
           centerY: boundsH / 2,
         };
+      }
 
+      function animateDragonwrath(span, fx, run) {
+        measureDragonwrath(span, fx);
+        orbitSizes.observe(span);
         // Use an internal clock advanced by dt each frame so speed boosts apply
         // smoothly without position jumps.
         function frame(prevTimestamp) {
+          if (!run.current()) return;
           const now = performance.now();
           const dt = Math.min((now - prevTimestamp) / 1000, 0.05); // cap at 50ms to handle tab blur
           const speedMult = now < fx.boostEndTime ? 3.5 : 1;
           fx.clock += dt * speedMult;
-          fx.orbits.forEach((orbit) => updateDragonwrathOrbPosition(orbit, bounds, fx.clock, fx.profile));
-          fx.animationId = requestAnimationFrame(() => frame(now));
+          fx.orbits.forEach((orbit) => updateDragonwrathOrbPosition(orbit, fx.bounds, fx.clock, fx.profile));
+          run.frame = requestAnimationFrame(() => frame(now));
         }
 
-        fx.animationId = requestAnimationFrame(() => frame(performance.now()));
+        run.frame = requestAnimationFrame(() => frame(performance.now()));
       }
 
       function mountDragonwrathFx(span) {
@@ -4258,33 +4352,19 @@
               driftYFactor: 0.4,
             };
 
-        span._dragonwrathFx = {
-          container,
+        const fx = {
           orbits,
-          animationId: null,
           profile,
           clock: Math.random() * 100, // random start breaks cross-instance sync
-          boostEndTime: 0,            // set to future timestamp on click to speed up
+          boostEndTime: 0,
         };
-
-        span.dataset.dragonwrathFxInit = "1";
-
-        // Click to temporarily accelerate the orbs
-        span.addEventListener("click", () => {
-          span._dragonwrathFx.boostEndTime = performance.now() + 1500;
-        });
-
-        animateDragonwrath(span);
-      }
-
-      function initDragonwrathFx(root = document) {
-        const spans = root.querySelectorAll(".fx_dragonwrath");
-        spans.forEach((span) => {
-          if (span.dataset.dragonwrathFxInit === "1") {
-            return;
-          }
-          mountDragonwrathFx(span);
-        });
+        return {
+          overlay: container,
+          start: run => animateDragonwrath(span, fx, run),
+          stop: () => orbitSizes.unobserve(span),
+          resize: () => measureDragonwrath(span, fx),
+          click: () => { fx.boostEndTime = performance.now() + 1500; },
+        };
       }
 
       // --- Twin Blades of Azzinoth (click-positioned X slashes with tapered tips) ---
@@ -4342,12 +4422,8 @@
         return [makeSlash(a1, halfLen1), makeSlash(a2, halfLen2)];
       }
 
-      function executeTwinBladesSlash(fx, width, height, cx, cy) {
-        if (fx.secondSlashTimeout) {
-          clearTimeout(fx.secondSlashTimeout);
-          fx.secondSlashTimeout = null;
-        }
-
+      function executeTwinBladesSlash(fx, run, width, height, cx, cy) {
+        run.cancel(run.secondSlash);
         const pathsD = generateTwinBladesXPaths(width, height, cx, cy);
 
         // Reset animations
@@ -4368,17 +4444,13 @@
         fx.paths[0].classList.add("slashing");
 
         // Trigger second slash after a short delay for the "X"
-        fx.secondSlashTimeout = setTimeout(() => {
+        run.secondSlash = run.later(() => {
           fx.paths[1].style.animation = "";
           fx.paths[1].classList.add("slashing");
-          fx.secondSlashTimeout = null;
         }, 300);
       }
 
-      function animateTwinBladesSlash(span, evt = null) {
-        const fx = span._twinBladesFx;
-        if (!fx) return;
-
+      function animateTwinBladesSlash(span, fx, run, evt = null) {
         const rect = span.getBoundingClientRect();
         const width = Math.max(1, rect.width + 48);
         const height = Math.max(1, rect.height + 48);
@@ -4398,7 +4470,7 @@
           cy = clamp(evt.clientY - rect.top + inset, 2, height - 2);
         }
 
-        executeTwinBladesSlash(fx, width, height, cx, cy);
+        executeTwinBladesSlash(fx, run, width, height, cx, cy);
       }
 
       function mountTwinBladesFx(span) {
@@ -4420,27 +4492,15 @@
         path2.setAttribute("class", "slash-path");
         svg.appendChild(path2);
 
-        span._twinBladesFx = { container, svg, paths: [path1, path2], secondSlashTimeout: null };
-        span.dataset.twinBladesFxInit = "1";
-
-        // Auto-play once on mount
-        animateTwinBladesSlash(span);
-
-        // Click to play again, centered on cursor
-        span.addEventListener("click", (e) => {
-          animateTwinBladesSlash(span, e);
-        });
-      }
-
-
-      function initTwinBladesFx(root = document) {
-        const spans = root.querySelectorAll(".fx_twin_blades_azzinoth");
-        spans.forEach((span) => {
-          if (span.dataset.twinBladesFxInit === "1") {
-            return;
-          }
-          mountTwinBladesFx(span);
-        });
+        const fx = { svg, paths: [path1, path2] };
+        return {
+          overlay: container,
+          start(run, first) {
+            if (first) animateTwinBladesSlash(span, fx, run);
+          },
+          click: (event, run) => animateTwinBladesSlash(span, fx, run, event),
+          stop: () => fx.paths.forEach(path => path.classList.remove("slashing")),
+        };
       }
 
       function applyFxTokensToHtml(output, fxTokens) {
@@ -4717,9 +4777,7 @@
         line.className = classes.join(" ");
         line.innerHTML = stampPetTips(stampAbilityTips(highlightLogLine(msg)));
         logDiv.appendChild(line);
-        initThunderfuryFx(line);
-        initDragonwrathFx(line);
-        initTwinBladesFx(line);
+        initLegendaryFx(line);
         logDiv.scrollTop = logDiv.scrollHeight;
       }
 
@@ -4849,8 +4907,10 @@
         }
         inner.classList.toggle("flipped", toBack);
         inner.classList.add("is-animating");
+        inner.querySelectorAll(fxSelector).forEach(syncFx);
         inner.addEventListener("transitionend", () => {
           inner.classList.remove("is-animating");
+          inner.querySelectorAll(fxSelector).forEach(syncFx);
         }, { once: true });
       }
 
@@ -5634,7 +5694,7 @@
         setItemLabel(el, name);
         const plain = stripFxTags(name || "");
         if (plain && itemTooltips[plain]) {
-          el.setAttribute("data-tip-item", plain);
+          if (el.dataset.tipItem !== plain) el.dataset.tipItem = plain;
         } else {
           el.removeAttribute("data-tip-item");
         }

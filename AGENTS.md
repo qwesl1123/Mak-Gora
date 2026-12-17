@@ -758,6 +758,19 @@ Keep one duel template and DOM. Use Flask's static URLs for both phone assets.
 Reuse the template's renderers, tooltip data, FX and command handlers. Keep
 phone-specific code in the two static files and desktop behavior in `duel.html`.
 
+### Frontend animation lifecycle
+
+Reuse unchanged presentations, including FX tags and rarity. Mount each effect
+once per element. Before replacing or removing animated DOM, dispose its effects
+and release listeners, observers, intervals, frames and delayed callbacks.
+Cleanup must be repeatable, and stale callbacks must be inert after remount.
+Suspend work for hidden pages, inactive panels and offscreen entries. Resume
+without replaying missed updates. Preserve the visible geometry, timing,
+interactions and accessibility behavior on desktop and mobile.
+
+For the isolated legendary FX checks, run `python tests/run_legendary_fx.py`
+and open the printed local URL in a browser.
+
 ## Atomic combat turns
 
 `MatchState.turn_lock` is the sole combat-turn synchronization primitive. A

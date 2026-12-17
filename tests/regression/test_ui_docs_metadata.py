@@ -380,6 +380,24 @@ def scenario_duel_html_agony_docs_updated() -> bool:
     return True
 
 
+def scenario_legendary_fx_rendering_paths() -> bool:
+    """Pin production template wiring. The offline browser fixture exercises behavior."""
+    html = _detect_duel_html_path().read_text(encoding="utf-8")
+    for panel, player in (("friendly", "you"), ("enemy", "enemy")):
+        for slot in ("weapon", "armor", "trinket"):
+            assert re.search(
+                rf"setFriendlyItemLabel\({panel}{slot.title()},\s*data\.{player}_items\.{slot}\)",
+                html,
+            ), f"{panel} {slot} must use the shared equipment renderer"
+    label = html.split("function setItemLabel(", 1)[1].split("function splitChampionLabel(", 1)[0]
+    cleanup = label.index("disposeLegendaryFx(element)")
+    assert cleanup < label.index("element.textContent") and cleanup < label.index("element.innerHTML")
+    assert label.index("renderTextWithFxTags(") < label.index("initLegendaryFx(element)")
+    log = html.split("function appendLine(", 1)[1].split("function appendChatMessage(", 1)[0]
+    assert log.index("logDiv.appendChild(line)") < log.index("initLegendaryFx(line)")
+    return True
+
+
 def scenario_demonic_circle_teleport_uses_exact_log_tooltip() -> bool:
     """Demonic Circle keeps the existing highlighter while excluding Teleport."""
     duel_html_text = _detect_duel_html_path().read_text(encoding="utf-8")
