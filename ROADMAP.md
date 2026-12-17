@@ -47,7 +47,30 @@ The combat architecture these classes run on is stabilized:
 - [x] Scourgelord Chestplate: periodic current-HP sacrifice and Death's Bargain
   next-offense empowerment
 
-## Active phase: remaining classes
+## Pre-expansion stabilization
+
+### Phase 0.1 — Automated validation
+
+- [x] 0.1.1 — Reproducible dependency management
+- [ ] 0.1.2 — GitHub Actions CI and verified baseline
+
+### Phase 0.2 — Reliability fixes
+
+- [ ] 0.2.1 — Legendary weapon animation lifecycle
+- [ ] 0.2.2 — Initial matchmaking failure recovery
+- [ ] 0.2.3 — Browser combat and chat history retention
+- [ ] 0.2.4 — Incremental combat log delivery
+- [ ] 0.2.5 — Combat log participant identity
+
+### Phase 0.3 — Expansion safeguards
+
+- [ ] 0.3.1 — Comprehensive content validation
+- [ ] 0.3.2 — Automated combat simulation
+- [ ] 0.3.3 — Browser-level regression testing
+- [ ] 0.3.4 — Canonical class presentation metadata
+- [ ] 0.3.5 — Content implementation standards
+
+## Remaining classes after stabilization
 
 Four classes remain. No implementation order has been chosen; priority is assigned only with explicit user approval.
 
@@ -80,7 +103,7 @@ Allowed `Status` values:
 
 ## Deferred work
 
-Larger PvE mode development (Dungeons, Raids, and beyond) remains deferred while class expansion is the active priority.
+Larger PvE mode development (Dungeons, Raids, and beyond) remains deferred until after stabilization and class expansion.
 
 ## Roadmap maintenance
 

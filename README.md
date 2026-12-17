@@ -15,7 +15,7 @@ Mak'Gora is under active, ongoing development. The 1v1 PvP duel is live today, a
 - **Raids** — epic encounters — 🔒 coming soon
 - **More Modes** — 🔒 uncharted realms
 
-The current development priority is **completing the remaining playable classes on top of the stabilized combat architecture before expanding into larger PvE work.** See the [Roadmap](ROADMAP.md) for the current phase and class progress.
+The current priority is automated validation, followed by reliability fixes and safeguards for class expansion. The remaining classes come before larger PvE work. See the [Roadmap](ROADMAP.md) for progress.
 
 Expect frequent balance passes, new abilities, and new modes as this keeps growing.
 
@@ -33,7 +33,47 @@ Expect frequent balance passes, new abilities, and new modes as this keeps growi
 
 ## 🚀 Running It Yourself
 
-Use Python 3.10+ and `python -m pip install flask flask-socketio eventlet`.
+### Python environment
+
+Use **CPython 3.12** for the supported local and CI environment. From the
+checkout root, create a fresh virtual environment outside the source tree.
+
+On Linux or macOS, run
+
+```sh
+python3.12 -m venv ../makgora-venv
+. ../makgora-venv/bin/activate
+```
+
+On Windows PowerShell, run
+
+```powershell
+py -3.12 -m venv ..\makgora-venv
+..\makgora-venv\Scripts\Activate.ps1
+```
+
+For a runtime installation, use the manifest from the same revision as the application.
+
+```sh
+python -m pip install -r requirements.txt
+python -m pip check
+```
+
+For development and testing, install the development manifest in a fresh
+environment. It includes the runtime manifest. The current tests need only
+those packages and the Python standard library.
+
+```sh
+python -m pip install -r requirements-dev.txt
+python -m pip check
+```
+
+You can [run validation](#validating-changes) directly in the flat checkout.
+The pins describe the tested environment. The live server's package versions
+have not been verified.
+
+### Application layout
+
 Launch from the **deployed application root**. The source checkout is flat.
 Keep `app.py` at the root, both HTML files under `templates/`, and the duel
 package under `games/duel/`. In that package, put `abilities.py`, `balance.py`,
@@ -224,13 +264,17 @@ supported.
 
 ### Validating Changes
 
-There is no hosted CI; contributors run the validation suites locally. Before merging engine or class changes, run the full validation command:
+With the development environment active, run both commands from the checkout
+root, even if the first fails.
 
 ```bash
 python tests/run_all_tests.py
+python tests/test_app_config.py
 ```
 
-It runs each of the five standard suites once, in its own subprocess, keeps going after a failure, prints a final per-suite summary, and exits `0` only when all five pass. The individual runners remain available for targeted development:
+The aggregate runner executes each standard suite once in its own subprocess,
+continues after failures and exits successfully only if all five pass. The
+individual runners remain available for targeted development.
 
 ```bash
 python tests/run_regression.py
@@ -240,9 +284,38 @@ python tests/run_effect_tags_validation.py
 python tests/run_subschool_validation.py
 ```
 
-Run `python tests/test_app_config.py` separately with the Flask dependencies
-installed to check startup, real Engine.IO handshakes and static asset
-versioning without a listener.
+The regression harness stubs Flask. The separate configuration tests use
+real Flask and Engine.IO for startup, handshake and asset checks. They supply
+isolated test settings and temporary assets. No deployment credentials,
+listening server or database are needed.
+
+### GitHub Actions
+
+[Mak'Gora CI](https://github.com/qwesl1123/Mak-Gora/actions/workflows/ci.yml) runs on pull requests targeting
+`main` and pushes to `main`. It also supports manual runs from the Actions tab
+once the workflow is on the default branch. Inspect the logs there or in the
+pull request's **Checks** tab.
+
+Require both status checks in the branch protection rule or ruleset for `main`.
+
+| Check | Command |
+| --- | --- |
+| Engine and validation suites | `python tests/run_all_tests.py` |
+| Application configuration | `python tests/test_app_config.py` |
+
+Each job installs the development manifest and runs `python -m pip check`.
+A failure in one job leaves the other running and fails the workflow.
+
+### Maintaining dependencies
+
+Keep direct and transitive runtime versions pinned in `requirements.txt`.
+This keeps Flask's template stack, the Socket.IO and Engine.IO transports,
+and Eventlet's DNS and greenlet dependencies reproducible. Add any future
+test-only pins to `requirements-dev.txt`. For a targeted update, resolve the
+affected packages in a clean environment, review the version changes with
+`python -m pip freeze`, then reinstall from the updated manifests in a fresh
+environment. Run `python -m pip check` and both validation commands before
+merging. Avoid unrelated upgrades.
 
 ## Have Fun
 
