@@ -2739,6 +2739,74 @@ def guardrail_match_lifecycle_coordination() -> Tuple[bool, str]:
     if interrupted_setup_function is None:
         problems.append("Missing interrupted match-setup notification helper.")
 
+    def calls_in(root: ast.AST, name: str) -> list[ast.Call]:
+        return [
+            node for node in ast.walk(root)
+            if isinstance(node, ast.Call) and context_name(node.func) == name
+        ]
+
+    def setup_try(
+        function: ast.FunctionDef | ast.AsyncFunctionDef, match_name: str,
+    ) -> ast.Try | None:
+        attempts = [
+            node for node in ast.walk(function)
+            if isinstance(node, ast.Try)
+            and len(node.body) == 1
+            and ast.unparse(node.body[0]) == f"delivered = deliver_match_setup(socketio, {match_name})"
+            and len(node.handlers) == 1
+            and context_name(node.handlers[0].type) == "Exception"
+        ]
+        if len(attempts) != 1 or len(calls_in(function, "deliver_match_setup")) != 1:
+            problems.append(f"{function.name} must catch exceptions from setup delivery exactly once.")
+            return None
+        attempt = attempts[0]
+        handler = attempt.handlers[0]
+        if (
+            len(calls_in(function, "_detach_failed_setup")) != 1
+            or len(calls_in(handler, "_detach_failed_setup")) != 1
+            or any(isinstance(node, (ast.With, ast.AsyncWith)) for node in ast.walk(function))
+            or any(calls_in(function, name) for name in (
+                "state.duel_queue.append", "state.queued_at_by_sid.update",
+                "state.detach_match_if_current", "apply_failed_setup_cleanup", "socketio.close_room",
+            ))
+        ):
+            problems.append(f"{function.name} must delegate failed setup once outside locks.")
+        return attempt
+
+    failed_setup_function = socket_functions.get("_detach_failed_setup")
+    if failed_setup_function is None:
+        problems.append("Missing shared failed-setup detachment helper.")
+    else:
+        # The caller may reuse the slot only after successful detachment and
+        # unlocked transport cleanup. A lost race must return before both.
+        body = failed_setup_function.body
+        locks = [node for node in body if isinstance(node, ast.With)]
+        detaches = calls_in(failed_setup_function, "state.detach_match_if_current")
+        if not (
+            len(locks) == len(detaches) == 1
+            and [context_name(item.context_expr) for item in locks[0].items] == ["match.turn_lock"]
+            and len(locks[0].body) == 1
+            and isinstance(locks[0].body[0], ast.Assign)
+            and [context_name(t) for t in locks[0].body[0].targets] == ["detached"]
+            and locks[0].body[0].value is detaches[0]
+            and [context_name(arg) for arg in detaches[0].args] == ["match"]
+            and {kw.arg: ast.unparse(kw.value) for kw in detaches[0].keywords}
+            == {"reason": repr("setup_failed"), "message": "MATCH_SETUP_FAILED_MESSAGE"}
+        ):
+            problems.append("Failed setup must detach the same match under its turn lock.")
+        if not (
+            len(body) >= 4 and body[-4] in locks
+            and isinstance(body[-3], ast.If)
+            and ast.unparse(body[-3].test) == "detached is None"
+            and [ast.unparse(stmt) for stmt in body[-3].body] == ["return False"]
+            and not body[-3].orelse
+            and ast.unparse(body[-2]) == "apply_failed_setup_cleanup(socketio, detached)"
+            and ast.unparse(body[-1]) == "return True"
+            and len(calls_in(failed_setup_function, "apply_failed_setup_cleanup")) == 1
+            and not calls_in(failed_setup_function, "_recover_room_capacity")
+        ):
+            problems.append("Only the detaching owner may clean up outside locks and release a slot.")
+
     duel_queue_handlers = [
         node
         for node in ast.walk(socket_tree)
@@ -2751,18 +2819,38 @@ def guardrail_match_lifecycle_coordination() -> Tuple[bool, str]:
         )
     else:
         duel_queue_handler = duel_queue_handlers[0]
+        attempt = setup_try(duel_queue_handler, "result.match")
+        if attempt is not None:
+            failure = attempt.handlers[0]
+            owners = [
+                node for node in failure.body
+                if isinstance(node, ast.If)
+                and ast.unparse(node.test) == "_detach_failed_setup(socketio, result.match)"
+            ]
+            recoveries = calls_in(duel_queue_handler, "_recover_room_capacity")
+            if not (
+                len(owners) == len(recoveries) == 1
+                and len(owners[0].body) == 1
+                and isinstance(owners[0].body[0], ast.Expr)
+                and owners[0].body[0].value is recoveries[0]
+                and [ast.unparse(arg) for arg in recoveries[0].args] == ["socketio", "1"]
+                and {kw.arg: ast.unparse(kw.value) for kw in recoveries[0].keywords}
+                == {"now": "state.current_monotonic_time()", "admission_policy": "state.ADMISSION_POLICY"}
+            ):
+                problems.append("Initial setup must recover one owned slot with fresh monotonic time.")
+            if not any(
+                isinstance(node, ast.If)
+                and ast.unparse(node.test) == "sid in result.match.players"
+                and node.body and isinstance(node.body[0], ast.Return)
+                for node in failure.body
+            ):
+                problems.append("Initial setup failure can acknowledge a failed participant.")
+            if (
+                len(calls_in(duel_queue_handler, "state.request_matchmaking")) != 1
+                or len(calls_in(duel_queue_handler, "notify_interrupted_match_setup")) != 1
+            ):
+                problems.append("Initial setup duplicates matchmaking or interruption notices.")
         handler_nodes = list(ast.walk(duel_queue_handler))
-        direct_setup_assignments = [
-            node
-            for node in handler_nodes
-            if isinstance(node, ast.Assign)
-            and any(
-                isinstance(target, ast.Name) and target.id == "delivered"
-                for target in node.targets
-            )
-            and isinstance(node.value, ast.Call)
-            and context_name(node.value.func) == "deliver_match_setup"
-        ]
         stale_setup_guards = [
             node
             for node in handler_nodes
@@ -2772,12 +2860,14 @@ def guardrail_match_lifecycle_coordination() -> Tuple[bool, str]:
             and isinstance(node.test.operand, ast.Name)
             and node.test.operand.id == "delivered"
         ]
-        if len(direct_setup_assignments) != 1 or len(stale_setup_guards) != 1:
+        if len(stale_setup_guards) != 1:
             problems.append(
                 "duel_queue does not capture and check direct setup delivery once."
             )
         else:
             stale_guard = stale_setup_guards[0]
+            if attempt is None or stale_guard not in attempt.orelse:
+                problems.append("Stale setup handling must be separate from setup exceptions.")
             stale_nodes = list(ast.walk(stale_guard))
             interrupted_notice_calls = [
                 node
@@ -2847,6 +2937,8 @@ def guardrail_match_lifecycle_coordination() -> Tuple[bool, str]:
                 ]
                 if (
                     len(queue_membership_checks) != 1
+                    or attempt is None
+                    or queue_membership_checks[0].lineno <= attempt.end_lineno
                     or not any(
                         isinstance(node, ast.Return)
                         for node in unrelated_nodes
@@ -2861,6 +2953,9 @@ def guardrail_match_lifecycle_coordination() -> Tuple[bool, str]:
                 for node in stale_nodes
                 if isinstance(node, ast.Call)
                 and context_name(node.func) in {
+                    "_detach_failed_setup",
+                    "_recover_room_capacity",
+                    "apply_failed_setup_cleanup",
                     "state.request_matchmaking",
                     "state.detach_match_if_current",
                     "state.duel_queue.append",
@@ -2962,17 +3057,6 @@ def guardrail_match_lifecycle_coordination() -> Tuple[bool, str]:
             problems.append(
                 "Replacement pairing does not refresh and forward monotonic time per attempt."
             )
-        delivered_assignments = [
-            node
-            for node in recovery_nodes
-            if isinstance(node, ast.Assign)
-            and any(
-                isinstance(target, ast.Name) and target.id == "delivered"
-                for target in node.targets
-            )
-            and isinstance(node.value, ast.Call)
-            and context_name(node.value.func) == "deliver_match_setup"
-        ]
         replacement_appends = [
             node
             for node in recovery_nodes
@@ -2993,59 +3077,24 @@ def guardrail_match_lifecycle_coordination() -> Tuple[bool, str]:
             if isinstance(node, ast.Call)
             and context_name(node.func) == "replacements.append"
         }
-        if len(delivered_assignments) != 1:
-            problems.append("Replacement setup delivery is not captured exactly once.")
         if len(replacement_appends) != 1 or id(replacement_appends[0]) not in guarded_appends:
             problems.append("Replacement room IDs are not appended only after successful delivery.")
 
-        detach_calls = [
-            node
-            for node in recovery_nodes
-            if isinstance(node, ast.Call)
-            and context_name(node.func) == "state.detach_match_if_current"
-        ]
-        setup_failure_detaches = [
-            node
-            for node in detach_calls
-            if any(
-                keyword.arg == "reason"
-                and isinstance(keyword.value, ast.Constant)
-                and keyword.value.value == "setup_failed"
-                for keyword in node.keywords
-            )
-        ]
-        detach_under_match_lock = any(
-            setup_failure_detaches
-            and any(
-                context_name(item.context_expr) == "replacement.turn_lock"
-                for item in with_node.items
-            )
-            and any(
-                child is setup_failure_detaches[0]
-                for child in ast.walk(with_node)
-            )
-            for with_node in recovery_nodes
-            if isinstance(with_node, ast.With)
-        )
-        if len(setup_failure_detaches) != 1 or not detach_under_match_lock:
-            problems.append(
-                "Setup exceptions do not detach authoritatively under the replacement match lock."
-            )
-
-        failed_cleanup_calls = [
-            node
-            for node in recovery_nodes
-            if isinstance(node, ast.Call)
-            and context_name(node.func) == "apply_failed_setup_cleanup"
-        ]
-        cleanup_call_is_locked = any(
-            any(child is cleanup_call for child in ast.walk(with_node))
-            for cleanup_call in failed_cleanup_calls
-            for with_node in recovery_nodes
-            if isinstance(with_node, ast.With)
-        )
-        if len(failed_cleanup_calls) != 1 or cleanup_call_is_locked:
-            problems.append("Failed-setup transport cleanup is missing or runs under a lock.")
+        attempt = setup_try(recovery_function, "replacement")
+        if attempt is not None:
+            failure = attempt.handlers[0]
+            if not (
+                attempt in attempt_nodes
+                and len(failure.body) >= 2
+                and isinstance(failure.body[-2], ast.If)
+                and ast.unparse(failure.body[-2].test) == "not _detach_failed_setup(socketio, replacement)"
+                and len(failure.body[-2].body) == 1
+                and isinstance(failure.body[-2].body[0], ast.Break)
+                and not failure.body[-2].orelse
+                and isinstance(failure.body[-1], ast.Continue)
+                and not calls_in(recovery_function, "_recover_room_capacity")
+            ):
+                problems.append("Failed replacements must retry the same slot only if they detached it.")
 
         slot_retry_loops = [
             node
@@ -3096,11 +3145,14 @@ def guardrail_match_lifecycle_coordination() -> Tuple[bool, str]:
             problems.append("Failed setup notices are not emitted directly to every SID.")
         if len(close_calls) != 1:
             problems.append("Failed setup cleanup does not close the partial Socket.IO room.")
+        if calls_in(failed_cleanup_function, "_recover_room_capacity"):
+            problems.append("Failed-setup transport cleanup must not recover capacity itself.")
         if any(isinstance(node, (ast.With, ast.AsyncWith)) for node in cleanup_nodes):
             problems.append("Failed-setup transport cleanup acquires a lock.")
 
     for function_name, function in (
         ("_recover_room_capacity", recovery_function),
+        ("_detach_failed_setup", failed_setup_function),
         ("apply_failed_setup_cleanup", failed_cleanup_function),
     ):
         if function is None:

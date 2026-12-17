@@ -854,14 +854,22 @@ only the affected match semaphore. All removal routes use
 notices, Socket.IO room closure, replacement pairing, and replacement setup
 outside locks. Each detached room releases one capacity slot, and only a FIFO
 replacement whose setup returns `True` fills that slot or appears in recovery
-results. A setup exception reacquires only the replacement match semaphore,
-detaches the room through `detach_match_if_current()`, then directly notifies
-both SIDs and closes any partial Socket.IO room after releasing all locks. The
-failed players are not automatically requeued, and recovery retries the same
-slot with the next eligible FIFO pair. A `False` setup result means the match is
-already stale and retries the slot without duplicate detachment or failure
-notice. Individual notification, room-close, pairing, and setup failures must
-not stop later cleanup work or later released slots.
+results.
+
+On initial or replacement setup exceptions, reacquire the failed match's
+semaphore and call `detach_match_if_current()` with reason `setup_failed`.
+Only the successful detacher owns cleanup and capacity recovery. After releasing
+all locks, attempt direct notices to both original SIDs and close the partial
+Socket.IO room independently. Initial matchmaking immediately recovers one
+slot. Replacement matchmaking retries that slot in its existing FIFO loop.
+Failed players must explicitly queue again. Recheck queue membership before
+acknowledging an unrelated requester after setup or recovery.
+
+A `False` setup result means the match is already stale. Initial matchmaking
+attempts interruption notices to both players. Replacement matchmaking retries
+the slot without duplicate detachment or failure notices. Individual notification,
+room-close, pairing, and setup failures must not stop later cleanup work or
+later released slots.
 
 Expiration may occur up to one sweep interval late when a match is busy.
 This is intentional and avoids cleanup leases or a deferred-operation state

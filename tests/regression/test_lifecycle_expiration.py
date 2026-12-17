@@ -828,6 +828,207 @@ def scenario_lifecycle_cleanup_failure_isolation() -> bool:
     return True
 
 
+def scenario_lifecycle_initial_setup_failure_stages() -> bool:
+    stages = [
+        "enter_room", "enter_room", "duel_role", "duel_role", "duel_system",
+        "duel_prep_options", "duel_snapshot", "duel_snapshot",
+    ]
+    for fail_at in range(len(stages)):
+        socketio = FakeSocketIO()
+        with _isolated_state(), _registered_handlers(socketio):
+            _call(socketio, "first", state.QUEUE_EVENT)
+            socketio.direct_emitted.clear()
+            failed = None
+            cleanup_locks = []
+
+            def fail_setup_step(operation: str, target: str) -> None:
+                if failed is not None:
+                    cleanup_locks.append(failed.turn_lock.locked())
+                elif len(socketio.entered_rooms) + len(socketio.emitted) == fail_at:
+                    raise RuntimeError("forced initial setup failure")
+
+            def detach(match: MatchState, **kwargs: Any) -> Any:
+                nonlocal failed
+                failed = match
+                assert match.turn_lock.locked() and not state.state_lock.locked()
+                assert kwargs == {
+                    "reason": "setup_failed",
+                    "message": SOCKETS.MATCH_SETUP_FAILED_MESSAGE,
+                }
+                return original_detach(match, **kwargs)
+
+            original_detach = state.detach_match_if_current
+            socketio.transport_probe = fail_setup_step
+            with (
+                _captured_server_failures() as failures,
+                patch.object(state, "detach_match_if_current", side_effect=detach) as detached,
+                patch.object(SOCKETS, "_recover_room_capacity", wraps=SOCKETS._recover_room_capacity) as recover,
+            ):
+                _call(socketio, "second", state.QUEUE_EVENT)
+            detached.assert_called_once()
+            assert failed is not None and failed.players == ["first", "second"]
+            assert failures == [f"Failed initial setup for room {failed.room_id}"]
+            recover.assert_called_once_with(socketio, 1, now=0, admission_policy=state.ADMISSION_POLICY)
+            assert not state.duel_rooms and not state.sid_to_room
+            assert not state.duel_queue and not state.queued_at_by_sid
+            assert cleanup_locks == [False, False, False]
+            assert socketio.closed_rooms == socketio.close_attempts == [failed.room_id]
+            assert socketio.direct_emitted == []
+            assert socketio.emit_attempts[-2:] == [
+                ("duel_system", SOCKETS.MATCH_SETUP_FAILED_MESSAGE, {"to": sid})
+                for sid in failed.players
+            ]
+            assert (
+                ["enter_room"] * len(socketio.entered_rooms)
+                + [event for event, _, _ in socketio.emitted[:-2]]
+            ) == stages[:fail_at]
+
+            socketio.transport_probe = None
+            for sid in failed.players:
+                _call(socketio, sid, state.QUEUE_EVENT)
+            retry = state.get_match_by_sid("first")
+            assert retry is not None and retry is state.get_match_by_sid("second")
+            assert retry.room_id != failed.room_id
+    return True
+
+
+def scenario_lifecycle_initial_failure_fifo_recovery() -> bool:
+    policy = _admission_policy(max_active_rooms=1)
+    for unreachable in ("first", "second"):
+        socketio = FakeSocketIO()
+        with _isolated_state(admission_policy=policy) as (clock, _), _registered_handlers(socketio):
+            occupied = _create_room("busy-a", "busy-b")
+            for sid in ("first", "second", "expires"):
+                state.request_matchmaking(sid, 1)
+            clock.set(5)
+            for sid in ("retry-a", "retry-b", "next"):
+                state.request_matchmaking(sid, 2)
+            # Cover both a repeat request and a new arrival paired during recovery.
+            repeat = unreachable == "first"
+            if repeat:
+                state.request_matchmaking("requester", 3)
+                state.request_matchmaking("later", 4)
+            assert state.cleanup_room(occupied.room_id) is occupied
+
+            socketio.fail_setup_sids.update({"second", "retry-b"})
+            socketio.fail_emit_targets.add(unreachable)
+
+            def advance_during_cleanup(operation: str, target: str) -> None:
+                if operation == "close_room" and not socketio.close_attempts:
+                    socketio.fail_close_rooms.add(target)
+                    clock.set(10)
+
+            socketio.transport_probe = advance_during_cleanup
+            with (
+                _captured_server_failures() as failures,
+                patch.object(SOCKETS, "_recover_room_capacity", wraps=SOCKETS._recover_room_capacity) as recover,
+                patch.object(state, "try_pair_waiting", wraps=state.try_pair_waiting) as pair,
+            ):
+                _call(socketio, "requester", state.QUEUE_EVENT)
+            recover.assert_called_once_with(socketio, 1, now=10, admission_policy=policy)
+            assert pair.call_count == 2
+            initial, replacement = socketio.close_attempts
+            assert socketio.closed_rooms == [replacement]
+            assert failures == [
+                f"Failed initial setup for room {initial}",
+                "Failed direct match-setup failure notice",
+                f"Failed partial Socket.IO room cleanup for room {initial}",
+                f"Failed replacement setup for room {replacement}",
+            ]
+            assert [
+                (payload, kwargs["to"]) for event, payload, kwargs in socketio.emit_attempts
+                if event == "duel_system" and kwargs["to"] not in state.duel_rooms
+            ] == [
+                (SOCKETS.MATCH_SETUP_FAILED_MESSAGE, "first"),
+                (SOCKETS.MATCH_SETUP_FAILED_MESSAGE, "second"),
+                (SOCKETS.QUEUE_EXPIRED_MESSAGE, "expires"),
+                (SOCKETS.MATCH_SETUP_FAILED_MESSAGE, "retry-a"),
+                (SOCKETS.MATCH_SETUP_FAILED_MESSAGE, "retry-b"),
+            ]
+            assert [
+                kwargs["to"] for _, payload, kwargs in socketio.emitted
+                if payload == SOCKETS.MATCH_SETUP_FAILED_MESSAGE
+            ] == [sid for sid in ("first", "second", "retry-a", "retry-b") if sid != unreachable]
+            match, = state.registered_matches_snapshot()
+            assert match.players == ["next", "requester"] and match.created_at == 10
+            assert state.sid_to_room == {sid: match.room_id for sid in match.players}
+            assert state.duel_queue == (["later"] if repeat else [])
+            assert state.queued_at_by_sid == ({"later": 5} if repeat else {})
+            assert socketio.direct_emitted == []
+    return True
+
+
+def scenario_lifecycle_initial_failure_unrelated_requester() -> bool:
+    policy = _admission_policy(max_active_rooms=1)
+    for already_queued in (False, True):
+        socketio = FakeSocketIO()
+        with _isolated_state(admission_policy=policy), _registered_handlers(socketio):
+            occupied = _create_room("busy-a", "busy-b")
+            state.request_matchmaking("first", 1)
+            state.request_matchmaking("second", 2)
+            if already_queued:
+                state.request_matchmaking("requester", 3)
+            assert state.cleanup_room(occupied.room_id) is occupied
+            socketio.fail_setup_sids.add("first")
+            with _captured_server_failures():
+                _call(socketio, "requester", state.QUEUE_EVENT)
+            assert state.duel_queue == ["requester"] and not state.sid_to_room
+            message = "Already in queue." if already_queued else "Queued for DUEL..."
+            assert socketio.direct_emitted == [("requester", "duel_system", message, {})]
+            assert [kwargs["to"] for _, _, kwargs in socketio.emit_attempts] == ["first", "second"]
+    return True
+
+
+def scenario_lifecycle_setup_exception_disconnect_owns_cleanup() -> bool:
+    policy = _admission_policy(max_active_rooms=1)
+    for replacement in (False, True):
+        socketio = FakeSocketIO()
+        with _isolated_state(admission_policy=policy), _registered_handlers(socketio):
+            occupied = _create_room("busy-a", "busy-b")
+            for sid in ("peer", "requester", "waiting"):
+                state.request_matchmaking(sid, 1)
+            assert state.cleanup_room(occupied.room_id) is occupied
+            socketio.fail_setup_sids.add("requester")
+            original_deliver = SOCKETS.deliver_match_setup
+
+            def disconnect_after_failure(transport: Any, match: MatchState) -> bool:
+                try:
+                    return original_deliver(transport, match)
+                except RuntimeError:
+                    # Disconnect wins the gap between delivery unwinding and reacquiring
+                    # the match lock. The survivor explicitly joins a newer match.
+                    assert not match.turn_lock.locked()
+                    _call(socketio, "peer", "disconnect")
+                    socketio.fail_setup_sids.clear()
+                    _call(socketio, "requester", state.QUEUE_EVENT)
+                    socketio.direct_emitted.clear()
+                    raise
+
+            with (
+                _captured_server_failures() as failures,
+                patch.object(SOCKETS, "deliver_match_setup", side_effect=disconnect_after_failure),
+                patch.object(SOCKETS, "_recover_room_capacity", wraps=SOCKETS._recover_room_capacity) as recover,
+                patch.object(state, "try_pair_waiting", wraps=state.try_pair_waiting) as pair,
+            ):
+                if replacement:
+                    assert recover(socketio, 1, now=0, admission_policy=policy) == ()
+                else:
+                    _call(socketio, "requester", state.QUEUE_EVENT)
+            assert recover.call_count == pair.call_count == (2 if replacement else 1)
+            old_room, = socketio.close_attempts
+            kind = "replacement" if replacement else "initial"
+            assert failures == [f"Failed {kind} setup for room {old_room}"]
+            assert socketio.direct_emitted == []
+            assert not any(
+                payload in (SOCKETS.MATCH_SETUP_FAILED_MESSAGE, SOCKETS.MATCH_SETUP_INTERRUPTED_MESSAGE)
+                for _, payload, _ in socketio.emit_attempts
+            )
+            newer, = state.registered_matches_snapshot()
+            assert newer.players == ["waiting", "requester"] and newer.room_id != old_room
+            assert state.sid_to_room == {sid: newer.room_id for sid in newer.players}
+    return True
+
+
 def scenario_lifecycle_partial_setup_failure_detaches_and_retries() -> bool:
     policy = _admission_policy(max_active_rooms=1, queue_ttl_seconds=100)
     lifecycle = _lifecycle_policy()

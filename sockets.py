@@ -623,6 +623,20 @@ def apply_detached_room_cleanup(socketio, detached):
         )
 
 
+def _detach_failed_setup(socketio, match) -> bool:
+    """Only the caller that detaches the room owns cleanup and its released slot."""
+    with match.turn_lock:
+        detached = state.detach_match_if_current(
+            match,
+            reason="setup_failed",
+            message=MATCH_SETUP_FAILED_MESSAGE,
+        )
+    if detached is None:
+        return False
+    apply_failed_setup_cleanup(socketio, detached)
+    return True
+
+
 def apply_failed_setup_cleanup(socketio, detached):
     for sid in detached.players:
         try:
@@ -751,14 +765,8 @@ def _recover_room_capacity(
                     "Failed replacement setup for room %s",
                     replacement.room_id,
                 )
-                with replacement.turn_lock:
-                    detached = state.detach_match_if_current(
-                        replacement,
-                        reason="setup_failed",
-                        message=MATCH_SETUP_FAILED_MESSAGE,
-                    )
-                if detached is not None:
-                    apply_failed_setup_cleanup(socketio, detached)
+                if not _detach_failed_setup(socketio, replacement):
+                    break
                 continue
 
             if delivered:
@@ -892,11 +900,24 @@ def register_duel_socket_handlers(socketio):
         # Complete the existing setup transport before any intermediate
         # acknowledgement can yield and let disconnect cleanup remove the room.
         if result.match is not None:
-            delivered = deliver_match_setup(socketio, result.match)
-            if not delivered:
-                notify_interrupted_match_setup(socketio, result.match.players)
+            try:
+                delivered = deliver_match_setup(socketio, result.match)
+            except Exception:
+                logger.exception("Failed initial setup for room %s", result.match.room_id)
+                if _detach_failed_setup(socketio, result.match):
+                    _recover_room_capacity(
+                        socketio,
+                        1,
+                        now=state.current_monotonic_time(),
+                        admission_policy=state.ADMISSION_POLICY,
+                    )
                 if sid in result.match.players:
                     return
+            else:
+                if not delivered:
+                    notify_interrupted_match_setup(socketio, result.match.players)
+                    if sid in result.match.players:
+                        return
             if (
                 sid not in result.match.players
                 and not state.is_sid_queued(sid)
