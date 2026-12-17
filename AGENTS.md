@@ -865,6 +865,13 @@ disconnect removes the SID's limiter immediately. Arbitrary event names must
 not create buckets. These controls are not per-IP and do not replace external
 reverse-proxy or identity-based rate limits.
 
+## Development infrastructure
+
+* Keep runtime imports and transitive pins in `requirements.txt` accurate. Include it from `requirements-dev.txt` and add test-only dependencies there. Avoid unrelated upgrades.
+* Register each new regression exactly once in `tests/regression/registry.py`.
+* Before merging into `main`, require both **Engine and validation suites** and **Application configuration** to pass, including `python -m pip check` in each job.
+* Never bypass or weaken CI checks. Report any checks you could not run and why.
+
 ## Testing rules
 
 Add deterministic regression coverage for gameplay changes.
@@ -877,10 +884,11 @@ For bug fixes, add a test that would have failed before the fix.
 
 For visual/static-doc changes, update existing string/static UI checks where practical.
 
-Full source-checkout validation runs every standard suite with one command:
+Run the five standard suites and the separate Flask configuration tests from the checkout root:
 
 ```bash
 python tests/run_all_tests.py
+python tests/test_app_config.py
 ```
 
 The five standard validation suites remain individually runnable for targeted development:
@@ -893,7 +901,7 @@ python tests/run_effect_tags_validation.py
 python tests/run_subschool_validation.py
 ```
 
-* `tests/run_all_tests.py` is the preferred command before merging; the individual runners stay available while iterating on a single area.
+* Keep the configuration tests separate from the aggregate runner because the regression harness stubs Flask.
 * The aggregate runner contains no test logic. It launches each of the five runners exactly once, each in its own subprocess, so module bootstrapping and process state stay isolated exactly as they are for a standalone run.
 * Child output streams straight to the terminal and is never captured, so the exact per-suite pass counts are still reported by the child runners themselves. Report those counts, not the aggregate summary alone.
 * Every suite runs even when an earlier one fails; the command exists to produce one complete validation report. The final summary lists each suite with `PASS`/`FAIL`.

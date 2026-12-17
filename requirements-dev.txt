@@ -1,0 +1,2 @@
+# The current runners use the standard library and the runtime stack only.
+-r requirements.txt
