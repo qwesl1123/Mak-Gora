@@ -56,7 +56,7 @@ The combat architecture these classes run on is stabilized:
 
 ### Phase 0.2 — Reliability fixes
 
-- [ ] 0.2.1 — Legendary weapon animation lifecycle
+- [ ] 0.2.1 — Legendary weapon animation lifecycle implemented and verified locally, pending CI
 - [ ] 0.2.2 — Initial matchmaking failure recovery
 - [ ] 0.2.3 — Browser combat and chat history retention
 - [ ] 0.2.4 — Incremental combat log delivery
