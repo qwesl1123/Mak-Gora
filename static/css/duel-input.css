@@ -62,6 +62,10 @@ body[data-mg-bar="on"] .mg-actionbar {
   grid-template-columns: repeat(auto-fill, minmax(102px, 1fr));
   grid-auto-rows: max-content;
   gap: 8px;
+  /* Leave room for the halo at the scroll edges without moving the tiles. */
+  box-sizing: content-box;
+  margin: -4px;
+  padding: 4px;
   max-height: clamp(148px, 32dvh, 320px);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -199,11 +203,29 @@ body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(
   white-space: normal;
   border-radius: 3px;
   border-top: 3px solid var(--cls, var(--bronze));
-  overflow: hidden;
+  overflow: visible;
 }
 .controls .mg-tile:hover { transform: none; }
 .mg-name { font-size: 1.02rem; padding-right: 14px; overflow-wrap: anywhere; }
-.mg-cost { font-size: .82rem; font-weight: 400; letter-spacing: .03em; color: var(--text-dark); }
+.mg-cost, .mg-tile::before {
+  font-size: .82rem;
+  font-weight: 400;
+  letter-spacing: .03em;
+}
+.mg-tile::before {
+  content: attr(data-cost-space);
+  visibility: hidden;
+  order: 1;
+}
+.mg-cost {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  color: var(--cost-color);
+  text-shadow: 0 1px 2px black;
+}
+/* The resource label's dark red needs light contrast on the stone background. */
+[data-resource="rage"] .mg-cost { text-shadow: 0 0 1px white, 0 0 3px var(--text-light); }
 .mg-key {
   position: absolute;
   top: 3px;
@@ -213,20 +235,42 @@ body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(
 }
 .mg-cd {
   position: absolute;
-  inset: 0;
-  display: none;
-  place-items: center;
-  font: 700 1.6rem 'Cinzel', serif;
+  bottom: 6px;
+  align-self: center;
+  font: 700 1.6rem/.55 'Cinzel', serif;
   color: var(--gold);
-  background: rgba(10, 8, 6, .8);
 }
 .controls .mg-tile.is-cooling { cursor: not-allowed; }
-.mg-tile.is-cooling .mg-cd { display: grid; }
-.mg-tile.is-short .mg-cost { color: var(--health-red); }
+.controls .mg-tile.is-unavailable {
+  background: var(--stone-dark);
+  border-color: var(--border-gold);
+  box-shadow: inset 0 0 10px #0009;
+  opacity: 1;
+}
+.is-unavailable .mg-name { color: var(--text-dark); opacity: .8; }
+.mg-tile[data-proc="execute"] { --proc-color: var(--debuff-red); }
+.mg-tile[data-proc="hot-streak"] { --proc-color: var(--gold); }
+.mg-tile[data-proc]::after {
+  content: "";
+  position: absolute;
+  inset: -3px -2px -2px;
+  border-radius: inherit;
+  box-shadow: 0 0 5px 1px var(--proc-color, var(--cls));
+  opacity: .8;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mg-tile[data-proc]::after { animation: mg-pulse 1.8s ease-in-out infinite alternate; }
+}
+@keyframes mg-pulse {
+  from { opacity: .45; }
+  to { opacity: 1; }
+}
 .controls .mg-tile.is-selected, .controls #passBtn.mg-selected {
   border-color: var(--gold);
   box-shadow: 0 0 14px rgba(255, 215, 0, .45), inset 0 1px 0 rgba(255, 215, 0, .3);
 }
+.controls .mg-tile.is-selected { box-shadow: inset 0 0 0 1px var(--gold), inset 0 0 12px #ffd70044; }
 .mg-status {
   font-size: .95rem;
   color: var(--text-dark);
@@ -237,18 +281,18 @@ body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(
   border-color: var(--gold);
   background: linear-gradient(180deg, rgba(255, 215, 0, .22), var(--stone-med));
 }
-.mg-tile.is-locked-in .mg-cost { color: var(--gold); }
 
 /* Four opening shifts, then a compact bar of shared, active and shift actions. */
 @media (min-width: 601px) {
   body[data-mg-bar="on"] .mg-actionbar.mg-druid { max-height: min(280px, calc(100dvh - 140px)); }
+  .mg-druid .mg-tile::before { padding-right: 8px; }
 }
 body[data-mg-bar="on"] .mg-druid:has(> :nth-child(4):last-child) {
   grid-template-columns: repeat(auto-fit, minmax(min(45%, 130px), 1fr));
 }
 .mg-druid .mg-name { padding-right: 0; font-size: .95rem; }
-.mg-druid .mg-key { top: auto; bottom: 5px; }
-.mg-druid .mg-cost { padding-right: 8px; font-size: .76rem; }
+.mg-druid .mg-key { top: auto; bottom: 5px; left: 5px; right: auto; }
+.mg-druid .mg-cost, .mg-druid .mg-tile::before { font-size: .76rem; }
 
 @media (max-width: 600px) {
   .header .mg-prefs-btn { top: 4px; right: 6px; padding: 4px 9px; min-height: 32px; font-size: 14px; }
@@ -278,9 +322,10 @@ body[data-mg-bar="on"] .mg-druid:has(> :nth-child(4):last-child) {
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
-  .mg-cost { font-size: 10.5px; }
+  .mg-cost, .mg-actionbar .mg-tile::before { font-size: 10.5px; }
+  .mg-cost { right: 5px; bottom: 4px; }
   .mg-key { display: none; }
-  .mg-cd { font-size: 1.2rem; }
+  .mg-cd { bottom: 4px; font-size: 1.2rem; }
   .mg-status { font-size: 12px; }
 }
 

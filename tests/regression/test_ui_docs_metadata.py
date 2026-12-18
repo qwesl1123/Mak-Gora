@@ -219,6 +219,111 @@ def scenario_proc_and_has_reminders_stay_in_expected_order() -> bool:
     return True
 
 
+def scenario_ability_button_reminders() -> bool:
+    for champion, form, effect, highlighted in (
+        ("mage", None, "hot_streak", {"pyroblast"}),
+        ("rogue", None, "ambush", {"ambush"}),
+        ("druid", "cat_form", "rip_ready", {"rip"}),
+        ("druid", "moonkin_form", "starfire_ready", {"starfire"}),
+        ("paladin", None, "paladin_final_verdict_empowered", {"final_verdict"}),
+        ("paladin", None, "avenging_wrath", set()),
+        ("priest", None, "shadowy_insight", {"devouring_plague"}),
+        ("priest", None, "mind_blast_empowered", {"mind_blast"}),
+        ("hunter", None, "arcane_surge", {"arcane_shot"}),
+        ("hunter", None, "raptor_strike_proc", {"raptor_strike"}),
+        ("shaman", None, "lava_surge", {"lava_lash"}),
+        ("shaman", None, "flame_dance", {"flame_shock", "lava_lash"}),
+        ("warlock", None, "demonic_circle", set()),
+    ):
+        match = make_match(champion, "warrior")
+        sid, other = match.players
+        actor = match.state[sid]
+        if form:
+            effects.apply_effect_by_id(actor, form)
+        initial = SOCKETS.snapshot_for(match, sid)["ability_buttons"]
+        assert not any("proc" in b for b in initial.values())
+        effects.apply_effect_by_id(actor, effect)
+        before = state_extract(match)
+        active = SOCKETS.snapshot_for(match, sid)["ability_buttons"]
+        color = "hot-streak" if champion == "mage" else "class"
+        assert {k: b["proc"] for k, b in active.items() if "proc" in b} == dict.fromkeys(highlighted, color), effect
+        assert all(active[k]["usable"] for k in highlighted)
+        assert not highlighted.intersection(SOCKETS.snapshot_for(match, other)["ability_buttons"])
+        assert before == state_extract(match)
+        if champion == "warlock":
+            assert not initial["teleport"]["usable"] and active["teleport"]["usable"]
+        effects.remove_effect(actor, effect)
+        assert SOCKETS.snapshot_for(match, sid)["ability_buttons"] == initial, effect
+    return True
+
+
+def scenario_ability_button_availability() -> bool:
+    for champion, ability, threshold in (("warrior", "execute", 20), ("priest", "death", 20), ("shaman", "astral_shift", 50)):
+        match = make_match(champion, "mage")
+        sid, other = match.players
+        actor = match.state[sid]
+        actor.res.rage = actor.res.rage_max
+        subject = actor if ability == "astral_shift" else match.state[other]
+        subject.res.hp_max = 100
+        subject.res.hp = threshold
+        button = SOCKETS.snapshot_for(match, sid)["ability_buttons"][ability]
+        assert button["usable"] == (ability == "death") and "proc" not in button
+        subject.res.hp -= 1
+        ready = SOCKETS.snapshot_for(match, sid)["ability_buttons"][ability]
+        assert ready["usable"] and ready["proc"] == ("class" if ability == "astral_shift" else "execute")
+        actor.cooldowns[ability] = [1]
+        cooling = SOCKETS.snapshot_for(match, sid)["ability_buttons"][ability]
+        assert not cooling["usable"] and "proc" not in cooling
+        submit_turn(match, _DEF_PASS, _DEF_PASS)
+        assert SOCKETS.snapshot_for(match, sid)["ability_buttons"][ability] == ready
+        effects.apply_effect_by_id(actor, "stunned")
+        stunned = SOCKETS.snapshot_for(match, sid)["ability_buttons"][ability]
+        assert not stunned["usable"] and "proc" not in stunned
+
+    match = make_match("mage", "hunter")
+    sid, other = match.players
+    mage = match.state[sid]
+    effects.apply_effect_by_id(mage, "hot_streak")
+    mage.res.mp = 19
+    assert SOCKETS.snapshot_for(match, sid)["ability_buttons"]["pyroblast"] == {"usable": False, "cost": {"mp": 20}}
+    mage.res.mp = 20
+    assert SOCKETS.snapshot_for(match, sid)["ability_buttons"]["pyroblast"]["proc"] == "hot-streak"
+    submit_turn(match, "pyroblast", _DEF_PASS)
+    mage.res.mp = 80
+    spent = SOCKETS.snapshot_for(match, sid)["ability_buttons"]["pyroblast"]
+    assert not spent["usable"] and "proc" not in spent
+    effects.apply_effect_by_id(mage, "hot_streak", overrides={"duration": 1})
+    effects.apply_effect_by_id(mage, "stunned", overrides={"duration": 1})
+    blocked = SOCKETS.snapshot_for(match, sid)["ability_buttons"]
+    assert blocked["iceblock"]["usable"] and not blocked["pyroblast"]["usable"]
+    submit_turn(match, _DEF_PASS, _DEF_PASS)
+    assert SOCKETS.snapshot_for(match, sid)["ability_buttons"]["pyroblast"] == spent
+    hunter = match.state[other]
+    hunter.dead_hunter_pets["frostsaber"] = True
+    effects.apply_effect_by_id(hunter, "arcane_surge")
+    effects.apply_effect_by_id(hunter, "aspect_of_turtle")
+    buttons = SOCKETS.snapshot_for(match, other)["ability_buttons"]
+    assert all(not buttons[k]["usable"] and "proc" not in buttons[k] for k in ("call_saber", "kill_command", "arcane_shot"))
+
+    match = make_match("druid", "mage", {"armor": "challengers_chestplate"})
+    sid = match.players[0]
+    druid = match.state[sid]
+    effects.apply_effect_by_id(druid, "tree_form")
+    druid.res.mp = 70
+    buttons = SOCKETS.snapshot_for(match, sid)["ability_buttons"]
+    assert buttons["wild_growth"] == {"cost": {"mp": 84}, "usable": False}
+    assert "cost" not in buttons["innervate"] and "claw" not in buttons
+    druid.res.mp = 40
+    assert SOCKETS.snapshot_for(match, sid)["ability_buttons"]["wild_growth"]["cost"] == {"mp": 70}
+    submit_turn(match, "bear", _DEF_PASS)
+    assert SOCKETS.snapshot_for(match, sid)["ability_buttons"]["frenzied_regeneration"] == {"usable": False}
+    druid.res.rage = 75
+    bear = SOCKETS.snapshot_for(match, sid)["ability_buttons"]
+    assert bear["frenzied_regeneration"] == {"usable": True, "cost": {"rage": 75}}
+    assert "cost" not in bear["swipe"] and "wild_growth" not in bear
+    return True
+
+
 def scenario_invalid_class_rejected() -> bool:
     match = MatchState(room_id="invalid-class", players=["p1_sid", "p2_sid"], phase="prep", seed=123)
     match.picks["p1_sid"] = {"class_id": "warlock"}
