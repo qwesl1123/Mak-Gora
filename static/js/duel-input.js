@@ -282,7 +282,8 @@
   function updatePrep(data) {
     if (!prep && !data) return;
     prep = data;
-    picker.close();
+    if (!prep) picker.close();
+    else if (picker.open) renderChoices(picker.dataset.slot);
     for (const trigger of Object.values(triggers)) {
       if (prep) {
         trigger.setAttribute("role", "button");
@@ -315,13 +316,21 @@
 
   function openPicker(slot) {
     if (!prep || picker.open) return;
+    picker.dataset.slot = slot;
+    if (!renderChoices(slot)) return;
+    hideItemTip();
+    championTips.hide();
+    picker.showModal();
+    choices.scrollTop = 0;
+    choices.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
+  }
+
+  function renderChoices(slot) {
     const classes = slot === "class";
     const currentClass = classKeyFromLabel(prep.you_class);
     const currentItem = stripFxTags(prep.you_items?.[slot]);
     const entries = classes ? options.classes : options.items;
-    if (!entries) return;
-    hideItemTip();
-    championTips.hide();
+    if (!entries) return false;
     title.textContent = classes ? "Choose your class" : "Choose " + slot;
     choices.replaceChildren();
     choices.classList.toggle("mg-classes", classes);
@@ -351,9 +360,7 @@
       if (tip) addItemInfo(row, entry, tip);
       choices.append(row);
     }
-    picker.showModal();
-    choices.scrollTop = 0;
-    choices.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
+    return true;
   }
 
   for (const [slot, trigger] of Object.entries(triggers)) {

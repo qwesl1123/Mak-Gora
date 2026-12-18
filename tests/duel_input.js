@@ -33,7 +33,11 @@ function testPrep() {
   check(!picker.open && sent.length === 1 && sent[0].data.class_id === "mage" &&
     !friendlyLabel.textContent.includes("Mage"), "wait for server class");
   const mage = { you_class: "Mage (YOU)" };
+  friendlyWeapon.click();
+  check(picker.open && option("glock_19"), "weapons before class confirmation");
   snap(mage);
+  check(picker.open && !option("glock_19") && option("wand_of_fire"), "delayed class confirmation refreshes weapons");
+  picker.click();
   friendlyLabel.click();
   check(option("mage").getAttribute("aria-pressed") === "true", "confirmed class");
   picker.querySelector(".panel-header button").click();
@@ -53,9 +57,9 @@ function testPrep() {
   check(!wand.parentElement.querySelector(".mg-details").hidden && sent.length === 1, "item details");
   wand.click();
   check(sent[1].data.items.weapon === "wand_of_fire", "equip");
-  snap({ ...mage, you_items: { weapon: "Wand of Fire" } });
   friendlyWeapon.click();
-  check(option("wand_of_fire").getAttribute("aria-pressed") === "true", "equipped");
+  snap({ ...mage, you_items: { weapon: "Wand of Fire" } });
+  check(picker.open && option("wand_of_fire").getAttribute("aria-pressed") === "true", "delayed equip confirmation");
   option("thunderfury").click();
   check(sent.length === 3 && sent[2].data.items.weapon === "thunderfury" &&
     sent.every(request => request.event === "duel_prep_submit"), "replace without lock");
