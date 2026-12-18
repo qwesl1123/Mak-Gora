@@ -235,10 +235,13 @@ body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(
 }
 .mg-cd {
   position: absolute;
-  bottom: 6px;
-  align-self: center;
-  font: 700 1.6rem/.55 'Cinzel', serif;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: 700 2.5rem/1 'Cinzel', serif;
   color: var(--gold);
+  opacity: .58;
+  pointer-events: none;
 }
 .controls .mg-tile.is-cooling { cursor: not-allowed; }
 .controls .mg-tile.is-unavailable {
@@ -325,7 +328,7 @@ body[data-mg-bar="on"] .mg-druid:has(> :nth-child(4):last-child) {
   .mg-cost, .mg-actionbar .mg-tile::before { font-size: 10.5px; }
   .mg-cost { right: 5px; bottom: 4px; }
   .mg-key { display: none; }
-  .mg-cd { bottom: 4px; font-size: 1.2rem; }
+  .mg-cd { font-size: 1.9rem; }
   .mg-status { font-size: 12px; }
 }
 
