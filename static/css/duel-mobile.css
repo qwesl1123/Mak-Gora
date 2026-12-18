@@ -93,6 +93,28 @@
   .stat-row strong { min-width: 0; text-align: right; }
   .stat-row:has(.status-text) { margin-top: auto; padding-top: 4px; border-top: 1px solid #8b735544; }
   .card-front .stat-row strong .fx, .combat-log .fx { display: inline-block; white-space: normal; max-width: 100%; }
+  #friendlyCard .card-front [aria-haspopup="dialog"] { min-height: 44px; }
+  #friendlyCard .card-front .stat-title[aria-haspopup] { padding-right: 28px; }
+  #friendlyCard .card-front .stat-row[aria-haspopup] { flex-wrap: wrap; gap: 2px; padding-right: 12px; position: relative; }
+  #friendlyCard .stat-row[aria-haspopup]::after { position: absolute; right: 0; }
+  .mg-picker .mg-choices { gap: 6px; padding: 7px; }
+  .mg-picker .mg-pick { font-size: 15px; gap: 6px; }
+  .mg-picker .mg-classes .mg-pick { font-size: clamp(12px, 3.7vw, 16px); }
+  .mg-picker .mg-choice-label small { font-size: 13px; }
+  body[data-mg-bar="on"] .controls .mg-druid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    max-height: min(196px, calc(100dvh - 104px));
+  }
+  body[data-mg-bar="on"] .controls .mg-druid:has(> :nth-child(4):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  @media (min-width: 360px) {
+    body[data-mg-bar="on"] .controls .mg-druid:has(> :nth-child(4):last-child) {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  .controls .mg-druid .mg-name { font-size: 12px; display: block; }
+  .controls .mg-druid .mg-cost { font-size: 10.5px; padding-right: 0; }
 
   /* Software WebKit paints both faces even with backface-visibility: hidden.
      Change stacking at the edge-on point of the same eased flip on those renderers. */

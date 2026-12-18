@@ -79,16 +79,115 @@ body[data-mg-bar="on"] :is(#queueBtn, #passBtn, #sendBtn) {
 .controls :is(#sendBtn, #passBtn):disabled { opacity: .55; cursor: not-allowed; }
 body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(--gold); }
 
-.mg-group {
-  grid-column: 1 / -1;
-  margin-top: 4px;
-  padding-bottom: 2px;
-  font: 600 .85rem 'Cinzel', serif;
-  letter-spacing: .1em;
-  color: var(--cls);
+/* The original champion rows stay in place when preparation ends. */
+#friendlyCard [aria-haspopup="dialog"] {
+  cursor: pointer;
+  min-height: 40px;
+  padding-block: 6px;
   border-bottom: 1px solid var(--border-gold);
+  background: linear-gradient(90deg, transparent, #cd7f3214);
+  touch-action: manipulation;
+  white-space: normal;
 }
-.mg-group:first-child { margin-top: 0; }
+#friendlyCard .stat-row[aria-haspopup] { align-items: center; gap: 5px; }
+#friendlyCard [aria-haspopup] strong { text-align: right; overflow-wrap: anywhere; }
+#friendlyCard [aria-haspopup] * { cursor: inherit; }
+#friendlyCard [aria-haspopup]::after { content: " ▾"; color: var(--gold-dark); }
+#friendlyCard .stat-row[aria-haspopup] strong { margin-left: auto; }
+#friendlyCard [aria-haspopup]:is(:hover, :focus-visible) { background-color: #cd7f3226; }
+#friendlyCard [aria-haspopup]:active { background-color: #cd7f3244; }
+
+body:has(.mg-picker[open]) { overflow: hidden; }
+.mg-picker {
+  margin: auto;
+  width: min(530px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  color: var(--text-light);
+  overflow: hidden;
+}
+.mg-picker[open] { display: flex; flex-direction: column; }
+.mg-picker::backdrop { background: rgba(6, 4, 2, .72); }
+.mg-picker .panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 6px 16px;
+}
+.mg-picker h2 { font-size: clamp(15px, 4vw, 20px); letter-spacing: .07em; }
+.mg-picker .panel-header button, .mg-info {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  padding: 0;
+  font-size: 1.5rem;
+  color: var(--gold);
+}
+.mg-choices {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 12px;
+  scrollbar-color: var(--border-gold) var(--stone-dark);
+}
+.mg-classes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.mg-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mg-picker button { border-radius: 3px; }
+.mg-picker button:hover { transform: none; }
+.mg-picker button:active { transform: translateY(1px); }
+.mg-pick {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 9px 12px;
+  background: linear-gradient(145deg, #2d2620, #100d09);
+  border: 1px solid var(--border-gold);
+  text-align: left;
+  text-transform: none;
+  letter-spacing: .01em;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 3px black;
+}
+.mg-pick[aria-pressed="true"] {
+  border-color: var(--gold);
+  box-shadow: inset 0 0 14px #d4af3744, 0 0 5px #d4af3766;
+}
+.mg-symbol {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  background: #100d09;
+  box-shadow: inset 0 0 8px color-mix(in srgb, currentColor 35%, transparent);
+}
+.mg-symbol svg { width: 29px; height: 29px; }
+.mg-symbol svg [stroke] { stroke: currentColor; }
+.mg-symbol svg [fill^="#"] { fill: currentColor; }
+.mg-classes .mg-pick {
+  flex-direction: column;
+  gap: 7px;
+  padding: 15px 2px;
+  font: 600 clamp(14px, 3.7vw, 18px) 'Cinzel', serif;
+}
+.mg-check { margin-left: auto; color: var(--gold); }
+.mg-classes .mg-check { position: absolute; right: 5px; top: 4px; }
+.mg-choice-label small { display: block; color: var(--text-dark); margin-top: 3px; font-weight: 400; }
+.mg-info { font: bold italic 1.2rem Georgia, serif; text-transform: none; }
+.mg-info[aria-expanded="true"] { border-color: var(--gold); }
+.mg-details { width: 100%; background: #100d09; padding: 10px 14px; border-left: 2px solid var(--border-gold); }
+.mg-details em { display: block; margin-bottom: 5px; color: var(--gold-dark); }
+.mg-details .tip-flavor { color: var(--text-dark); }
 
 .controls .mg-tile {
   position: relative;
@@ -145,6 +244,17 @@ body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(
 }
 .mg-tile.is-locked-in .mg-cost { color: var(--gold); }
 
+/* Four opening shifts, then a compact bar of shared, active and shift actions. */
+@media (min-width: 601px) {
+  body[data-mg-bar="on"] .mg-actionbar.mg-druid { max-height: min(280px, calc(100dvh - 140px)); }
+}
+body[data-mg-bar="on"] .mg-druid:has(> :nth-child(4):last-child) {
+  grid-template-columns: repeat(auto-fit, minmax(min(45%, 130px), 1fr));
+}
+.mg-druid .mg-name { padding-right: 0; font-size: .95rem; }
+.mg-druid .mg-key { top: auto; bottom: 5px; }
+.mg-druid .mg-cost { padding-right: 8px; font-size: .76rem; }
+
 @media (max-width: 600px) {
   .header .mg-prefs-btn { top: 4px; right: 6px; padding: 4px 9px; min-height: 32px; font-size: 14px; }
   .mg-prefs-label { display: none; }
@@ -176,7 +286,6 @@ body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(
   .mg-cost { font-size: 10.5px; }
   .mg-key { display: none; }
   .mg-cd { font-size: 1.2rem; }
-  .mg-group { font-size: 11px; }
   .mg-status { font-size: 12px; }
 }
 

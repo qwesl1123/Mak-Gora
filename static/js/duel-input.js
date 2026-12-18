@@ -8,6 +8,7 @@
   if (!header || !controls) return;
 
   let mode = "text", classKey = "", cooldowns = {}, resId = "mp", resValue = 0;
+  let options = {}, catalogEntries = [];
   let action = null, tiles = [], hotkeys = [];
   try { if (localStorage.getItem(STORE) === "buttons") mode = "buttons"; } catch {}
 
@@ -31,7 +32,7 @@
       <span><b>Type commands</b><small>Enter an ability name, then press Execute.</small></span></label>
     <label class="mg-opt"><input type="radio" name="mgInput" value="buttons">
       <span><b>Cast with buttons</b><small>Tap an ability to select it, then press Execute to confirm. Keys 1&ndash;9 select.</small></span></label>
-    <p class="mg-note">Choosing a class and equipment still uses <span class="kbd">/class</span> and <span class="kbd">/item</span> during preparation.</p>`;
+    <p class="mg-note">Select your champion name and equipment slots or use <span class="kbd">/class</span> and <span class="kbd">/item</span> during preparation.</p>`;
   header.append(prefBtn, panel);
 
   function togglePanel(open) {
@@ -54,35 +55,40 @@
   }
 
   function catalog(key) {
-    const groups = [];
+    const entries = new Map();
     document.querySelectorAll(".documentation h4.doc-subtitle").forEach(sub => {
       const label = sub.textContent.trim().toLowerCase();
       if (label !== "general" && label !== key) return;
       const grid = sub.nextElementSibling;
       if (!grid) return;
-      const lanes = grid.matches(".druid-lanes") ? [...grid.querySelectorAll(".druid-lane")] : [grid];
-      lanes.forEach(lane => {
-        const entries = new Map();
-        lane.querySelectorAll(".doc-item").forEach(item => {
-          const stats = [...item.querySelectorAll(".stat")];
-          const commands = stats.find(s => /^Commands?:/i.test(s.textContent.trim()))?.querySelectorAll(".kbd");
-          if (!commands) return;
-          const costText = stats.find(s => /^Cost:/i.test(s.textContent.trim()))?.textContent.replace(/^Cost:\s*/i, "").trim() || "";
-          const form = item.matches(".druid-form-master");
-          // Penance shares one card. Hunter calls also have individual cards.
-          commands.forEach(key => {
-            const cmd = key.textContent.trim();
-            if (!cmd || cmd.startsWith("/")) return;
-            const name = commands.length === 1 ? item.querySelector("h4").textContent.trim()
-              : (abilityNames[cmd] || cmd.replaceAll("_", " "));
-            entries.set(cmd, { name, cmd, costText: form ? "Shift form" : costText, cost: parseCost(costText) });
-          });
+      grid.querySelectorAll(".doc-item").forEach(item => {
+        const stats = [...item.querySelectorAll(".stat")];
+        const commands = stats.find(s => /^Commands?:/i.test(s.textContent.trim()))?.querySelectorAll(".kbd");
+        if (!commands) return;
+        const costText = stats.find(s => /^Cost:/i.test(s.textContent.trim()))?.textContent.replace(/^Cost:\s*/i, "").trim() || "";
+        const form = item.matches(".druid-form-master");
+        // Penance shares one card. Hunter calls also have individual cards.
+        commands.forEach(key => {
+          const cmd = key.textContent.trim();
+          if (!cmd || cmd.startsWith("/")) return;
+          const name = commands.length === 1 ? item.querySelector("h4").textContent.trim()
+            : (options.abilities?.[cmd]?.name || cmd.replaceAll("_", " "));
+          entries.set(cmd, { name, cmd, form, costText: form ? "Shift form" : costText, cost: parseCost(costText) });
         });
-        const items = [...entries.values()];
-        if (items.length) groups.push({ label: lane.matches(".druid-lane") ? items[0].name : "", items });
       });
     });
-    return groups;
+    return [...entries.values()];
+  }
+
+  function visibleAbilities(formId) {
+    if (classKey !== "druid") return catalogEntries;
+    return catalogEntries.filter(({ cmd, form }) => {
+      if (!formId) return form;
+      const ability = options.abilities?.[cmd];
+      if (!ability) return form;
+      if (form) return !ability.self_effects?.some(effect => effect.id === formId);
+      return !ability.requires_form || ability.requires_form === formId;
+    }).sort((a, b) => Number(a.form) - Number(b.form));
   }
 
   // ── Action bar ──────────────────────────────────────────────
@@ -94,33 +100,32 @@
   controls.prepend(bar, status);
   const canHover = matchMedia("(hover: hover)");
 
-  function build() {
+  function build(visible) {
+    hideItemTip();
     bar.replaceChildren();
     tiles = [];
     hotkeys = [];
     if (!classKey) return;
+    bar.classList.toggle("mg-druid", classKey === "druid");
     bar.style.setProperty("--cls", `var(--${classKey}-color, var(--gold-dark))`);
-    catalog(classKey).forEach(group => {
-      if (group.label) bar.append(make("div", { className: "mg-group" }, group.label));
-      group.items.forEach(a => {
-        const tile = make("button", { type: "button", className: "mg-tile" });
-        tile.dataset.cmd = a.cmd;
-        tile.append(
-          make("span", { className: "mg-name" }, a.name),
-          make("span", { className: "mg-cost" }, a.costText || "Free"),
-          make("span", { className: "mg-cd" }),
-        );
-        if (hotkeys.length < 9) {
-          hotkeys.push(tile);
-          tile.prepend(make("kbd", { className: "mg-key" }, String(hotkeys.length)));
-        }
-        tile.addEventListener("click", () => select(a.cmd));
-        tile.addEventListener("mouseenter", event => canHover.matches && showAbilityTip(a.name, "log-ability-" + classKey, event));
-        tile.addEventListener("mouseleave", () => canHover.matches && hideItemTip());
-        tile.a = a;
-        tiles.push(tile);
-        bar.append(tile);
-      });
+    visible.forEach(a => {
+      const tile = make("button", { type: "button", className: "mg-tile" });
+      tile.dataset.cmd = a.cmd;
+      tile.append(
+        make("span", { className: "mg-name" }, a.name),
+        make("span", { className: "mg-cost" }, a.costText || "Free"),
+        make("span", { className: "mg-cd" }),
+      );
+      if (hotkeys.length < 9) {
+        hotkeys.push(tile);
+        tile.prepend(make("kbd", { className: "mg-key" }, String(hotkeys.length)));
+      }
+      tile.addEventListener("click", () => select(a.cmd));
+      tile.addEventListener("mouseenter", event => canHover.matches && showAbilityTip(a.name, "log-ability-" + classKey, event));
+      tile.addEventListener("mouseleave", () => canHover.matches && hideItemTip());
+      tile.a = a;
+      tiles.push(tile);
+      bar.append(tile);
     });
   }
 
@@ -130,6 +135,7 @@
 
   function select(cmd) {
     if (!buttons() || busy() || cooldowns[cmd] > 0) return;
+    if (cmd !== "pass_turn" && !tiles.some(tile => tile.a.cmd === cmd)) return;
     action = { ...action, state: "selected", cmd };
     refresh();
   }
@@ -160,14 +166,18 @@
     };
   }
 
-  function reset() {
+  function reset(prepSnapshot = null) {
     if (action) cmdInput.value = "";
     action = null;
+    updatePrep(prepSnapshot);
     refresh();
   }
 
   function snapshot(data) {
-    if (data.phase !== "combat") return reset();
+    if (data.phase !== "combat") {
+      return reset(data.phase === "prep" && !data.you_locked_in ? data : null);
+    }
+    updatePrep(null);
     if (!action || action.matchId !== data.match_id || action.turn !== data.turn) {
       action = { matchId: data.match_id, turn: data.turn, state: "unselected", cmd: null };
       bar.scrollTop = 0;
@@ -180,7 +190,21 @@
     resId = data.you_resource?.id || "mp";
     resValue = primaryResourceFrom(data.you, data.you_resource || { id: resId }).value || 0;
     const key = classKeyFromLabel(data.you_class);
-    if (key !== classKey) { classKey = key; build(); }
+    const changed = key !== classKey;
+    if (changed) {
+      classKey = key;
+      catalogEntries = catalog(key);
+    }
+    const visible = visibleAbilities(data.you_form);
+    if (changed || tiles.length !== visible.length || visible.some((a, i) => a !== tiles[i].a)) {
+      build(visible);
+      bar.scrollTop = 0;
+    }
+    // Discard only unsubmitted picks. The server owns in-flight and accepted actions.
+    if (action.state === "selected" && action.cmd !== "pass_turn" &&
+        (!visible.some(a => a.cmd === action.cmd) || cooldowns[action.cmd] > 0)) {
+      action = { ...action, state: "unselected", cmd: null };
+    }
     refresh();
   }
 
@@ -225,9 +249,126 @@
     }
   }
 
-  let abilityNames = {};
+  // Only the friendly front face exposes prep controls. A snapshot, never a click,
+  // determines both the current choice and whether the next edit is allowed.
+  const triggers = {
+    class: friendlyLabel,
+    weapon: friendlyWeapon.parentElement,
+    armor: friendlyArmor.parentElement,
+    trinket: friendlyTrinket.parentElement,
+  };
+  const picker = make("dialog", { className: "panel mg-picker", id: "mgPicker" });
+  picker.setAttribute("aria-labelledby", "mgPickerTitle");
+  const heading = make("div", { className: "panel-header" });
+  const title = make("h2", { id: "mgPickerTitle" });
+  const close = make("button", { type: "button", ariaLabel: "Close" }, "×");
+  const choices = make("div", { className: "mg-choices" });
+  heading.append(title, close);
+  picker.append(heading, choices);
+  document.body.append(picker);
+  close.addEventListener("click", () => picker.close());
+  picker.addEventListener("click", event => {
+    if (event.target === picker) picker.close();
+  });
+
+  // Reuse the Codex's inline symbols. The prep catalog has no portrait assets.
+  const symbols = {
+    warrior: "Physical Attack", mage: "Magical Attack", rogue: "Mobility",
+    warlock: "Summon", druid: "AoE", paladin: "Immunity", priest: "Healing",
+    hunter: "Single Target", shaman: "Crowd Control", armor: "Defensive", trinket: "Utility",
+  };
+
+  let prep = null;
+  function updatePrep(data) {
+    if (!prep && !data) return;
+    prep = data;
+    picker.close();
+    for (const trigger of Object.values(triggers)) {
+      if (prep) {
+        trigger.setAttribute("role", "button");
+        trigger.setAttribute("aria-haspopup", "dialog");
+        trigger.tabIndex = 0;
+      } else {
+        trigger.removeAttribute("role");
+        trigger.removeAttribute("aria-haspopup");
+        trigger.removeAttribute("tabindex");
+      }
+    }
+  }
+
+  function addItemInfo(row, item, tip) {
+    const info = make("button", { type: "button", className: "mg-info", ariaLabel: "Details for " + item.name }, "i");
+    const details = make("div", { className: "mg-details", hidden: true });
+    details.append(make("em", {}, tip.meta));
+    for (const line of tip.lines || []) {
+      details.append(make("div", { className: line.type === "active" ? "tip-active" : "tip-passive" }, line.text));
+    }
+    if (tip.flavor) details.append(make("div", { className: "tip-flavor" }, tip.flavor));
+    info.setAttribute("aria-expanded", "false");
+    info.addEventListener("click", () => {
+      details.hidden = !details.hidden;
+      info.setAttribute("aria-expanded", String(!details.hidden));
+      if (!details.hidden) row.scrollIntoView({ block: "nearest" });
+    });
+    row.append(info, details);
+  }
+
+  function openPicker(slot) {
+    if (!prep || picker.open) return;
+    const classes = slot === "class";
+    const currentClass = classKeyFromLabel(prep.you_class);
+    const currentItem = stripFxTags(prep.you_items?.[slot]);
+    const entries = classes ? options.classes : options.items;
+    if (!entries) return;
+    hideItemTip();
+    championTips.hide();
+    title.textContent = classes ? "Choose your class" : "Choose " + slot;
+    choices.replaceChildren();
+    choices.classList.toggle("mg-classes", classes);
+    for (const [id, entry] of Object.entries(entries)) {
+      if (!classes && (entry.slot !== slot || (options.classes[currentClass] &&
+          entry.classes?.length && !entry.classes.includes(currentClass)))) continue;
+      const selected = classes ? currentClass === id : currentItem === entry.name;
+      const tip = !classes && itemTooltips[entry.name];
+      const row = make("div", { className: "mg-choice" });
+      const pick = make("button", { type: "button", className: "mg-pick" });
+      pick.dataset.pick = id;
+      pick.setAttribute("aria-pressed", String(selected));
+      const icon = make("span", { className: "mg-symbol", ariaHidden: "true" });
+      const symbol = symbols[classes ? id : slot] || (entry.damage_type === "magic" ? "Magical Attack" : "Physical Attack");
+      icon.innerHTML = docIconSvgByCategory[symbol];
+      const label = make("span", { className: "mg-choice-label" }, entry.name);
+      if (tip) label.append(make("small", {}, tip.stats || tip.meta));
+      pick.style.color = classes ? `var(--${id}-color)` : tip?.nameColor || entry.color || "";
+      pick.append(icon, label);
+      if (selected) pick.append(make("span", { className: "mg-check" }, "✓"));
+      pick.addEventListener("click", () => {
+        if (!prep || !picker.open || !choices.contains(pick)) return;
+        picker.close();
+        if (!selected) submitDuelPrep(classes ? { class_id: id } : { items: { [slot]: id } });
+      });
+      row.append(pick);
+      if (tip) addItemInfo(row, entry, tip);
+      choices.append(row);
+    }
+    picker.showModal();
+    choices.scrollTop = 0;
+    choices.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
+  }
+
+  for (const [slot, trigger] of Object.entries(triggers)) {
+    trigger.addEventListener("click", () => openPicker(slot));
+    trigger.addEventListener("keydown", event => {
+      if (prep && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+        openPicker(slot);
+      }
+    });
+  }
+
   socket.on("duel_prep_options", data => {
-    abilityNames = Object.fromEntries(Object.entries(data.abilities || {}).map(([id, ability]) => [id, ability.name]));
+    options = data;
+    classKey = "";
   });
   duelInput = { buttons, select, execute, begin, reset, snapshot };
 
