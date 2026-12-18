@@ -98,9 +98,8 @@
   #friendlyCard .card-front .stat-row[aria-haspopup] { flex-wrap: wrap; gap: 2px; padding-right: 12px; position: relative; }
   #friendlyCard .stat-row[aria-haspopup]::after { position: absolute; right: 0; }
   .mg-picker.panel .mg-pick { min-height: 44px; font-size: 15px; }
-  .mg-picker.panel .panel-header button, .mg-picker.panel .mg-info { min-height: 44px; }
+  .mg-picker.panel .panel-header button { min-height: 44px; }
   .mg-picker .mg-classes .mg-pick { font-size: clamp(12px, 3.7vw, 16px); }
-  .mg-picker .mg-choice-label small { font-size: 13px; }
   body[data-mg-bar="on"] .controls .mg-druid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     max-height: min(196px, calc(100dvh - 104px));

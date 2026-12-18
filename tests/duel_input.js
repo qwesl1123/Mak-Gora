@@ -66,16 +66,14 @@ function testPrep() {
     for (const [id, item] of Object.entries(fixture.options.items)) {
       const eligible = item.slot === slot && (!item.classes || item.classes.includes("mage"));
       check(Boolean(option(id)) === eligible, "eligibility " + id);
-      if (eligible) check(option(id).querySelector("small") && !option(id).querySelector("svg"), "text and stats " + id);
+      if (eligible) check(option(id).textContent === item.name && option(id).style.color, "colored name only " + id);
     }
+    check(!picker.querySelector(".mg-choices button:not([data-pick])"), "only item choices in " + slot);
     document.body.click();
     check(!picker.open, "outside click closes " + slot);
   }
   friendlyWeapon.click();
-  const wand = option("wand_of_fire");
-  wand.nextElementSibling.click();
-  check(!wand.parentElement.querySelector(".mg-details").hidden && sent.length === 1, "item details");
-  wand.click();
+  option("wand_of_fire").click();
   check(sent[1].data.items.weapon === "wand_of_fire", "equip");
   friendlyWeapon.click();
   snap({ ...mage, you_items: { weapon: "Wand of Fire" } });

@@ -141,7 +141,6 @@ body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(
   scrollbar-color: var(--border-gold) var(--stone-dark);
 }
 .mg-classes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.mg-choice { display: flex; flex-wrap: wrap; align-items: stretch; }
 .mg-picker button {
   border-radius: 2px;
   text-transform: none;
@@ -151,7 +150,6 @@ body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(
 .mg-picker button:hover { transform: none; border-color: var(--gold-dark); }
 .mg-picker button:active { transform: translateY(1px); }
 .mg-picker .mg-pick {
-  flex: 1;
   min-width: 0;
   min-height: 38px;
   padding: 5px 8px;
@@ -173,8 +171,7 @@ body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(
   padding-inline: 2px;
   font: 600 .9rem 'Cinzel', serif;
 }
-.mg-choice-label small { display: block; color: var(--text-dark); margin-top: 2px; font-weight: 400; }
-.mg-picker .panel-header button, .mg-picker .mg-info {
+.mg-picker .panel-header button {
   padding: 0 8px;
   min-height: 32px;
   font-size: .9rem;
@@ -182,13 +179,10 @@ body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(
   background: transparent;
   border: 1px solid transparent;
 }
-.mg-picker .panel-header button:hover, .mg-picker .mg-info:is(:hover, [aria-expanded="true"]) {
+.mg-picker .panel-header button:hover {
   color: var(--gold);
   background: #0003;
 }
-.mg-details { width: 100%; background: #100d09; padding: 8px 10px; border-left: 2px solid var(--border-gold); }
-.mg-details em { display: block; margin-bottom: 5px; color: var(--gold-dark); }
-.mg-details .tip-flavor { color: var(--text-dark); }
 
 .controls .mg-tile {
   position: relative;

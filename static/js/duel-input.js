@@ -337,24 +337,6 @@
     }
   }
 
-  function addItemInfo(row, item, tip) {
-    const info = make("button", { type: "button", className: "mg-info", ariaLabel: "Details for " + item.name }, "Details");
-    const details = make("div", { className: "mg-details", hidden: true });
-    details.append(make("em", {}, tip.meta));
-    for (const line of tip.lines || []) {
-      details.append(make("div", { className: line.type === "active" ? "tip-active" : "tip-passive" }, line.text));
-    }
-    if (tip.flavor) details.append(make("div", { className: "tip-flavor" }, tip.flavor));
-    info.setAttribute("aria-expanded", "false");
-    info.addEventListener("click", () => {
-      details.hidden = !details.hidden;
-      info.setAttribute("aria-expanded", String(!details.hidden));
-      positionPicker();
-      if (!details.hidden) row.scrollIntoView({ block: "nearest" });
-    });
-    row.append(info, details);
-  }
-
   function openPicker(slot) {
     if (!prep) return;
     if (picker.open) {
@@ -388,23 +370,16 @@
       if (!classes && (entry.slot !== slot || (options.classes[currentClass] &&
           entry.classes?.length && !entry.classes.includes(currentClass)))) continue;
       const selected = classes ? currentClass === id : currentItem === entry.name;
-      const tip = !classes && itemTooltips[entry.name];
-      const row = make("div", { className: "mg-choice" });
-      const pick = make("button", { type: "button", className: "mg-pick" });
+      const pick = make("button", { type: "button", className: "mg-pick" }, entry.name);
       pick.dataset.pick = id;
       pick.setAttribute("aria-pressed", String(selected));
-      const label = make("span", { className: "mg-choice-label" }, entry.name);
-      if (tip) label.append(make("small", {}, tip.stats || tip.meta));
-      pick.style.color = classes ? `var(--${id}-color)` : tip?.nameColor || entry.color || "";
-      pick.append(label);
+      pick.style.color = classes ? `var(--${id}-color)` : itemTooltips[entry.name]?.nameColor || entry.color || "";
       pick.addEventListener("click", () => {
         if (!prep || !picker.open || !choices.contains(pick)) return;
         closePicker();
         if (!selected) submitDuelPrep(classes ? { class_id: id } : { items: { [slot]: id } });
       });
-      row.append(pick);
-      if (tip) addItemInfo(row, entry, tip);
-      choices.append(row);
+      choices.append(pick);
     }
     return true;
   }
