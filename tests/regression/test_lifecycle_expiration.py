@@ -14,6 +14,7 @@ import eventlet
 from eventlet.event import Event
 
 from harness import MatchState, SOCKETS, make_match
+from games.duel.engine.combat_log import participant_ref
 
 
 availability = sys.modules["games.duel.availability"]
@@ -1787,8 +1788,8 @@ def scenario_lifecycle_ordinary_two_tab_duel() -> bool:
             _call(socketio, "tab-b", state.ACTION_EVENT, _action(match))
             assert match.log[:3] == [
                 "Turn 1",
-                "tab-a uses their bare hands to cast Pass Turn. Passes the turn.",
-                "tab-b uses their bare hands to cast Pass Turn. Passes the turn.",
+                f"{participant_ref('tab-a')} uses their bare hands to cast Pass Turn. Passes the turn.",
+                f"{participant_ref('tab-b')} uses their bare hands to cast Pass Turn. Passes the turn.",
             ]
             _call(socketio, "tab-a", state.CHAT_EVENT, "gg")
             match.state["tab-b"].res.hp = 0

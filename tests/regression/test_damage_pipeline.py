@@ -23,6 +23,7 @@ from harness import (
     resolver,
     submit_turn,
 )
+from games.duel.engine.combat_log import participant_ref
 
 from games.duel.engine.damage_types import (
     SUBSCHOOL_RESISTANCE_STAT_BY_SUBSCHOOL,
@@ -257,7 +258,7 @@ def scenario_phase_c_pass1_early_resolution_stages_are_preserved() -> bool:
     submit_turn(resource_match, "bear", _DEF_PASS)
     submit_turn(resource_match, "frenzied_regeneration", _DEF_PASS)
     resource_turn = resource_match.log[resource_match.log.index("Turn 2") + 1:]
-    expected_resource_log = f"{resource_match.players[0][:5]} tried to use Frenzied Regeneration but didn't have enough rage"
+    expected_resource_log = f"{participant_ref(resource_match.players[0])} tried to use Frenzied Regeneration but didn't have enough rage"
     assert any(line == expected_resource_log for line in resource_turn), "Resource-gated ability should include actor, ability name, and missing resource"
 
     proc_match = make_match("mage", "warrior", seed=609)
@@ -268,7 +269,7 @@ def scenario_phase_c_pass1_early_resolution_stages_are_preserved() -> bool:
     form_match = make_match("druid", "warrior", seed=610)
     submit_turn(form_match, "maul", _DEF_PASS)
     form_turn = form_match.log[form_match.log.index("Turn 1") + 1:]
-    assert any("Druid tried to use Maul but wasn't in Bear Form." in line for line in form_turn), "Form-gated ability should preserve requires-form behavior with updated wording"
+    assert any(f"{participant_ref(form_match.players[0])} tried to use Maul but wasn't in Bear Form." in line for line in form_turn), "Form-gated ability should preserve requires-form behavior with updated wording"
 
     circle_match = make_match("warlock", "warrior", seed=611)
     submit_turn(circle_match, "teleport", _DEF_PASS)
@@ -279,7 +280,7 @@ def scenario_phase_c_pass1_early_resolution_stages_are_preserved() -> bool:
     mana_match.state[mana_match.players[0]].res.mp = 0
     submit_turn(mana_match, "lay_on_hands", _DEF_PASS)
     mana_turn = mana_match.log[mana_match.log.index("Turn 1") + 1:]
-    expected_mana_log = f"{mana_match.players[0][:5]} tried to use Lay on Hands but didn't have enough mana"
+    expected_mana_log = f"{participant_ref(mana_match.players[0])} tried to use Lay on Hands but didn't have enough mana"
     assert any(line == expected_mana_log for line in mana_turn), "MP resource failures should display 'mana' in logs"
 
     # action_denial: feared actors still cannot act; same-turn mutual denial still allows both CC actions.
@@ -454,7 +455,7 @@ def scenario_dragonwrath_duplicate_log_is_viewer_relative() -> bool:
     assert len(raw_duplicate_lines) == 1, "Dragonwrath should emit exactly one Mind Flay duplicate event"
     raw_duplicate_line = raw_duplicate_lines[0]
     assert raw_duplicate_line.startswith(
-        f"{priest_sid[:5]}'s Dragonwrath, Tarecgosa's Rest duplicates Mind Flay!"
+        f"{participant_ref(priest_sid)}'s Dragonwrath, Tarecgosa's Rest duplicates Mind Flay!"
     ), "Raw Dragonwrath logs should identify the owner with the attacker's SID token"
     assert "(you)" not in raw_duplicate_line, "Raw shared Dragonwrath logs must not hard-code viewer-relative ownership"
 
@@ -880,7 +881,7 @@ def scenario_damage_derived_player_healing_routes_through_shared_helper() -> boo
         logged_amounts = [
             (int(m.group(1)), int(m.group(2)))
             for line in flip_lines
-            for m in [re.search(r"Mindgames flips (\d+) damage into healing; \w+ restores (\d+) HP\.", line)]
+            for m in [re.search(rf"Mindgames flips (\d+) damage into healing; {re.escape(participant_ref(flip_priest_sid))} restores (\d+) HP\.", line)]
             if m
         ]
         assert [nominal for nominal, _ in logged_amounts] == [requested for _, requested, _ in calls], "Flip log wording should keep reporting exactly the nominal amounts the helper received"
@@ -1137,7 +1138,8 @@ def scenario_mindgames_converted_damage_is_not_credited_as_damage_done() -> bool
     only Mindgames: one converted event must never appear as both damage and
     healing.
     """
-    flip_pattern = r"Mindgames flips (\d+) damage into healing; \w+ restores (\d+) HP\."
+    def flip_pattern(sid):
+        return rf"Mindgames flips (\d+) damage into healing; {re.escape(participant_ref(sid))} restores (\d+) HP\."
 
     # Fully converted direct hit: the mindgamed warlock's Drain Life flips into
     # healing for the priest caster, who is missing exactly 3 HP.
@@ -1151,7 +1153,7 @@ def scenario_mindgames_converted_damage_is_not_credited_as_damage_done() -> bool
     warlock_hp_before = warlock.res.hp
     submit_turn(flip, "drain_life", "mindgames")
     flip_line = next(line for line in _turn_lines(flip, 1) if "damage into healing" in line)
-    flip_match_obj = re.search(flip_pattern, flip_line)
+    flip_match_obj = re.search(flip_pattern(priest_sid), flip_line)
     nominal = int(flip_match_obj.group(1))
     logged_actual = int(flip_match_obj.group(2))
     assert nominal > 3, "Setup: the nominal conversion must exceed the 3-HP deficit"
@@ -1175,7 +1177,7 @@ def scenario_mindgames_converted_damage_is_not_credited_as_damage_done() -> bool
     nominal_total = sum(
         int(m.group(1))
         for line in _turn_lines(full, 1)
-        for m in [re.search(flip_pattern, line)]
+        for m in [re.search(flip_pattern(full_priest_sid), line)]
         if m
     )
     assert nominal_total > 0, "Setup: the seeded Dragon Roar must land and convert"
@@ -1322,7 +1324,7 @@ def scenario_mindgames_player_on_hit_healing_is_terminal() -> bool:
     assert twisted_warrior.res.hp == twisted_hp_before - requested
     assert any(
         f"Mindgames twists {requested} healing from Thunderfury, Blessed Blade of the Windseeker into Shadow damage" in line
-        and f"{twisted_sid[:5]} takes {requested} damage." in line
+        and f"{participant_ref(twisted_sid)} takes {requested} damage." in line
         for line in twisted_lines
     )
     totals = twisted.combat_totals[twisted_sid]
@@ -1731,7 +1733,7 @@ def scenario_phase_c_prompt2_no_spillover_to_effect_application_or_end_of_turn()
     burn = next((fx for fx in warrior.effects if fx.get("id") == "wildfire_burn"), None)
     assert burn is not None, "Wildfire Bomb should still apply Wildfire Burn during effect application"
 
-    summary = effects.end_of_turn(warrior, [], warrior_sid[:5])
+    summary = effects.end_of_turn(warrior, [], participant_ref(warrior_sid))
     assert any(
         source.get("effect_id") == "wildfire_burn"
         for source in summary.get("damage_sources", [])
@@ -1809,11 +1811,11 @@ def scenario_phase_c_prompt3_effect_application_stage_preserved() -> bool:
     submit_turn(reveal_match, "flare", _DEF_PASS)
     assert not _has_effect(reveal_match.state[reveal_match.players[1]], "stealth"), "Stealth removal/reveal behavior should remain unchanged"
     reveal_turn = _turn_lines(reveal_match, 1)
-    assert reveal_turn[0] == "p1_si uses their bare hands to cast Flare. Flare reveals the target.", "Immediate-path effect log should remain unchanged"
-    assert reveal_turn[1] == "p2_si's stealth broken by Flare.", "Immediate-path reveal break log should remain unchanged"
+    assert reveal_turn[0] == f"{participant_ref(reveal_match.players[0])} uses their bare hands to cast Flare. Flare reveals the target.", "Immediate-path effect log should remain unchanged"
+    assert reveal_turn[1] == f"{participant_ref(reveal_match.players[1])}'s stealth broken by Flare.", "Immediate-path reveal break log should remain unchanged"
 
     summon_turn = _turn_lines(hunter_pet_match, 1)
-    assert summon_turn[0] == "p1_si uses their bare hands to cast Call Barrens Boar. calls for Barrens Boar.", "Immediate summon action log should remain unchanged"
+    assert summon_turn[0] == f"{participant_ref(hunter_pet_match.players[0])} uses their bare hands to cast Call Barrens Boar. calls for Barrens Boar.", "Immediate summon action log should remain unchanged"
 
     # no spillover to damage/post-damage and end_of_turn
     damage_match = make_match("warrior", "warrior", seed=4016)
@@ -1822,7 +1824,7 @@ def scenario_phase_c_prompt3_effect_application_stage_preserved() -> bool:
     submit_turn(damage_match, "overpower", _DEF_PASS)
     assert damage_match.state[p2_sid].res.hp < enemy_before, "Damage/post-damage stages should remain unchanged"
 
-    eot_summary = effects.end_of_turn(first_target, [], warrior_sid[:5])
+    eot_summary = effects.end_of_turn(first_target, [], participant_ref(warrior_sid))
     assert any(src.get("effect_id") == refresh_effect_id for src in eot_summary.get("damage_sources", [])), "end_of_turn behavior should remain unchanged"
     return True
 
@@ -2020,8 +2022,8 @@ def scenario_true_aoe_school_subschool_propagation() -> bool:
         turn_one_lines = _turn_lines(match, 1)
         assert warlock.res.hp < champion_hp_before, "AoE should damage champion target"
         action_log_idx = next((i for i, line in enumerate(turn_one_lines) if "cast Arcane Storm" in line), -1)
-        pet1_log_idx = next((i for i, line in enumerate(turn_one_lines) if "hits p2_si's Imp (imp1)" in line), -1)
-        pet2_log_idx = next((i for i, line in enumerate(turn_one_lines) if "hits p2_si's Imp (imp2)" in line), -1)
+        pet1_log_idx = next((i for i, line in enumerate(turn_one_lines) if f"hits {participant_ref(warlock_sid)}'s Imp (imp1)" in line), -1)
+        pet2_log_idx = next((i for i, line in enumerate(turn_one_lines) if f"hits {participant_ref(warlock_sid)}'s Imp (imp2)" in line), -1)
         assert action_log_idx >= 0, "AoE action log should be present"
         assert pet1_log_idx >= 0 and pet2_log_idx >= 0, "AoE should fan out to both pets"
         assert action_log_idx < pet1_log_idx < pet2_log_idx, "AoE pet fanout should remain deterministic"

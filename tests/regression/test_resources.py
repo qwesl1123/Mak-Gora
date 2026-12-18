@@ -17,6 +17,7 @@ from harness import (
     resolver,
     submit_turn,
 )
+from games.duel.engine.combat_log import participant_ref
 
 from .helpers import (
     _DEF_PASS,
@@ -300,7 +301,7 @@ def scenario_recover_log_shows_only_nonzero_resources_and_uses_mana_wording() ->
     submit_turn(match, "turtle", _DEF_PASS)
 
     latest_turn = _turn_lines(match, 1)
-    expected = f"{hunter_sid[:5]} recovers 10 Mana from Aspect of the Turtle."
+    expected = f"{participant_ref(hunter_sid)} recovers 10 Mana from Aspect of the Turtle."
     assert expected in latest_turn, "Recovery log should only include nonzero recovered resources"
     assert not any(" MP" in line for line in latest_turn), "Recovery log should use Mana instead of MP"
     assert not any("0 HP" in line or "0 Energy" in line for line in latest_turn), "Recovery log should omit zero-value recoveries"

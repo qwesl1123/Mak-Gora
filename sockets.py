@@ -7,6 +7,7 @@ from eventlet.semaphore import Semaphore
 from flask import request
 from flask_socketio import emit
 
+from .engine.combat_log import format_participants, participant_ref
 from . import state
 from .availability import (
     LIFECYCLE_POLICY,
@@ -275,13 +276,10 @@ def _combat_log_payload(match, viewer_sid, *, after=None):
             return f"{class_name}(you)"
         return class_name
 
-    def sid_token(sid):
-        return sid[:5]
+    labels = {participant_ref(sid): display_name_for(sid) for sid in match.players}
 
     def format_log_line(line):
-        formatted = line
-        for sid in match.players:
-            formatted = formatted.replace(sid_token(sid), display_name_for(sid))
+        formatted = format_participants(line, labels)
         if "{friendly_damage}" in formatted:
             formatted = formatted.format(
                 turns=completed_turns,

@@ -27,6 +27,7 @@ from harness import (
     submit_action,
     submit_turn,
 )
+from games.duel.engine.combat_log import participant_ref
 
 from .helpers import (
     _DEF_PASS,
@@ -179,7 +180,7 @@ def scenario_hunter_proc_log_stays_at_top_of_turn() -> bool:
     submit_turn(match, _DEF_PASS, "wildfire_bomb")
 
     latest_turn = match.log[match.log.index("Turn 1") + 1:]
-    assert latest_turn[0] == f"{match.players[1][:5]} has Arcane Surge!", "Hunter proc reminder should be the first line of the turn even when the Hunter acts second"
+    assert latest_turn[0] == f"{participant_ref(match.players[1])} has Arcane Surge!", "Hunter proc reminder should be the first line of the turn even when the Hunter acts second"
     warrior_action_idx = next(i for i, line in enumerate(latest_turn) if "uses their bare hands to cast Pass Turn" in line)
     hunter_action_idx = next(i for i, line in enumerate(latest_turn) if "uses their bare hands to cast Wildfire Bomb" in line)
     assert 0 < warrior_action_idx < hunter_action_idx, "Proc reminder should appear before both players' action lines"
@@ -214,7 +215,7 @@ def scenario_proc_and_has_reminders_stay_in_expected_order() -> bool:
 
     submit_turn(execute_match, _DEF_PASS, _DEF_PASS)
     execute_turn = _turn_lines(execute_match, 1)
-    assert execute_turn[-1] == f"{warrior_sid[:5]} Can Use Execute!", "Can-use reminder should remain at the bottom of the turn"
+    assert execute_turn[-1] == f"{participant_ref(warrior_sid)} Can Use Execute!", "Can-use reminder should remain at the bottom of the turn"
     return True
 
 

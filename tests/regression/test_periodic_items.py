@@ -18,6 +18,7 @@ from harness import (
     resolver,
     submit_turn,
 )
+from games.duel.engine.combat_log import participant_ref
 
 from games.duel.content.items import ITEMS
 from games.duel.engine import damage_types, periodic_items
@@ -656,10 +657,10 @@ def scenario_periodic_item_stage_order_between_normal_processing_and_cleanup() -
         deferred_break_idx = next(
             index
             for index, line in enumerate(match.log)
-            if "breaks on damage." in line and owner_sid[:5] in line
+            if "breaks on damage." in line and participant_ref(owner_sid) in line
         )
         stage_idx = match.log.index(handler_marker)
-        cleanup_idx = match.log.index("Synthetic Expiring Pet dies.")
+        cleanup_idx = match.log.index(f"{participant_ref(owner_sid)}'s Synthetic Expiring Pet dies.")
         assert normal_idx < deferred_break_idx < stage_idx < cleanup_idx, \
             "Normal and deferred end-of-turn logs must precede periodic dispatch and final cleanup"
     return True
@@ -910,7 +911,7 @@ def scenario_periodic_self_heal_accounting_and_exceptions() -> bool:
     assert near_cap.combat_totals[near_cap_sid]["healing"] == 1
     assert near_cap.combat_totals[near_cap_sid]["overhealing"] == 3
     assert near_cap.log[-1] == (
-        f"{near_cap_sid[:5]} heals 1 HP from Staff of Immortality."
+        f"{participant_ref(near_cap_sid)} heals 1 HP from Staff of Immortality."
     )
 
     full = make_match(
@@ -929,7 +930,7 @@ def scenario_periodic_self_heal_accounting_and_exceptions() -> bool:
     )
     assert full.combat_totals[full_sid]["healing"] == 0
     assert full.combat_totals[full_sid]["overhealing"] == 3
-    assert full.log[-1] == f"{full_sid[:5]} heals 0 HP from Spirit Light Sword."
+    assert full.log[-1] == f"{participant_ref(full_sid)} heals 0 HP from Spirit Light Sword."
 
     for index, starting_hp in enumerate((0, -2)):
         rescue = make_match(
@@ -994,7 +995,7 @@ def scenario_periodic_self_heal_accounting_and_exceptions() -> bool:
     assert mindgames.combat_totals[mindgames_sid]["damage"] == 0
     assert any(
         "Mindgames twists 4 healing from Staff of Immortality into Shadow damage" in line
-        and f"{mindgames_sid[:5]} takes 4 damage." in line
+        and f"{participant_ref(mindgames_sid)} takes 4 damage." in line
         for line in _turn_lines(mindgames, 1)
     ), "Player-owned periodic item healing must convert through the shared resolver"
 
@@ -1059,7 +1060,7 @@ def scenario_staff_dispatches_before_vial_for_same_owner() -> bool:
         if "heals 4 HP from Staff of Immortality." in line
     )
     vial_idx = match.log.index(
-        f"{owner_sid[:5]}'s Vial of Shadows erupts in a burst of darkness!"
+        f"{participant_ref(owner_sid)}'s Vial of Shadows erupts in a burst of darkness!"
     )
     assert staff_idx < vial_idx
     assert not any(
@@ -1263,13 +1264,13 @@ def scenario_scourgelord_hp_cost_exclusions_and_refresh() -> bool:
         if expected_cost:
             assert effects.has_effect(owner, "deaths_bargain")
             assert match.log[-1] == (
-                f"{owner_sid[:5]}'s Scourgelord Chestplate devours "
+                f"{participant_ref(owner_sid)}'s Scourgelord Chestplate devours "
                 f"{expected_cost} HP and empowers their next attack!"
             )
         else:
             assert not effects.has_effect(owner, "deaths_bargain")
             assert match.log[-1] == (
-                f"{owner_sid[:5]}'s Scourgelord Chestplate cannot devour HP "
+                f"{participant_ref(owner_sid)}'s Scourgelord Chestplate cannot devour HP "
                 "and grants no empowerment."
             )
 
@@ -1350,7 +1351,7 @@ def scenario_scourgelord_hp_cost_exclusions_and_refresh() -> bool:
     assert bargains == [preserved], \
         "A failed nonlethal refresh must preserve the existing charge"
     assert match.log[-1] == (
-        f"{owner_sid[:5]}'s Scourgelord Chestplate cannot devour HP "
+        f"{participant_ref(owner_sid)}'s Scourgelord Chestplate cannot devour HP "
         "and grants no empowerment."
     )
     return True
@@ -1419,9 +1420,9 @@ def scenario_scourgelord_schedule_order_and_periodic_timing() -> bool:
         for line in schedule.log
         if "Scourgelord Chestplate devours" in line
     ] == [
-        f"{schedule_sid[:5]}'s Scourgelord Chestplate devours 5 HP "
+        f"{participant_ref(schedule_sid)}'s Scourgelord Chestplate devours 5 HP "
         "and empowers their next attack!",
-        f"{schedule_sid[:5]}'s Scourgelord Chestplate devours 5 HP "
+        f"{participant_ref(schedule_sid)}'s Scourgelord Chestplate devours 5 HP "
         "and empowers their next attack!",
     ]
     assert sum(
@@ -1477,7 +1478,7 @@ def scenario_scourgelord_schedule_order_and_periodic_timing() -> bool:
         index
         for index, line in enumerate(turn_lines)
         if line == (
-            f"{timing_sid[:5]}'s Scourgelord Chestplate devours 7 HP "
+            f"{participant_ref(timing_sid)}'s Scourgelord Chestplate devours 7 HP "
             "and empowers their next attack!"
         )
     )
@@ -1598,7 +1599,7 @@ def scenario_vial_of_shadows_schedule_boundaries_and_rng() -> bool:
     )
     owner_sid = match.players[0]
     activation_line = (
-        f"{owner_sid[:5]}'s Vial of Shadows erupts in a burst of darkness!"
+        f"{participant_ref(owner_sid)}'s Vial of Shadows erupts in a burst of darkness!"
     )
     roll_calls: list[str] = []
     with _fixed_vial_roll(1, roll_calls):
@@ -1669,7 +1670,7 @@ def scenario_vial_of_shadows_schedule_boundaries_and_rng() -> bool:
         with _fixed_vial_roll(1, []):
             submit_turn(plain_match, _DEF_PASS, _DEF_PASS)
         assert (
-            f"{plain_owner_sid[:5]} triggers Plain Global Trinket."
+            f"{participant_ref(plain_owner_sid)} triggers Plain Global Trinket."
             in plain_match.log
         ), "An item without activation_text must keep the generic activation line"
     return True
@@ -2000,7 +2001,7 @@ def scenario_vial_of_shadows_shared_mitigation_absorbs_immunity() -> bool:
     absorb_log = next(
         line
         for line in absorb_match.log
-        if line.startswith(f"Vial of Shadows hits {absorb_target_sid[:5]}")
+        if line.startswith(f"Vial of Shadows hits {participant_ref(absorb_target_sid)}")
     )
     assert f"{absorb_amount} absorbed by Power Word: Shield" in absorb_log
 
@@ -2039,7 +2040,7 @@ def scenario_vial_of_shadows_shared_mitigation_absorbs_immunity() -> bool:
         immune_lines = [
             line
             for line in immune_match.log
-            if "immune" in line.lower() and immune_target_sid[:5] in line
+            if "immune" in line.lower() and participant_ref(immune_target_sid) in line
         ]
         assert len(immune_lines) == 1, \
             f"{effect_id} must produce exactly one concise immunity result log"
@@ -2153,11 +2154,11 @@ def scenario_vial_of_shadows_mindgames_converts_all_entities() -> bool:
         or line.startswith("Vial of Shadows cannot harm ")
     ]
     expected_labels = [
-        owner_sid[:5],
-        f"{owner_sid[:5]}'s Imp (owner_pet)",
-        caster_sid[:5],
-        f"{caster_sid[:5]}'s Imp (enemy_pet)",
-        f"{caster_sid[:5]}'s Imp (immune_pet)",
+        participant_ref(owner_sid),
+        f"{participant_ref(owner_sid)}'s Imp (owner_pet)",
+        participant_ref(caster_sid),
+        f"{participant_ref(caster_sid)}'s Imp (enemy_pet)",
+        f"{participant_ref(caster_sid)}'s Imp (immune_pet)",
     ]
     assert len(result_lines) == len(expected_labels)
     assert all(
@@ -2172,7 +2173,7 @@ def scenario_vial_of_shadows_mindgames_converts_all_entities() -> bool:
         for line in flip_lines
     )
     assert any(
-        f"{caster_sid[:5]} restores 4 HP." in line
+        f"{participant_ref(caster_sid)} restores 4 HP." in line
         for line in flip_lines
     ), "The capped champion log must show the actual amount restored"
     assert not any(
@@ -2363,8 +2364,8 @@ def scenario_dual_vials_commit_and_preserve_double_ko() -> bool:
         if line.endswith("Vial of Shadows erupts in a burst of darkness!")
     ]
     assert activation_lines == [
-        f"{p1_sid[:5]}'s Vial of Shadows erupts in a burst of darkness!",
-        f"{p2_sid[:5]}'s Vial of Shadows erupts in a burst of darkness!",
+        f"{participant_ref(p1_sid)}'s Vial of Shadows erupts in a burst of darkness!",
+        f"{participant_ref(p2_sid)}'s Vial of Shadows erupts in a burst of darkness!",
     ], "Both committed Vials must execute in canonical player order"
     assert roll_calls == ["d6", "d6"], \
         "Two committed Vials must consume exactly two d6 rolls"
@@ -2452,20 +2453,20 @@ def scenario_vial_triggers_final_shield_of_vengeance_checkpoint() -> bool:
     assert match.combat_totals[paladin_sid]["damage"] == explosion_damage, \
         "Shield totals must credit the actual HP damage dealt by the explosion"
     assert any(
-        line == f"Shield of Vengeance hits {vial_sid[:5]} for {explosion_damage} damage."
+        line == f"Shield of Vengeance hits {participant_ref(vial_sid)} for {explosion_damage} damage."
         for line in match.log
     ), "The final checkpoint must use the existing Shield damage path"
 
     vial_trigger_index = match.log.index(
-        f"{vial_sid[:5]}'s Vial of Shadows erupts in a burst of darkness!"
+        f"{participant_ref(vial_sid)}'s Vial of Shadows erupts in a burst of darkness!"
     )
     vial_hit_index = next(
         index
         for index, line in enumerate(match.log)
-        if line.startswith(f"Vial of Shadows hits {paladin_sid[:5]}")
+        if line.startswith(f"Vial of Shadows hits {participant_ref(paladin_sid)}")
     )
     stealth_break_index = match.log.index(
-        f"{paladin_sid[:5]} stealth broken by Vial of Shadows."
+        f"{participant_ref(paladin_sid)} stealth broken by Vial of Shadows."
     )
     explosion_index = match.log.index("Shield of Vengeance explodes!")
     outcome_index = match.log.index("Double KO. No winner.")
@@ -2503,7 +2504,7 @@ def scenario_vial_triggers_final_shield_of_vengeance_checkpoint() -> bool:
         "The final checkpoint must not re-trigger a shield exploded earlier"
     assert already_exploded.log.index("Shield of Vengeance explodes!") < (
         already_exploded.log.index(
-            f"{early_vial_sid[:5]}'s Vial of Shadows erupts in a burst of darkness!"
+            f"{participant_ref(early_vial_sid)}'s Vial of Shadows erupts in a burst of darkness!"
         )
     ), "The original pre-periodic checkpoint must remain in place"
     assert not effects.has_effect(early_paladin, "shield_of_vengeance")
@@ -2549,14 +2550,14 @@ def scenario_vial_break_on_damage_reaction_precedes_cleanup() -> bool:
     vial_owner_hit_idx = next(
         index
         for index, line in enumerate(match.log)
-        if line.startswith(f"Vial of Shadows hits {owner_sid[:5]}")
+        if line.startswith(f"Vial of Shadows hits {participant_ref(owner_sid)}")
     )
     break_on_damage_idx = next(
         index
         for index, line in enumerate(match.log)
-        if "breaks on damage." in line and owner_sid[:5] in line
+        if "breaks on damage." in line and participant_ref(owner_sid) in line
     )
-    pet_dies_idx = match.log.index("Expiring Summon dies.")
+    pet_dies_idx = match.log.index(f"{participant_ref(owner_sid)}'s Expiring Summon dies.")
 
     assert vial_owner_hit_idx < break_on_damage_idx < pet_dies_idx, \
         "A periodic break-on-damage reaction must log with the periodic dispatch, before pet cleanup"
@@ -2638,7 +2639,7 @@ def scenario_post_periodic_shield_reaction_precedes_cleanup() -> bool:
 
         submit_turn(match, _DEF_PASS, _DEF_PASS)
 
-    fear_break_line = f"Fear on {p2_sid[:5]} breaks on damage."
+    fear_break_line = f"Fear on {participant_ref(p2_sid)} breaks on damage."
     assert match.log.count("Shield of Vengeance explodes!") == 1, \
         "Only the post-periodic checkpoint should explode the shield; the pre-periodic checkpoint must not fire"
     assert not effects.has_effect(p2, "feared"), \
@@ -2648,7 +2649,7 @@ def scenario_post_periodic_shield_reaction_precedes_cleanup() -> bool:
 
     explosion_idx = match.log.index("Shield of Vengeance explodes!")
     fear_break_idx = match.log.index(fear_break_line)
-    pet_dies_idx = match.log.index("Expiring Summon dies.")
+    pet_dies_idx = match.log.index(f"{participant_ref(p2_sid)}'s Expiring Summon dies.")
 
     assert explosion_idx < fear_break_idx < pet_dies_idx, \
         "The post-periodic explosion's break-on-damage log must flush after the explosion and before pet cleanup"
@@ -2749,13 +2750,13 @@ def scenario_shield_of_vengeance_post_periodic_reverse_order_cascade() -> bool:
     explosions = [i for i, line in enumerate(match.log) if line == "Shield of Vengeance explodes!"]
     p2_hits_p1 = next(
         i for i, line in enumerate(match.log)
-        if line.startswith(f"Shield of Vengeance hits {p1_sid[:5]}")
+        if line.startswith(f"Shield of Vengeance hits {participant_ref(p1_sid)}")
     )
     p1_hits_p2 = next(
         i for i, line in enumerate(match.log)
-        if line.startswith(f"Shield of Vengeance hits {p2_sid[:5]}")
+        if line.startswith(f"Shield of Vengeance hits {participant_ref(p2_sid)}")
     )
-    pet_dies_idx = match.log.index("Expiring Summon dies.")
+    pet_dies_idx = match.log.index(f"{participant_ref(p2_sid)}'s Expiring Summon dies.")
 
     # Periodic handler logs finish first, then P2 explodes and hits P1, then P1
     # explodes and hits P2, and only afterwards does cleanup (and, by

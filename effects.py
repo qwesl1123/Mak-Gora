@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, List, Mapping, Optional, TypedDict
 
+from .combat_log import participant_ref
 from .models import PetState, PlayerState
 from ..content.balance import DEFAULTS
 from ..content.classes import CLASSES
@@ -2211,7 +2212,7 @@ def trigger_on_hit_passives(
                     source_sid=attacker.sid,
                 )
                 log_lines.append(
-                    f"{attacker.sid[:5]} scorches the target with {effect.get('source_item', 'item')}."
+                    f"{participant_ref(attacker.sid)} scorches the target with {effect.get('source_item', 'item')}."
                 )
         elif passive_type == "strike_again":
             if not include_strike_again:
@@ -2234,7 +2235,7 @@ def trigger_on_hit_passives(
                             school="physical",
                             subschool=None,
                             log_template=(
-                                f"{attacker.sid[:5]} strikes again with {effect.get('source_item', 'item')} "
+                                f"{participant_ref(attacker.sid)} strikes again with {effect.get('source_item', 'item')} "
                                 "for __DMG_0__ bonus damage."
                             ),
                         )
@@ -2273,7 +2274,7 @@ def trigger_on_hit_passives(
                         school=normalize_school(passive.get("school") or "magical"),
                         subschool=passive.get("subschool"),
                         log_template=(
-                            f"{attacker.sid[:5]} calls upon the void with {effect.get('source_item', 'item')}. "
+                            f"{participant_ref(attacker.sid)} calls upon the void with {effect.get('source_item', 'item')}. "
                             f"Roll {dice} = {roll_power}. Deals __DMG_0__ magic damage."
                         ),
                     )
@@ -2323,7 +2324,7 @@ def trigger_on_hit_passives(
                         school=normalize_school(passive.get("school") or "magical"),
                         subschool=passive.get("subschool"),
                         log_template=(
-                            f"{attacker.sid[:5]} blasts the target with lightning from {effect.get('source_item', 'item')}. "
+                            f"{participant_ref(attacker.sid)} blasts the target with lightning from {effect.get('source_item', 'item')}. "
                             f"Roll {dice} = {roll_power}. Deals __DMG_0__ magic damage."
                         ),
                     )
@@ -2373,7 +2374,7 @@ def trigger_on_hit_passives(
                     log_lines.append(str(healing_result.get("log") or ""))
                 else:
                     log_lines.append(
-                        f"{attacker.sid[:5]} draws strength from {effect.get('source_item', 'item')}, healing {gained} HP."
+                        f"{participant_ref(attacker.sid)} draws strength from {effect.get('source_item', 'item')}, healing {gained} HP."
                     )
         elif passive_type == "empower_next_offense":
             chance = float(passive.get("chance", 0) or 0)
@@ -2384,7 +2385,7 @@ def trigger_on_hit_passives(
                     overrides["damage_mult"] = float(passive.get("multiplier", 1.0) or 1.0)
                 apply_effect_by_id(attacker, effect_id, overrides=overrides or None)
                 log_lines.append(
-                    f"{attacker.sid[:5]} feels empowered by {effect.get('source_item', 'item')}."
+                    f"{participant_ref(attacker.sid)} feels empowered by {effect.get('source_item', 'item')}."
                 )
         elif passive_type == "duplicate_offensive_spell":
             if base_damage <= 0 or not ability:
@@ -2407,7 +2408,7 @@ def trigger_on_hit_passives(
 
             item_name = effect.get("source_item", "item")
             ability_name = ability.get("name", "spell")
-            duplicate_prefix = f"{attacker.sid[:5]}'s {item_name}"
+            duplicate_prefix = f"{participant_ref(attacker.sid)}'s {item_name}"
             duplicate_damage = 0
             duplicate_raw_damage = 0
             per_hit_reduced: list[int] = []

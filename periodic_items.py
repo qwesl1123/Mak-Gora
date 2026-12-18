@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Callable, Dict, Mapping, Sequence
 
+from .combat_log import participant_ref
 from .damage_types import DAMAGE_SOURCE_PERIODIC_ITEM
 from .dice import roll
 from .effects import (
@@ -161,8 +162,8 @@ def _periodic_outgoing_damage(
 
 def _periodic_target_log_label(owner_sid: str, target: PlayerState | PetState) -> str:
     if isinstance(target, PlayerState):
-        return target.sid[:5]
-    return f"{owner_sid[:5]}'s {target.name} ({target.id})"
+        return participant_ref(target.sid)
+    return f"{participant_ref(owner_sid)}'s {target.name} ({target.id})"
 
 
 def _periodic_absorb_suffix(damage_result: Mapping[str, Any]) -> str:
@@ -227,7 +228,7 @@ def periodic_self_heal(
         context.match.log.append(str(healing_result.get("log") or ""))
     else:
         context.match.log.append(
-            f"{owner.sid[:5]} heals {gained} HP from {item_name}."
+            f"{participant_ref(owner.sid)} heals {gained} HP from {item_name}."
         )
 
 
@@ -315,7 +316,7 @@ def periodic_self_sacrifice_empower(
     )
     if actual_cost <= 0:
         context.match.log.append(
-            f"{owner.sid[:5]}'s {item_name} cannot devour HP and grants no empowerment."
+            f"{participant_ref(owner.sid)}'s {item_name} cannot devour HP and grants no empowerment."
         )
         return
 
@@ -332,7 +333,7 @@ def periodic_self_sacrifice_empower(
             f"effect_id '{effect_id}'"
         )
     context.match.log.append(
-        f"{owner.sid[:5]}'s {item_name} devours {actual_cost} HP "
+        f"{participant_ref(owner.sid)}'s {item_name} devours {actual_cost} HP "
         "and empowers their next attack!"
     )
 
@@ -384,10 +385,10 @@ def periodic_global_damage(
     activation_text = passive.get("activation_text")
     if isinstance(activation_text, str) and activation_text.strip():
         context.match.log.append(
-            f"{owner.sid[:5]}'s {item_name} {activation_text.strip()}"
+            f"{participant_ref(owner.sid)}'s {item_name} {activation_text.strip()}"
         )
     else:
-        context.match.log.append(f"{owner.sid[:5]} triggers {item_name}.")
+        context.match.log.append(f"{participant_ref(owner.sid)} triggers {item_name}.")
 
     total_hp_damage = 0
     damage_label = subschool.title() if subschool else school.title()

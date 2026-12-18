@@ -12,6 +12,7 @@ from unittest.mock import call, patch
 import eventlet
 
 from harness import MatchState, SOCKETS, make_match, resolver, submit_turn
+from games.duel.engine.combat_log import participant_ref
 
 
 availability = sys.modules["games.duel.availability"]
@@ -675,8 +676,8 @@ def scenario_admission_ordinary_duel_and_source_guardrails() -> bool:
     assert match.turn == 1 and match.winner is None
     assert match.log == [
         "Turn 1",
-        "p1_si uses their bare hands to cast Pass Turn. Passes the turn.",
-        "p2_si uses their bare hands to cast Pass Turn. Passes the turn.",
+        f"{participant_ref(match.players[0])} uses their bare hands to cast Pass Turn. Passes the turn.",
+        f"{participant_ref(match.players[1])} uses their bare hands to cast Pass Turn. Passes the turn.",
     ]
     snapshot = SOCKETS.snapshot_for(match, match.players[0])
     assert snapshot["turn"] == 1 and snapshot["winner"] is None
