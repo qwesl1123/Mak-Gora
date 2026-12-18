@@ -333,17 +333,31 @@ def snapshot_for(match, viewer_sid):
     you = viewer_sid
     enemy = p2 if you == p1 else p1
 
+    # Private prep refreshes must not reveal the opponent's pick (even via resource type).
+    def visible_class_id(sid):
+        if match.phase == "prep" and sid != you:
+            return None
+        return _picked_class_id(match, sid)
+
     def class_name_for(sid):
-        return _picked_class_name(match, sid, default="Unselected")
+        return class_display_name(visible_class_id(sid), default="Unselected")
 
     def resource_config_for(sid):
-        class_data = CLASSES.get(_picked_class_id(match, sid) or "", {})
+        class_data = CLASSES.get(visible_class_id(sid) or "", {})
         return class_data.get("resource_display", {
             "primary": {"id": "mp", "label": "Mana", "color": "var(--mana-blue)"},
         })
     
     def get_equipped_items(sid):
         """Get the equipped item names for display"""
+        if match.phase == "prep":
+            pick = match.picks.get(sid) if sid == you else None
+            items = pick.get("items", {}) if isinstance(pick, dict) else {}
+            equipped = {}
+            for slot in resolver.EQUIPMENT_SLOT_ORDER:
+                item = ITEMS.get(items.get(slot))
+                equipped[slot] = apply_item_fx_markup(item["name"]) if item else None
+            return equipped
         ps = match.state.get(sid)
         if not ps or not ps.build:
             return {"weapon": None, "armor": None, "trinket": None}
@@ -560,6 +574,7 @@ def snapshot_for(match, viewer_sid):
         "you": pack(you),
         "enemy": pack(enemy),
         "you_class": class_name_for(you) + " (YOU)",
+        "you_locked_in": bool(match.locked_in.get(you)),
         "enemy_class": class_name_for(enemy),
         "you_items": get_equipped_items(you),
         "enemy_items": get_equipped_items(enemy),
@@ -998,6 +1013,7 @@ def register_duel_socket_handlers(socketio):
                 emit("duel_system", f"🛡️ Prep saved, {selection_name}.")
             else:
                 emit("duel_system", "🛡️ Prep saved.")
+            emit("duel_snapshot", snapshot_for(match, sid))
             try_start_combat(match)
 
     def both_players_locked(match):
@@ -1062,6 +1078,8 @@ def register_duel_socket_handlers(socketio):
                 match.last_gameplay_activity_at = state.current_monotonic_time()
             emit("duel_system", "Locked in. Waiting for opponent...")
             try_start_combat(match)
+            if match.phase == "prep":
+                emit("duel_snapshot", snapshot_for(match, sid))
 
     @socketio.on("duel_action")
     def duel_action(*payload_args):

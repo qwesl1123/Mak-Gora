@@ -2384,6 +2384,7 @@
             </div>
 
             <div class="hint" id="commandHelp">
+              During preparation, select your champion name or equipment rows to change your build. Press <strong>Lock In</strong> when ready.<br>
               <strong>Choose your class:</strong><br>
               <span class="kbd">/class warrior</span>, <span class="kbd">/class mage</span>, <span class="kbd">/class rogue</span>, <span class="kbd">/class paladin</span>, <span class="kbd">/class druid</span>, <span class="kbd">/class warlock</span>, <span class="kbd">/class priest</span>, <span class="kbd">/class hunter</span>, or <span class="kbd">/class shaman</span><br>
               <strong>Equip weapon:</strong><br>
@@ -5535,7 +5536,7 @@
         
         receiveCombatLog(data);
 
-        lockBtn.disabled = data.phase !== "prep";
+        lockBtn.disabled = data.phase !== "prep" || data.you_locked_in;
       });
 
       window.addEventListener("resize", alignPetPanels);
@@ -5573,6 +5574,10 @@
         }, acknowledge);
       }
 
+      function submitDuelPrep(pick) {
+        socket.emit("duel_prep_submit", pick);
+      }
+
       function sendCommand() {
         const text = cmdInput.value.trim();
         if (!text) return;
@@ -5580,7 +5585,7 @@
         if (text.toLowerCase().startsWith("/class")) {
           const classId = normalizeCommandInput(text.slice(6));
           if (classId) {
-            socket.emit("duel_prep_submit", { class_id: classId });
+            submitDuelPrep({ class_id: classId });
           }
         } else if (text.toLowerCase().startsWith("/item")) {
           const itemArgs = text.slice(5).trim();
@@ -5598,7 +5603,7 @@
 
           const itemId = normalizeCommandInput(itemText);
           if (itemId) {
-            socket.emit("duel_prep_submit", { items: { [slot]: itemId } });
+            submitDuelPrep({ items: { [slot]: itemId } });
           }
         } else {
           submitDuelAction(text);

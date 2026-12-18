@@ -7,7 +7,7 @@ window.io = () => ({
 function receive(event, ...args) { handlers[event].forEach(fn => fn(...args)); }
 function start(key, phase = "combat") {
   receive("duel_role", "P1", key);
-  receive("duel_prep_options", { abilities: fixture.abilities });
+  receive("duel_prep_options", fixture.options);
   receive("duel_snapshot", { ...fixture.snapshots[key], phase });
 }
 function mode(value) {
@@ -17,8 +17,123 @@ function tile(cmd) { return document.querySelector('[data-cmd="' + cmd + '"]'); 
 function check(ok, label) { if (!ok) throw Error(label); }
 function reply(request, status, extra = {}) { request.ack({ ...request.data, status, ...extra }); }
 
+function testPrep() {
+  const picker = document.getElementById("mgPicker");
+  const option = id => picker.querySelector('[data-pick="' + id + '"]');
+  const snap = extra => receive("duel_snapshot", { ...fixture.prep, ...extra });
+  function checkAnchor(trigger) {
+    const rect = trigger.getBoundingClientRect();
+    // Layout offsets exclude the transient slide animation.
+    const gap = picker.classList.contains("opens-up")
+      ? rect.top - picker.offsetTop - picker.offsetHeight : picker.offsetTop - rect.bottom;
+    check(gap >= 0 && gap <= 6 && picker.offsetLeft >= 0 &&
+      picker.offsetLeft + picker.offsetWidth <= innerWidth, "anchored to " + trigger.id);
+  }
+  receive("duel_role", "P1", "prep");
+  receive("duel_prep_options", fixture.options);
+  snap();
+  enemyLabel.click();
+  enemyWeapon.click();
+  check(!picker.open && !sent.length, "opponent cannot edit");
+  friendlyLabel.scrollIntoView({ block: "center" });
+  const before = friendlyLabel.getBoundingClientRect();
+  friendlyLabel.click();
+  check(picker.open && !picker.matches(":modal") && Object.keys(fixture.options.classes).every(option), "class dropdown");
+  check(!picker.querySelector("svg") && friendlyLabel.getBoundingClientRect().top === before.top, "text-only overlay");
+  checkAnchor(friendlyLabel);
+  friendlyLabel.click();
+  check(!picker.open, "tap same trigger to close");
+  friendlyLabel.click();
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  check(!picker.open, "escape closes dropdown");
+  friendlyLabel.click();
+  option("mage").click();
+  check(!picker.open && sent.length === 1 && sent[0].data.class_id === "mage" &&
+    !friendlyLabel.textContent.includes("Mage"), "wait for server class");
+  const mage = { you_class: "Mage (YOU)" };
+  friendlyWeapon.click();
+  check(picker.open && option("glock_19"), "weapons before class confirmation");
+  snap(mage);
+  check(picker.open && !option("glock_19") && option("wand_of_fire"), "delayed class confirmation refreshes weapons");
+  window.dispatchEvent(new Event("resize"));
+  checkAnchor(friendlyWeapon.parentElement);
+  friendlyLabel.click();
+  check(picker.open && !option("wand_of_fire") && option("mage").getAttribute("aria-pressed") === "true", "switch dropdowns");
+  picker.querySelector(".panel-header button").click();
+  for (const [slot, trigger] of Object.entries({ weapon: friendlyWeapon, armor: friendlyArmor, trinket: friendlyTrinket })) {
+    trigger.click();
+    check(picker.open, "open " + slot);
+    for (const [id, item] of Object.entries(fixture.options.items)) {
+      const eligible = item.slot === slot && (!item.classes || item.classes.includes("mage"));
+      check(Boolean(option(id)) === eligible, "eligibility " + id);
+      if (eligible) check(option(id).textContent === item.name && option(id).style.color, "colored name only " + id);
+    }
+    check(!picker.querySelector(".mg-choices button:not([data-pick])"), "only item choices in " + slot);
+    document.body.click();
+    check(!picker.open, "outside click closes " + slot);
+  }
+  friendlyWeapon.click();
+  option("wand_of_fire").click();
+  check(sent[1].data.items.weapon === "wand_of_fire", "equip");
+  friendlyWeapon.click();
+  snap({ ...mage, you_items: { weapon: "Wand of Fire" } });
+  check(picker.open && option("wand_of_fire").getAttribute("aria-pressed") === "true", "delayed equip confirmation");
+  option("thunderfury").click();
+  check(sent.length === 3 && sent[2].data.items.weapon === "thunderfury" &&
+    sent.every(request => request.event === "duel_prep_submit"), "replace without lock");
+  snap({ ...mage, you_items: { weapon: fixture.options.items.thunderfury.name } });
+  friendlyArmor.click();
+  snap({ ...mage, you_locked_in: true });
+  friendlyLabel.click();
+  friendlyTrinket.click();
+  check(!picker.open && lockBtn.disabled && sent.length === 3, "locked");
+  receive("disconnect");
+  snap();
+  friendlyLabel.click();
+  check(!picker.open, "stale prep");
+  sent.length = 0;
+}
+
+function testForms() {
+  start("druid");
+  const shifts = Object.keys(fixture.forms);
+  const buttons = () => [...document.querySelectorAll(".mg-tile")];
+  check(buttons().length === shifts.length && shifts.every(tile), "unshifted");
+  for (const [from, initial] of Object.entries(fixture.forms)) {
+    for (const [to, next] of Object.entries(fixture.forms)) {
+      if (from === to) continue;
+      receive("duel_snapshot", initial);
+      const old = Object.keys(fixture.options.abilities).find(id => fixture.options.abilities[id].requires_form === initial.you_form);
+      tile(old).click();
+      receive("duel_snapshot", next);
+      const expected = ["basic_attack", ...shifts.filter(id => id !== to),
+        ...Object.keys(fixture.options.abilities).filter(id => fixture.options.abilities[id].requires_form === next.you_form)];
+      check(!tile(old) && sendBtn.disabled && expected.every(tile) && buttons().length === expected.length, from + " to " + to);
+      buttons().forEach((button, i) => {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: String(i + 1) }));
+        check(button.classList.contains("is-selected") && !sent.length, "visible shortcut " + button.dataset.cmd);
+      });
+    }
+  }
+  receive("duel_snapshot", { ...fixture.forms.cat, friendly_cooldowns: { shred: 2 },
+    you: { ...fixture.forms.cat.you, energy: 0 } });
+  check(tile("shred").disabled && tile("shred").querySelector(".mg-cd").textContent === "2" &&
+    tile("claw").classList.contains("is-short"), "form cooldown and energy");
+  tile("tree").click();
+  sendBtn.click();
+  check(sent.length === 1 && sent[0].data.ability_id === "tree", "execute shift");
+  receive("disconnect");
+  receive("duel_role", "P1", "druid");
+  receive("duel_prep_options", fixture.options);
+  receive("duel_snapshot", { ...fixture.forms.cat, your_action: "tree" });
+  check(tile("tree").classList.contains("is-locked-in") && tile("claw").disabled, "restored form and acceptance");
+  sent.length = 0;
+}
+
 function testInput() {
   mode("buttons");
+  testPrep();
+  testForms();
   start("mage", "prep");
   cmdInput.value = "/class mage";
   sendBtn.click();
@@ -29,8 +144,9 @@ function testInput() {
     sent[1].data.items.weapon === "wand_of_fire" && sent[2].event === "duel_lock_in", "prep");
   sent.length = 0;
   for (const key of Object.keys(fixture.snapshots)) {
+    if (key === "druid") continue; // Covered for each form above.
     start(key);
-    const expected = Object.entries(fixture.abilities).filter(([, a]) =>
+    const expected = Object.entries(fixture.options.abilities).filter(([, a]) =>
       a.classes?.includes(key) && !a.tags.includes("passive"));
     check(expected.every(([cmd]) => tile(cmd)) && tile("basic_attack") &&
       document.querySelectorAll(".mg-tile").length === expected.length + 1, key + " catalog");
@@ -93,11 +209,12 @@ function testInput() {
   start("druid");
   reply(sent[4], "accepted");
   snap(4, { your_action: "fireball" });
+  receive("duel_snapshot", fixture.forms.bear);
   check(!tile("maul").disabled && sendBtn.disabled, "consecutive duels");
   tile("maul").click();
   sendBtn.click();
   reply(sent[5], "rejected");
-  tile("bear").click();
+  tile("cat").click();
   sendBtn.click();
   reply(sent[6], "duplicate", { ability_id: "pass_turn" });
   check(passBtn.disabled && passBtn.classList.contains("mg-selected"), "duplicate");

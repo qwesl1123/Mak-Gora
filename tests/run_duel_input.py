@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
 
-from harness import ABILITIES, CLASSES, SOCKETS, make_match
+from harness import ABILITIES, CLASSES, SOCKETS, MatchState, make_match, submit_turn
 from path_discovery import detect_duel_html_path
 
 
@@ -17,8 +17,18 @@ if __name__ == "__main__":
         match = make_match(key, "mage")
         match.room_id = key
         snapshots[key] = SOCKETS.snapshot_for(match, match.players[0])
+    forms = {}
+    for command in ("bear", "cat", "moonkin", "tree"):
+        match = make_match("druid", "mage")
+        match.room_id = "druid"
+        submit_turn(match, command, "pass_turn")
+        forms[command] = SOCKETS.snapshot_for(match, match.players[0])
+    prep = MatchState(room_id="prep", players=["p1", "p2"])
     fixture = Path(__file__).with_name("duel_input.js").read_text(encoding="utf-8")
-    data = json.dumps({"snapshots": snapshots, "abilities": ABILITIES})
+    data = json.dumps({
+        "snapshots": snapshots, "forms": forms, "prep": SOCKETS.snapshot_for(prep, "p1"),
+        "options": {"classes": CLASSES, "items": SOCKETS.ITEMS, "abilities": ABILITIES},
+    })
     html = html.replace("<script>", f"<script>const fixture = {data};\n{fixture}</script><script>", 1)
     for name in ("duel-mobile", "duel-input"):
         css = (static / "css" / f"{name}.css").read_text(encoding="utf-8")

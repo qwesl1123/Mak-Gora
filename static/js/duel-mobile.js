@@ -149,6 +149,7 @@
       const el = row ? row.querySelector(targets) : event.target.closest(targets);
       const previous = target;
       dismiss();
+      if (row?.matches('[aria-haspopup="dialog"]')) return;
       if (el && el !== previous) show(el, event);
     }, { signal });
     document.addEventListener("scroll", event => {

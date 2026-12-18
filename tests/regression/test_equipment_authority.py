@@ -276,6 +276,8 @@ def scenario_socket_equipment_updates_are_atomic() -> bool:
         ({"items": {"weapon": "leather_armor"}}, "cannot be equipped in the weapon slot"),
         ({"items": {"weapon": "rage_crystal"}}, "cannot be equipped in the weapon slot"),
         ({"items": {"weapon": "not_a_real_item"}}, "unknown item"),
+        ({"items": {"weapon": None}}, "item ids must be text"),
+        ({"items": {"weapon": ""}}, "unknown item"),
         ({"items": {"ring": "focus_charm"}}, "unknown equipment slot"),
         ({"items": ["thunderfury"]}, "equipment selections must be an object"),
         ({"items": {"weapon": 19}}, "item ids must be text"),
@@ -404,14 +406,19 @@ def scenario_legal_incremental_three_slot_prep_is_unchanged() -> bool:
         seed=7118,
     )
 
-    with _prep_handlers(match) as (socketio, _direct_emits):
+    with _prep_handlers(match) as (socketio, direct_emits):
         submit = socketio.handlers["duel_prep_submit"]
         lock_in = socketio.handlers["duel_lock_in"]
 
         SOCKETS.request.sid = p1_sid
         _call_socket_handler(submit, {"items": {"": "thunderfury"}})
         assert match.picks[p1_sid]["items"]["weapon"] == "thunderfury"
+        sid, event, snapshot, kwargs = direct_emits[-1]
+        assert (sid, event, kwargs) == (p1_sid, "duel_snapshot", {})
+        assert snapshot["you_items"]["weapon"] == SOCKETS.apply_item_fx_markup(SOCKETS.THUNDERFURY_NAME)
+        assert not snapshot["you_locked_in"] and not socketio.emitted
         _call_socket_handler(submit, {"class_id": "warrior"})
+        assert direct_emits[-1][2]["you_class"] == "Warrior (YOU)"
         assert match.picks[p1_sid]["items"]["weapon"] == "thunderfury"
         _call_socket_handler(submit, {"items": {"armor": "leather_armor"}})
         assert match.picks[p1_sid]["items"]["weapon"] == "thunderfury"
@@ -427,10 +434,14 @@ def scenario_legal_incremental_three_slot_prep_is_unchanged() -> bool:
 
         SOCKETS.request.sid = p2_sid
         _call_socket_handler(submit, {"class_id": "priest"})
+        other = direct_emits[-1][2]
+        assert other["enemy_class"] == "Unselected"
+        assert other["enemy_resource"]["id"] == "mp" and not any(other["enemy_items"].values())
 
         SOCKETS.request.sid = p1_sid
         _call_socket_handler(lock_in)
         assert match.phase == "prep"
+        assert direct_emits[-1][2]["you_locked_in"] and not socketio.emitted
         SOCKETS.request.sid = p2_sid
         _call_socket_handler(lock_in)
 
