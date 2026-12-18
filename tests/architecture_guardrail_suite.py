@@ -50,6 +50,8 @@ Guardrails implemented here:
 9. Test-runner status output: PASS/FAIL colors are interactive-TTY-only, while
    non-TTY, NO_COLOR, and TERM=dumb output preserves the exact plain wording.
 
+10. Combat-log producers and label helpers must not shorten participant SIDs.
+
 Design notes / limitations:
 
 * These checks are deliberately conservative. They catch the *obvious* bad
@@ -3251,7 +3253,33 @@ def guardrail_match_lifecycle_coordination() -> Tuple[bool, str]:
         "deadlines, and no lease/deferred-cleanup state."
     )
 
+def guardrail_combat_log_participant_identity() -> Tuple[bool, str]:
+    """Catch SID slices in log strings, label helpers and the viewer formatter."""
+    problems = []
+    for name in (*GAMEPLAY_FILE_BASENAMES, "combat_log.py", "sockets.py"):
+        path = _REPO_ROOT / name if name == "sockets.py" else _gameplay_file(name)
+        if not path or not path.is_file():
+            return False, f"Missing combat log source: {name}"
+        tree = ast.parse(_read(path))
+        parents = _build_parent_map(tree)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Subscript) or not isinstance(node.slice, ast.Slice):
+                continue
+            if not re.search(r"(?:^|[._])sid$", ast.unparse(node.value)):
+                continue
+            function = _ast_enclosing_function(node, parents)
+            statement = node
+            while not isinstance(statement, ast.stmt):
+                statement = parents[statement]
+            if (function in {"participant_ref", "sid_token", "_combat_log_payload"}
+                    or "label" in function or "log" in function
+                    or re.search(r"log|label|participant_ref", ast.unparse(statement))):
+                problems.append(f"{name}:{node.lineno} use participant_ref() with the full SID")
+    return not problems, "; ".join(problems) or "Combat log labels use complete identities."
+
+
 _GUARDRAILS: Tuple[Tuple[str, Callable[[], Tuple[bool, str]]], ...] = (
+    ("guardrail_combat_log_participant_identity", guardrail_combat_log_participant_identity),
     ("guardrail_match_lifecycle_coordination", guardrail_match_lifecycle_coordination),
     ("guardrail_player_resource_writes", guardrail_player_resource_writes),
     ("guardrail_damage_resource_gains_post_damage", guardrail_damage_resource_gains_post_damage),

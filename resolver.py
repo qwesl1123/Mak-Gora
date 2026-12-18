@@ -3,6 +3,7 @@ import json
 import math
 from dataclasses import dataclass, field
 from typing import Dict, Any, List, Optional, Tuple, Callable, Mapping, TypedDict
+from .combat_log import participant_ref
 from .models import MatchState, PlayerState, PlayerBuild, Resources, PetState, combat_totals_entry, new_combat_totals
 from .damage_events import PassiveDamageEvent, make_queued_damage_event
 from .periodic_items import EQUIPMENT_SLOT_ORDER, resolve_periodic_item_stage
@@ -243,10 +244,11 @@ class PlayerHealingApplicationResult(TypedDict, total=False):
     damage_data: DamageApplicationResult
 
 
-def _player_healing_recipient_label(recipient: PlayerState | PetState) -> str:
+def _entity_log_label(recipient: PlayerState | PetState, *, include_pet_id: bool = False) -> str:
     if isinstance(recipient, PlayerState):
-        return sid_token(recipient.sid)
-    return f"{sid_token(recipient.owner_sid)}'s {recipient.name} ({recipient.id})"
+        return participant_ref(recipient.sid)
+    label = f"{participant_ref(recipient.owner_sid)}'s {recipient.name}"
+    return f"{label} ({recipient.id})" if include_pet_id else label
 
 
 def format_mindgames_twisted_healing_log(
@@ -301,7 +303,7 @@ def resolve_player_produced_healing(
     """
 
     requested = max(0, int(requested_amount or 0))
-    final_label = recipient_label or _player_healing_recipient_label(recipient)
+    final_label = recipient_label or _entity_log_label(recipient, include_pet_id=True)
     result: PlayerHealingApplicationResult = {
         "requested_healing": requested,
         "healing_gained": 0,
@@ -334,7 +336,7 @@ def resolve_player_produced_healing(
         producer,
         recipient,
         requested,
-        final_label,
+        recipient.sid if isinstance(recipient, PlayerState) else final_label,
         f"Mindgames-twisted {source_name}",
         mindgames_flip_damage=False,
         damage_instances=[requested],
@@ -543,7 +545,6 @@ def _break_effects_and_collect_labels(
 def _resolve_target_post_damage_reactions_stage(
     *,
     target_entity: PlayerState | PetState,
-    target_label: str,
     hp_damage: int,
     is_player_entity: bool,
     source_ability_name: str,
@@ -569,9 +570,9 @@ def _resolve_target_post_damage_reactions_stage(
             source_ability_name=source_ability_name,
         )
         if was_stealthed and not is_stealthed(target_entity):
-            deferred_stealth_break_logs.append(f"{sid_token(target_label)} stealth broken by {source_ability_name}.")
+            deferred_stealth_break_logs.append(f"{participant_ref(target_entity.sid)} stealth broken by {source_ability_name}.")
         for effect_name in broken_effects:
-            deferred_break_on_damage_logs.append(f"{effect_name} on {sid_token(target_label)} breaks on damage.")
+            deferred_break_on_damage_logs.append(f"{effect_name} on {participant_ref(target_entity.sid)} breaks on damage.")
         if current_form_id(target_entity) == "bear_form":
             grant_resource(target_entity, "rage", hp_damage)
         return
@@ -581,7 +582,7 @@ def _resolve_target_post_damage_reactions_stage(
         source_ability_name=source_ability_name,
     )
     for effect_name in broken_effects:
-        deferred_break_on_damage_logs.append(f"{effect_name} on {target_entity.name} breaks on damage.")
+        deferred_break_on_damage_logs.append(f"{effect_name} on {_entity_log_label(target_entity)} breaks on damage.")
 
 
 def _resolve_actor_post_damage_reactions_stage(
@@ -615,7 +616,7 @@ def _resolve_actor_post_damage_reactions_stage(
         if healing_result.get("twisted_by_mindgames"):
             log.append(str(healing_result.get("log") or ""))
         elif gained > 0:
-            log.append(f"{sid_token(actor_sid)} heals {gained} HP from {source_name}.")
+            log.append(f"{participant_ref(actor_sid)} heals {gained} HP from {source_name}.")
 
     if ability_id == "death" and target.res.hp > 0 and dealt > 0:
         backlash = int(dealt * 1.0)
@@ -633,7 +634,7 @@ def _resolve_actor_post_damage_reactions_stage(
                 allow_redirect=False,
                 source_kind=DAMAGE_SOURCE_SELF,
             )
-            log.append(f"{sid_token(actor_sid)} suffers {backlash} backlash from Shadow Word: Death.")
+            log.append(f"{participant_ref(actor_sid)} suffers {backlash} backlash from Shadow Word: Death.")
 
     lifesteal = float(ability.get("heal_from_damage", 0) or 0)
     if dealt > 0 and lifesteal > 0 and actor.res:
@@ -652,7 +653,7 @@ def _resolve_actor_post_damage_reactions_stage(
         if healing_result.get("twisted_by_mindgames"):
             log.append(str(healing_result.get("log") or ""))
         elif gained > 0:
-            log.append(f"{sid_token(actor_sid)} drains {gained} life.")
+            log.append(f"{participant_ref(actor_sid)} drains {gained} life.")
 
     # Damage-based resource gains resolve here, after the primary hit AND every
     # queued proc / strike-again event has actually landed, so ``dealt`` reflects
@@ -706,7 +707,7 @@ def _apply_effect_entries_stage(
     def format_entry_log(message: str | None) -> str | None:
         if not isinstance(message, str):
             return message
-        return message.replace("{actor}", sid_token(actor.sid))
+        return message.replace("{actor}", participant_ref(actor.sid))
 
     if pre_log_parts is None:
         pre_log_parts = []
@@ -729,7 +730,7 @@ def _apply_effect_entries_stage(
             if removed > 0:
                 school = entry.get("school")
                 school_text = f" {school}" if school else ""
-                log_parts.append(f"{sid_token(actor.sid)} dispels {removed}{school_text} effects.")
+                log_parts.append(f"{participant_ref(actor.sid)} dispels {removed}{school_text} effects.")
             continue
         effect_id = entry.get("id")
         if not effect_id:
@@ -782,7 +783,7 @@ def _apply_effect_entries_stage(
                 for removed_target in removed_targets:
                     extra_log_parts.append(
                         str(removed_log_template).format(
-                            target=sid_token(removed_target.sid) if isinstance(removed_target, PlayerState) else getattr(removed_target, "name", "Target"),
+                            target=_entity_log_label(removed_target),
                             effect=effect_name(effect_id) if effect_id else "Effect",
                             source_ability=ability.get("name") or "Effect",
                         )
@@ -1331,7 +1332,7 @@ def _handle_kill_command_special(ctx: SpecialAbilityHandlerContext) -> Dict[str,
     if healing_result.get("twisted_by_mindgames"):
         ctx.log_parts.append(str(healing_result.get("log") or ""))
         if healing_result.get("pet_defeated"):
-            ctx.extra_log_parts.append(f"{pet.name} dies.")
+            ctx.extra_log_parts.append(f"{_entity_log_label(pet)} dies.")
     else:
         ctx.log_parts.append(f"Heals {pet.name} for {healed} HP.")
     ctx.set_cooldown(ctx.actor, ctx.ability_id, ctx.ability)
@@ -1845,7 +1846,7 @@ def resolve_end_of_turn_stage(
             str(
                 event.get("recipient_label")
                 or healing_result.get("recipient_label")
-                or sid_token(producer_sid)
+                or participant_ref(producer_sid)
             ),
             str(event.get("normal_log_source_name") or source_name),
             recovered_parts,
@@ -1883,7 +1884,7 @@ def resolve_end_of_turn_stage(
         end_summary = end_of_turn(
             ps,
             match.log,
-            sid_token(sid),
+            participant_ref(sid),
             resolve_player_produced_healing=resolve_player_produced_healing,
         )
         for source in end_summary.get("damage_sources", []):
@@ -1915,7 +1916,7 @@ def resolve_end_of_turn_stage(
                 if healing_result.get("twisted_by_mindgames"):
                     match.log.append(str(healing_result.get("log") or ""))
                 elif gained > 0:
-                    match.log.append(f"{sid_token(source_sid)} heals {gained} HP from {source_name}.")
+                    match.log.append(f"{participant_ref(source_sid)} heals {gained} HP from {source_name}.")
 
         # Marked player HoTs are collected by effects.end_of_turn() but applied
         # here, after every incoming champion DoT packet and its damage-derived
@@ -1945,7 +1946,8 @@ def resolve_end_of_turn_stage(
             pet = owner.pets.get(pet_id)
             if not pet or pet.hp <= 0:
                 continue
-            pet_summary = end_of_turn_pet(pet, match.log, pet.name)
+            pet_label = _entity_log_label(pet)
+            pet_summary = end_of_turn_pet(pet, match.log, pet_label)
             apply_pet_resource_regen(pet)
             # Pet HoT/regen ticks are pet-produced healing: credit the owner's
             # pet_healing/pet_overhealing buckets exactly once, never the
@@ -1974,9 +1976,7 @@ def resolve_end_of_turn_stage(
                         source.get("mindgames_player_produced")
                         and has_effect(source_ps, "mindgames")
                     )
-                pet_target_label = (
-                    f"{sid_token(sid)}'s {pet.name} ({pet.id})"
-                )
+                pet_target_label = f"{pet_label} ({pet.id})"
                 dealt = apply_damage(
                     source_ps,
                     pet,
@@ -1995,7 +1995,7 @@ def resolve_end_of_turn_stage(
                     dealt.get("mindgames_healing", 0) or 0
                 )
                 if damage > 0:
-                    match.log.append(f"{pet.name} suffers {damage} damage from {source.get('effect_name') or 'DoT'}.")
+                    match.log.append(f"{pet_label} suffers {damage} damage from {source.get('effect_name') or 'DoT'}.")
                     totals = combat_totals_entry(match.combat_totals, source_sid)
                     totals["damage"] += damage
                 elif converted_healing > 0:
@@ -2042,7 +2042,7 @@ def resolve_end_of_turn_stage(
                     source_name="Ancestral Guidance Shield",
                     effect_id="ancestral_guidance_shield",
                 )
-                match.log.append(f"{sid_token(sid)} gains {guidance_absorb} absorb from Ancestral Guidance.")
+                match.log.append(f"{participant_ref(sid)} gains {guidance_absorb} absorb from Ancestral Guidance.")
         if absorb_total(ps) > 0:
             current_int = max(0, int(ps.stats.get("int", 0) or 0))
             heal_value = int(ps.res.hp_max * 0.03)
@@ -2075,11 +2075,11 @@ def resolve_end_of_turn_stage(
                         healing_result.get("overhealing", 0) or 0
                     )
                     if gained > 0:
-                        match.log.append(f"{sid_token(sid)} restores {gained} HP from Ancestral Knowledge.")
+                        match.log.append(f"{participant_ref(sid)} restores {gained} HP from Ancestral Knowledge.")
                         totals["healing"] += int(gained)
             int_gain = max(1, int(current_int * 0.03))
             ps.stats["int"] = current_int + int_gain
-            match.log.append(f"{sid_token(sid)} gains +{int_gain} Intellect from Ancestral Knowledge.")
+            match.log.append(f"{participant_ref(sid)} gains +{int_gain} Intellect from Ancestral Knowledge.")
 
     # end_of_turn: periodic_item_stage
     periodic_activations = resolve_periodic_item_stage(
@@ -2169,10 +2169,6 @@ def resolve_damage_modification_stage(
     return modified_damage
 
 
-def sid_token(sid: str) -> str:
-    return sid[:5]
-
-
 def effect_name(effect_id: str) -> str:
     return effect_id.replace("_", " ").title()
 
@@ -2233,7 +2229,7 @@ def resolve_action_denial_stage(
     return {
         "damage": 0,
         "healing": 0,
-        "log": f"{sid_token(actor_sid)} tries to use {ability['name']} but {reason_text}.",
+        "log": f"{participant_ref(actor_sid)} tries to use {ability['name']} but {reason_text}.",
     }
 
 
@@ -2272,7 +2268,7 @@ def resource_failure_log(actor_sid: str, ability_name: str, resource_key: str) -
     resource_name = str(resource_key or "resource").replace("_", " ").lower()
     if resource_name == "mp":
         resource_name = "mana"
-    return f"{sid_token(actor_sid)} tried to use {ability_name} but didn't have enough {resource_name}"
+    return f"{participant_ref(actor_sid)} tried to use {ability_name} but didn't have enough {resource_name}"
 
 
 def has_circle(ps: PlayerState) -> bool:
@@ -2351,25 +2347,25 @@ def ability_selection_error(
     """Read only combat state. Private feedback and historical logs share the same gates."""
     ability = ABILITIES.get(ability_id)
     if not ability:
-        return "Unknown ability." if private else f"{sid_token(actor.sid)} fumbles (unknown ability)."
+        return "Unknown ability." if private else f"{participant_ref(actor.sid)} fumbles (unknown ability)."
 
     name = ability["name"]
     allowed_classes = ability.get("classes")
     if allowed_classes and actor.build.class_id not in allowed_classes:
-        return f"Your class cannot use {name}." if private else f"{sid_token(actor.sid)} cannot use {name}."
+        return f"Your class cannot use {name}." if private else f"{participant_ref(actor.sid)} cannot use {name}."
 
     if is_on_cooldown(actor, ability_id, ability):
         if private:
             remaining = cooldown_remaining(actor, ability_id, ability)
             unit = "turn" if remaining == 1 else "turns"
             return f"{name} is on cooldown ({remaining} {unit} remaining)."
-        return f"{sid_token(actor.sid)} tried to use {name} but it is on cooldown."
+        return f"{participant_ref(actor.sid)} tried to use {name} but it is on cooldown."
 
     form = ability.get("requires_form")
     if form and current_form_id(actor) != form:
         if private:
             return f"{name} requires {effect_name(form)}."
-        return f"{class_display_name(actor.build.class_id)} tried to use {name} but wasn't in {effect_name(form)}."
+        return f"{participant_ref(actor.sid)} tried to use {name} but wasn't in {effect_name(form)}."
 
     effect = ability.get("requires_effect")
     if effect and not has_effect(actor, effect):
@@ -2400,7 +2396,7 @@ def ability_selection_error(
     if ability.get("requires_active_pet") and _active_live_pet(actor) is None:
         if private:
             return f"{name} requires an active pet."
-        return f"{sid_token(actor.sid)} tried to cast {name} but had no active pet."
+        return f"{participant_ref(actor.sid)} tried to cast {name} but had no active pet."
 
     summon_id = ability.get("summon_pet_id")
     if summon_id and summon_cap_reached(actor, summon_id):
@@ -2499,7 +2495,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             continue
         can_pay, _ = can_pay_costs(ps, astral_shift_ability.get("cost", {}))
         if can_pay:
-            match.log.append(f"{sid_token(sid)} can use Astral Shift!")
+            match.log.append(f"{participant_ref(sid)} can use Astral Shift!")
 
     def break_on_damage_effect_name(effect: Dict[str, Any]) -> str:
         source_ability_name = effect.get("source_ability_name")
@@ -2580,11 +2576,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return grant_player_resource(player, resource, base_amount)
         return grant_player_resource(player, resource, base_amount, challenger_mode=challenger_mode)
 
-    def entity_log_label(target: PlayerState | PetState) -> str:
-        if isinstance(target, PlayerState):
-            return sid_token(target.sid)
-        return getattr(target, "name", "Target")
-
     def target_immune_log(log_parts: list) -> None:
         log_parts.append("Target is immune!")
 
@@ -2611,7 +2602,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             pet = target_entity.pets.get(pet_id) if pet_id else None
             if pet and pet.hp > 0:
                 redirected_pet_name = pet.name
-                owner_label = sid_token(target_entity.sid)
+                owner_label = participant_ref(target_entity.sid)
                 pet_label = f"{owner_label}'s {pet.name}"
                 redirect_log = f"{pet.name} intercepts {source_ability_name} for {owner_label}."
                 return pet, pet_label, False, redirected_pet_name, redirect_log
@@ -2736,9 +2727,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 source_name=ability.get("name") or "Shield",
             )
 
-        class_name = class_display_name(actor.build.class_id, default="Actor")
         source_name = ability.get("name") or "ability"
-        log_parts.append(f"{class_name} sacrifices {sacrificed_hp} HP and gains {absorb_value} absorb from {source_name}.")
+        log_parts.append(f"{participant_ref(actor.sid)} sacrifices {sacrificed_hp} HP and gains {absorb_value} absorb from {source_name}.")
 
     def is_offensive_action(ability: Dict[str, Any]) -> bool:
         if "pass" in (ability.get("tags") or []):
@@ -2918,7 +2908,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         if pet.id in owner.pets:
             del owner.pets[pet.id]
         if emit_log:
-            match.log.append(f"{pet.name} dies.")
+            match.log.append(f"{_entity_log_label(pet)} dies.")
 
     def summon_pet_from_template(actor: PlayerState, template_id: str) -> tuple[PetState | None, bool, str | None]:
         template = PETS.get(template_id, {})
@@ -3054,16 +3044,15 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     def resolve_player_damage_pre_resolution_protection(
         target_entity: PlayerState,
         *,
-        target_label: str,
         damage_school: str,
     ) -> bool:
         if is_immune_all(target_entity):
             return True
         if has_flag(target_entity, "cycloned"):
-            match.log.append(f"{sid_token(target_label)} is cycloned and takes no damage.")
+            match.log.append(f"{participant_ref(target_entity.sid)} is cycloned and takes no damage.")
             return True
         if damage_school == "magical" and has_effect(target_entity, "cloak_of_shadows"):
-            match.log.append(f"{sid_token(target_label)} is immune to magical harm under Cloak of Shadows.")
+            match.log.append(f"{participant_ref(target_entity.sid)} is immune to magical harm under Cloak of Shadows.")
             return True
         return False
 
@@ -3144,17 +3133,17 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 return {
                     "damage": 0,
                     "healing": 0,
-                    "log": f"{sid_token(actor_sid)} tries to use {ability['name']} but {reason_text}.",
+                    "log": f"{participant_ref(actor_sid)} tries to use {ability['name']} but {reason_text}.",
                 }
 
         if attack_disabled(actor, ability):
             return {
                 "damage": 0,
                 "healing": 0,
-                "log": f"{sid_token(actor_sid)} cannot attack while {flag_source_name(actor, 'disable_attacks')} is active.",
+                "log": f"{participant_ref(actor_sid)} cannot attack while {flag_source_name(actor, 'disable_attacks')} is active.",
             }
 
-        log_parts = [f"{sid_token(actor_sid)} uses {weapon_name} to cast {ability['name']}."]
+        log_parts = [f"{participant_ref(actor_sid)} uses {weapon_name} to cast {ability['name']}."]
         extra_logs: list[Any] = []
         pre_log_parts: list[str] = []
 
@@ -3343,7 +3332,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 incoming = per_target + (1 if index < remainder else 0)
                 if incoming <= 0:
                     continue
-                pet_label = f"{sid_token(target_sid)}'s {pet.name}"
+                pet_label = f"{participant_ref(target_sid)}'s {pet.name}"
                 # Preserve legacy overkill accounting for ordinary damage while
                 # letting Mindgames convert the complete committed split packet.
                 packet_for_pipeline = (
@@ -3820,14 +3809,14 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                         if effect.get("separate_log"):
                             did_grant = apply_effect_by_id(actor, effect_id)
                             if did_grant and effect.get("log"):
-                                pre_log_parts.append(str(effect["log"]).replace("{actor}", sid_token(actor_sid)))
+                                pre_log_parts.append(str(effect["log"]).replace("{actor}", participant_ref(actor_sid)))
                         else:
                             apply_effect_by_id(
                                 actor,
                                 effect_id,
                                 log=match.log if effect.get("log") else None,
-                                label=sid_token(actor_sid),
-                                log_message=str(effect.get("log")).replace("{actor}", sid_token(actor_sid)) if effect.get("log") else None,
+                                label=participant_ref(actor_sid),
+                                log_message=str(effect.get("log")).replace("{actor}", participant_ref(actor_sid)) if effect.get("log") else None,
                             )
                 for entry in ability.get("self_effects_on_hit", []) or []:
                     if not entry.get("id"):
@@ -3843,7 +3832,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                         overrides={"duration": int(entry["duration"])} if entry.get("duration") is not None else None,
                     )
                     if did_grant and entry.get("log"):
-                        pre_log_parts.append(str(entry["log"]).replace("{actor}", sid_token(actor_sid)))
+                        pre_log_parts.append(str(entry["log"]).replace("{actor}", participant_ref(actor_sid)))
                 for entry in ability.get("target_effects_on_hit", []) or []:
                     effect_id = entry.get("id")
                     if not effect_id:
@@ -4099,7 +4088,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         ability_id = action.get("ability_id")
         ability = ABILITIES.get(ability_id)
         if not ability:
-            return {"damage": 0, "log": f"{sid_token(actor_sid)} fumbles (unknown ability).", "resolved": True}
+            return {"damage": 0, "log": f"{participant_ref(actor_sid)} fumbles (unknown ability).", "resolved": True}
 
         denial = resolve_action_denial_stage(
             actor_sid,
@@ -4293,7 +4282,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         if actor.build and actor.build.items:
             weapon_id = actor.build.items.get("weapon")
         weapon_name = ITEMS.get(weapon_id, {}).get("name", "their bare hands")
-        log_parts = [f"{sid_token(actor_sid)} uses {weapon_name} to cast {ability['name']}."]
+        log_parts = [f"{participant_ref(actor_sid)} uses {weapon_name} to cast {ability['name']}."]
         extra_logs: list[Any] = []
 
         incoming_lock = incoming_immediate_stun.get(actor_sid, False) and not outgoing_immediate_stun.get(actor_sid, False)
@@ -4523,7 +4512,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             healed_label = str(dealt_data.get("mindgames_healing_target_label") or "")
             if not healed_label:
                 healed_sid = dealt_data.get("mindgames_healing_target_sid")
-                healed_label = sid_token(str(healed_sid)) if healed_sid else "the target"
+                healed_label = participant_ref(str(healed_sid)) if healed_sid else "the target"
             return f" Mindgames flips {flipped_heal} damage into healing; {healed_label} restores {gained} HP."
         return ""
 
@@ -4587,7 +4576,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         if is_player_target:
             if resolve_player_damage_pre_resolution_protection(
                 target,
-                target_label=target_sid,
                 damage_school=normalized_school,
             ):
                 return _empty_damage_result(
@@ -4661,13 +4649,13 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             # drives healing/overhealing totals and the flip-log wording.
             if is_player_target:
                 actual_gained = apply_player_healing(target, incoming)
-                healing_target_label = sid_token(target.sid)
+                healing_target_label = participant_ref(target.sid)
                 fallback_caster_sid = target.sid
             else:
                 hp_before = int(target.hp)
                 target.hp = min(int(target.hp_max), hp_before + incoming)
                 actual_gained = int(target.hp) - hp_before
-                healing_target_label = str(target_sid or f"{sid_token(target.owner_sid)}'s {target.name}")
+                healing_target_label = target_sid or _entity_log_label(target)
                 fallback_caster_sid = target.owner_sid
             # Credit the conversion to the player who applied Mindgames: the
             # debuff on the damage source carries its caster's source_sid. Fall
@@ -4706,7 +4694,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         )
         _resolve_target_post_damage_reactions_stage(
             target_entity=target,
-            target_label=target_sid,
             hp_damage=total_remaining,
             is_player_entity=is_player_target,
             source_ability_name=source_ability_name,
@@ -4818,7 +4805,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         pet_targets = [entity for kind, entity in aoe_targets if kind == "pet"]
         alive_imp_ids = [pet.id for pet in pet_targets if pet and pet.hp > 0 and pet.template_id == "imp"]
         imp_ordinal_by_id = {pid: idx + 1 for idx, pid in enumerate(alive_imp_ids)}
-        target_owner_name = sid_token(target_sid)
+        target_owner_name = participant_ref(target_sid)
         instances = damage_instances or [incoming]
 
         for target_kind, target_entity in aoe_targets:
@@ -4924,7 +4911,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         enemy = match.state[enemy_sid]
         skip_champion, untargetable_log = aoe_untargetable_resolution(enemy)
         if untargetable_log and untargetable_log.startswith("Target "):
-            untargetable_log = f"{sid_token(enemy_sid)} {untargetable_log[len('Target '):] }"
+            untargetable_log = f"{participant_ref(enemy_sid)} {untargetable_log[len('Target '):] }"
         # Shield of Vengeance is intentionally flat reflected/exploded damage based
         # on the absorbed amount, not actor-owned outgoing damage, so Challenger
         # Might/Wrath and similar outgoing modifiers do not scale this explosion.
@@ -4936,8 +4923,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             "magical",
             "holy",
             mindgames_flip_damage=bool(has_effect(owner, "mindgames")),
-            champion_log_template=f"Shield of Vengeance hits {sid_token(enemy_sid)} for __DMG_0__ damage.",
-            champion_immune_log=untargetable_log or f"{sid_token(enemy_sid)} is immune to Shield of Vengeance explosion.",
+            champion_log_template=f"Shield of Vengeance hits {participant_ref(enemy_sid)} for __DMG_0__ damage.",
+            champion_immune_log=untargetable_log or f"{participant_ref(enemy_sid)} is immune to Shield of Vengeance explosion.",
             skip_champion=skip_champion,
             resolve_non_player_mitigation=False,
             source_kind=DAMAGE_SOURCE_ABSORB_EXPLOSION,
@@ -4982,7 +4969,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             source_kind=source_kind,
         )
         formatted = format_damage_log(
-            f"{sid_token(target_sid)} suffers __DMG_0__ damage from {dot_name}.",
+            f"{participant_ref(target_sid)} suffers __DMG_0__ damage from {dot_name}.",
             dealt_data,
         )
         formatted = f"{formatted}{mindgames_flip_suffix(dealt_data)}"
@@ -5047,11 +5034,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             totals = combat_totals_entry(match.combat_totals, sid)
             totals["damage"] += dealt_amount
 
-    def combatant_label(sid: str) -> str:
-        ps = match.state[sid]
-        class_id = (ps.build.class_id or "").strip().lower()
-        return class_display_name(class_id) if class_id else sid_token(sid)
-
     def apply_direct_damage_dot(
         actor_sid: str,
         target_sid: str,
@@ -5059,7 +5041,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         damage_data: Dict[str, Any],
         *,
         target_entity: Any | None = None,
-        target_label: str | None = None,
     ) -> None:
         ability = ABILITIES.get(result.get("ability_id", ""), {})
         dot_data = ability.get("dot") or {}
@@ -5124,7 +5105,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             # Attached action DoTs are player-produced. Pet upkeep uses this
             # marker to avoid inferring eligibility from a pet owner's state.
             applied_dot["mindgames_player_produced"] = True
-        resolved_target_label = target_label or sid_token(target_sid)
+        resolved_target_label = _entity_log_label(target)
         if dot_id == "dragon_roar_bleed":
             match.log.append(f"Dragon Roar applies bleed on {resolved_target_label}.")
         elif dot_id == "wildfire_burn":
@@ -5132,7 +5113,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             match.log.append(f"Wildfire Bomb {verb} Wildfire Burn on {resolved_target_label}.")
         else:
             verb = "refreshes" if refreshed else "applies"
-            match.log.append(f"{sid_token(actor_sid)} {verb} {effect_name(dot_id)} for {tick_damage} per turn.")
+            match.log.append(f"{participant_ref(actor_sid)} {verb} {effect_name(dot_id)} for {tick_damage} per turn.")
 
     def append_extra_logs(actor_sid: str, target_sid: str, result: Dict[str, Any]) -> None:
         for entry in result.get("extra_logs", []) or []:
@@ -5180,7 +5161,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         target_sid: str,
         result: Dict[str, Any],
         dealt_data: Dict[str, Any],
-        target_label: str,
     ) -> None:
         result_log = format_damage_log(result["log"], dealt_data)
         result_log = f"{result_log}{mindgames_flip_suffix(dealt_data)}"
@@ -5193,11 +5173,10 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             target_sid,
             result,
             dealt_data,
-            target_label=target_label,
         )
 
-    finalize_actor_result(sids[0], sids[1], result1, dealt1_data, combatant_label(sids[1]))
-    finalize_actor_result(sids[1], sids[0], result2, dealt2_data, combatant_label(sids[0]))
+    finalize_actor_result(sids[0], sids[1], result1, dealt1_data)
+    finalize_actor_result(sids[1], sids[0], result2, dealt2_data)
 
     if result1.get("deferred"):
         result1 = resolve_action(sids[0], sids[1], a1)
@@ -5237,19 +5216,16 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             totals["damage"] += pet_damage
             total_dealt_by_actor[actor_sid] = int(total_dealt_by_actor.get(actor_sid, 0) or 0) + pet_damage
         if ability.get("dot"):
-            enemy_label = combatant_label(target_sid)
             for pet_hit in aoe_result.get("pet_hits", []):
                 pet = pet_hit.get("pet")
                 if not pet:
                     continue
-                pet_label = f"{enemy_label}'s {pet.name}"
                 apply_direct_damage_dot(
                     actor_sid,
                     target_sid,
                     result,
                     pet_hit.get("damage_data", {}),
                     target_entity=pet,
-                    target_label=pet_label,
                 )
 
     for actor_sid, target_sid, result in ((sids[0], sids[1], result1), (sids[1], sids[0], result2)):
@@ -5312,7 +5288,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 continue
             ok, _ = can_pay_costs(ps, execute_ability.get("cost", {}))
             if ok:
-                match.log.append(f"{sid_token(sid)} Can Use Execute!")
+                match.log.append(f"{participant_ref(sid)} Can Use Execute!")
 
     death_ability = ABILITIES.get("death", {})
     death_threshold = 0.2
@@ -5331,7 +5307,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 continue
             ok, _ = can_pay_costs(ps, death_ability.get("cost", {}))
             if ok:
-                match.log.append(f"{sid_token(sid)} Shadow Word: Death Damage will be Doubled!")
+                match.log.append(f"{participant_ref(sid)} Shadow Word: Death Damage will be Doubled!")
 
     match.log.extend(deferred_break_on_damage_logs)
 
@@ -5349,10 +5325,10 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         )
         if p1_alive and not p2_alive:
             match.winner = sids[0]
-            match.log.append(f"{sid_token(sids[0])} wins the duel.")
+            match.log.append(f"{participant_ref(sids[0])} wins the duel.")
         elif p2_alive and not p1_alive:
             match.winner = sids[1]
-            match.log.append(f"{sid_token(sids[1])} wins the duel.")
+            match.log.append(f"{participant_ref(sids[1])} wins the duel.")
         else:
             match.winner = None
             match.log.append("Double KO. No winner.")
@@ -5360,6 +5336,19 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     match.submitted.clear()
     match.turn += 1
     match.last_resolved_key = payload_key
+
+
+def _debug_summon_imps(match: MatchState, enemy_ability: str) -> None:
+    """Set up three surviving targets for the AoE log checks only."""
+    owner, enemy = match.players
+    for _ in range(3):
+        match.state[owner].cooldowns["summon_imp"] = []
+        submit_action(match, owner, {"ability_id": "summon_imp"})
+        submit_action(match, enemy, {"ability_id": enemy_ability})
+        resolve_turn(match)
+    assert len(match.state[owner].pets) == 3
+    for pet in match.state[owner].pets.values():
+        pet.hp = pet.hp_max = 50
 
 
 def debug_simulate_swipe_aoe_on_imps() -> Dict[str, Any]:
@@ -5383,17 +5372,10 @@ def debug_simulate_swipe_aoe_on_imps() -> Dict[str, Any]:
     match.picks[p2] = PlayerBuild(class_id="druid")
     apply_prep_build(match)
 
-    scripted_turns = [
-        ({"ability_id": "summon_imp"}, {"ability_id": "bear"}),
-        ({"ability_id": "summon_imp"}, {"ability_id": "bear"}),
-        ({"ability_id": "summon_imp"}, {"ability_id": "bear"}),
-        ({"ability_id": "healthstone"}, {"ability_id": "swipe"}),
-    ]
-
-    for a1, a2 in scripted_turns:
-        submit_action(match, p1, a1)
-        submit_action(match, p2, a2)
-        resolve_turn(match)
+    _debug_summon_imps(match, "bear")
+    submit_action(match, p1, {"ability_id": "healthstone"})
+    submit_action(match, p2, {"ability_id": "swipe"})
+    resolve_turn(match)
 
     warlock = match.state[p1]
     assert len(warlock.pets) == 3, "Expected 3 imps after first swipe (no instant AoE removal)."
@@ -5404,14 +5386,9 @@ def debug_simulate_swipe_aoe_on_imps() -> Dict[str, Any]:
     assert all(hp < mx for hp, mx in zip(imp_hps, imp_max)), "Expected each imp to lose HP from Swipe."
 
     swipe_hits = [line for line in match.log if "Swipe hits" in line]
-    assert swipe_hits, "Expected Swipe per-target pet hit logs."
-    expected_order = [f"p1_imp_{idx}" for idx in (1, 2, 3)]
-    observed = []
-    for line in swipe_hits:
-        for pet_id in expected_order:
-            if f"({pet_id})" in line:
-                observed.append(pet_id)
-    assert observed[:3] == expected_order, "Expected deterministic pet hit order: imp_1, imp_2, imp_3."
+    assert len(swipe_hits) == 3
+    for ordinal, line in enumerate(swipe_hits, 1):
+        assert line.startswith(f"Swipe hits {participant_ref(p1)}'s Imp (imp{ordinal}) for "), line
 
     # Keep swiping with cooldown reset until at least one imp dies.
     # This validates removal only at hp <= 0 through damage application.
@@ -5419,10 +5396,10 @@ def debug_simulate_swipe_aoe_on_imps() -> Dict[str, Any]:
     for _ in range(20):
         druid = match.state[p2]
         druid.cooldowns["swipe"] = []
-        submit_action(match, p1, {"ability_id": "healthstone"})
+        submit_action(match, p1, {"ability_id": "pass_turn"})
         submit_action(match, p2, {"ability_id": "swipe"})
         resolve_turn(match)
-        if any("Imp dies." in line for line in match.log[-20:]):
+        if f"{participant_ref(p1)}'s Imp dies." in match.log[-20:]:
             imp_died = True
             break
 
@@ -5457,10 +5434,7 @@ def debug_simulate_swipe_vs_immune_champion_pets() -> Dict[str, Any]:
     match.picks[p2] = PlayerBuild(class_id="druid")
     apply_prep_build(match)
 
-    for _ in range(3):
-        submit_action(match, p1, {"ability_id": "summon_imp"})
-        submit_action(match, p2, {"ability_id": "bear"})
-        resolve_turn(match)
+    _debug_summon_imps(match, "bear")
 
     warlock = match.state[p1]
     assert len(warlock.pets) == 3, "Expected 3 imps before immune AoE test."
@@ -5487,12 +5461,9 @@ def debug_simulate_swipe_vs_immune_champion_pets() -> Dict[str, Any]:
     assert len(set(imp_deltas)) == 1, "Expected each imp to take the same AoE incoming damage."
 
     swipe_hits = [line for line in match.log if "Swipe hits" in line]
-    observed = []
-    for line in swipe_hits:
-        for pet_id in imp_ids:
-            if f"({pet_id})" in line:
-                observed.append(pet_id)
-    assert observed[:3] == imp_ids, "Expected deterministic pet hit order."
+    assert len(swipe_hits) == 3
+    for ordinal, line in enumerate(swipe_hits, 1):
+        assert line.startswith(f"Swipe hits {participant_ref(p1)}'s Imp (imp{ordinal}) for "), line
 
     return {
         "champion_hp_before": hp_before,
@@ -5513,7 +5484,7 @@ def debug_simulate_aoe_normalization_suite() -> Dict[str, Any]:
     - Dragon Roar bleed is applied to champion and AoE-hit pets.
     """
 
-    # Scenario 1: Swipe + Dragon Roar both AoE, champion immunity doesn't block pet damage.
+    # Swipe tests champion immunity. Dragon Roar needs a susceptible champion for bleed.
     p1 = "p1_warlock"
     p2 = "p2_warrior"
     match = MatchState(room_id="debug_aoe_norm", players=[p1, p2], phase="combat", seed=9001)
@@ -5521,10 +5492,7 @@ def debug_simulate_aoe_normalization_suite() -> Dict[str, Any]:
     match.picks[p2] = PlayerBuild(class_id="warrior")
     apply_prep_build(match)
 
-    for _ in range(3):
-        submit_action(match, p1, {"ability_id": "summon_imp"})
-        submit_action(match, p2, {"ability_id": "pass_turn"})
-        resolve_turn(match)
+    _debug_summon_imps(match, "pass_turn")
 
     # Swap warrior to druid-like swipe cast via direct ability use is class-gated, so run Swipe with a druid actor in a separate match.
     p1s = "p1_warlock"
@@ -5533,10 +5501,7 @@ def debug_simulate_aoe_normalization_suite() -> Dict[str, Any]:
     swipe_match.picks[p1s] = PlayerBuild(class_id="warlock")
     swipe_match.picks[p2s] = PlayerBuild(class_id="druid")
     apply_prep_build(swipe_match)
-    for _ in range(3):
-        submit_action(swipe_match, p1s, {"ability_id": "summon_imp"})
-        submit_action(swipe_match, p2s, {"ability_id": "bear"})
-        resolve_turn(swipe_match)
+    _debug_summon_imps(swipe_match, "bear")
 
     warlock_swipe = swipe_match.state[p1s]
     apply_effect_by_id(warlock_swipe, "iceblock", overrides={"duration": 1})
@@ -5557,26 +5522,18 @@ def debug_simulate_aoe_normalization_suite() -> Dict[str, Any]:
     warrior = match.state[p2]
     warrior.stats["acc"] = 999
     warrior.res.rage = warrior.res.rage_max
-    apply_effect_by_id(warlock, "iceblock", overrides={"duration": 1})
     imp_ids = sorted(warlock.pets.keys())
     imp_before = {pid: warlock.pets[pid].hp for pid in imp_ids}
 
-    deltas = [0 for _ in imp_ids]
-    warlock_after = warlock
-    for _ in range(4):
-        warrior = match.state[p2]
-        warrior.res.rage = warrior.res.rage_max
-        warrior.cooldowns["dragon_roar"] = []
-        submit_action(match, p1, {"ability_id": "healthstone"})
-        submit_action(match, p2, {"ability_id": "dragon_roar"})
-        resolve_turn(match)
-        warlock_after = match.state[p1]
-        deltas = [imp_before[pid] - warlock_after.pets[pid].hp for pid in imp_ids if pid in warlock_after.pets]
-        if deltas and all(delta > 0 for delta in deltas):
-            break
-
+    submit_action(match, p1, {"ability_id": "healthstone"})
+    submit_action(match, p2, {"ability_id": "dragon_roar"})
+    resolve_turn(match)
+    warlock_after = match.state[p1]
+    deltas = [imp_before[pid] - warlock_after.pets[pid].hp for pid in imp_ids]
     assert deltas and all(delta > 0 for delta in deltas), "Dragon Roar should AoE damage all pets."
-    assert len(set(deltas)) == 1, "Dragon Roar should apply same AoE incoming damage to each pet."
+    # Each pet rolls a separate bleed tick, so compare direct hit logs, not net HP.
+    hits = [line for line in match.log if line.startswith(f"Dragon Roar hits {participant_ref(p1)}'s Imp ")]
+    assert len(hits) == 3 and len({line.rsplit(" for ", 1)[1] for line in hits}) == 1
     assert has_effect(warlock_after, "dragon_roar_bleed"), "Dragon Roar bleed should be on enemy champion."
 
     # Ensure bleed was also applied to pets.
@@ -5593,10 +5550,7 @@ def debug_simulate_aoe_normalization_suite() -> Dict[str, Any]:
     sov_match.picks[p2p] = PlayerBuild(class_id="paladin")
     apply_prep_build(sov_match)
 
-    for _ in range(3):
-        submit_action(sov_match, p1p, {"ability_id": "summon_imp"})
-        submit_action(sov_match, p2p, {"ability_id": "pass_turn"})
-        resolve_turn(sov_match)
+    _debug_summon_imps(sov_match, "pass_turn")
 
     wlk = sov_match.state[p1p]
     imp_ids_sov = sorted(wlk.pets.keys())
@@ -5620,22 +5574,20 @@ def debug_simulate_aoe_normalization_suite() -> Dict[str, Any]:
     assert sov_damaged_pets, "Shield of Vengeance explosion should damage enemy pets."
     assert wlk_after.res.hp == hp_before_sov, "Shield of Vengeance explosion should respect blink-like untargetability."
 
-    # Log-label regression checks: AoE fanout/champion lines should use sid[:5] tokens
-    # so snapshot formatting can render viewer-aware "(you)" names.
     dragon_roar_lines = [line for line in match.log if "Dragon Roar" in line]
-    assert any((f"Dragon Roar hits {p1[:5]}'s Imp (imp1)" in line) for line in dragon_roar_lines), (
-        "Dragon Roar pet fanout should reference sid token owner labels."
+    assert any((f"Dragon Roar hits {participant_ref(p1)}'s Imp (imp1)" in line) for line in dragon_roar_lines), (
+        "Dragon Roar pet fanout should identify owners by participant reference."
     )
 
-    sov_lines = [line for line in sov_match.log if "Shield of Vengeance" in line]
-    assert any(("Target returned to their dark ward — Miss." in line) for line in sov_lines), (
+    sov_lines = sov_match.log[sov_match.log.index("Shield of Vengeance explodes!"):]
+    assert any((f"{participant_ref(p1p)} returned to their dark ward — Miss." in line) for line in sov_lines), (
         "Shield of Vengeance explosion should log blink-like untargetable misses for the champion."
     )
-    assert not any((f"Shield of Vengeance hits {p1p[:5]} for" in line) for line in sov_lines), (
+    assert not any((f"Shield of Vengeance hits {participant_ref(p1p)} for" in line) for line in sov_lines), (
         "Shield of Vengeance champion hit should be skipped while blink-like untargetability is active."
     )
-    assert any((f"Shield of Vengeance hits {p1p[:5]}'s Imp (imp1)" in line) for line in sov_lines), (
-        "Shield of Vengeance pet fanout should reference sid token owner labels."
+    assert any((f"Shield of Vengeance hits {participant_ref(p1p)}'s Imp (imp1)" in line) for line in sov_lines), (
+        "Shield of Vengeance pet fanout should identify owners by participant reference."
     )
 
     return {

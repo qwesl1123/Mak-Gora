@@ -24,6 +24,7 @@ from harness import (
     run_turns,
     submit_turn,
 )
+from games.duel.engine.combat_log import participant_ref
 
 from .helpers import (
     _DEF_PASS,
@@ -305,7 +306,7 @@ def scenario_hunter_aimed_shot_raptor_pet_special() -> bool:
 
     submit_turn(match, "raptor_strike", _DEF_PASS)
     assert not _has_effect(hunter, "raptor_strike_proc"), "Raptor Strike should consume its proc"
-    assert f"{match.players[0][:5]} has Raptor Strike!" in match.log, "Aimed Shot proc log should use the actor sid token so snapshots can render Hunter(you)"
+    assert f"{participant_ref(match.players[0])} has Raptor Strike!" in match.log, "Aimed Shot proc log should use the actor reference so snapshots can render Hunter(you)"
     assert hunter.pending_pet_command is None, "Pet command should be consumed after the pet phase"
     latest_turn = match.log[match.log.index("Turn 3") + 1:]
     assert any("Frostsaber bites the target" in line for line in latest_turn), "Raptor Strike should force the pet special attack, not the basic melee"
@@ -379,7 +380,7 @@ def scenario_mindgames_redirect_heals_final_pet_entity() -> bool:
     assert match.combat_totals[warlock_sid]["damage"] == warlock_damage_before, "A converted redirected packet must credit zero attacker damage"
     assert match.combat_totals[hunter_sid]["healing"] - hunter_healing_before == boar_gained, "The Mindgames caster should receive the redirected pet's actual healing credit"
     assert any("Barrens Boar intercepts Drain Life" in line for line in turn_lines), "The existing redirect log should remain present"
-    assert any(f"{hunter_sid[:5]}'s Barrens Boar restores {boar_gained} HP." in line for line in turn_lines), "The conversion log should label the final pet entity, not store its name as a SID"
+    assert any(f"{participant_ref(hunter_sid)}'s Barrens Boar restores {boar_gained} HP." in line for line in turn_lines), "The conversion log should label the final pet entity, not store its name as a SID"
     return True
 
 
@@ -534,7 +535,7 @@ def scenario_hunter_pet_permanent_death() -> bool:
     submit_turn(match, _DEF_PASS, "dragon_roar")
     latest_turn = _turn_lines(match, match.turn)
     assert any("Dragon Roar hits" in line and "Emerald Serpent" in line for line in latest_turn), "AoE should hit the active hunter pet"
-    assert any(line == "Emerald Serpent dies." for line in latest_turn), "Lethal AoE damage should kill the pet immediately"
+    assert any(line == f"{participant_ref(hunter.sid)}'s Emerald Serpent dies." for line in latest_turn), "Lethal AoE damage should kill the pet immediately"
     assert hunter.dead_hunter_pets.get("emerald_serpent"), "Dead hunter pet should be marked permanently dead"
     serpent_memory = hunter.hunter_pet_memory.get("emerald_serpent") or {}
     assert serpent_memory.get("hp") == 0, "Permanent pet death should zero remembered HP"
@@ -1382,8 +1383,8 @@ def scenario_mindgames_astral_explosion_entity_packets() -> bool:
     converted_lines = [line for line in hit_lines if "Mindgames flips" in line]
     assert len(converted_lines) == 2, \
         "Each non-immune packet must emit exactly one canonical conversion suffix"
-    assert "Mindgames flips 11 damage into healing; p2_si's Injured Sprite restores 11 HP." in converted_lines[0]
-    assert "Mindgames flips 10 damage into healing; p2_si's Full Sprite restores 0 HP." in converted_lines[1]
+    assert f"Mindgames flips 11 damage into healing; {participant_ref(priest_sid)}'s Injured Sprite restores 11 HP." in converted_lines[0]
+    assert f"Mindgames flips 10 damage into healing; {participant_ref(priest_sid)}'s Full Sprite restores 0 HP." in converted_lines[1]
     assert not any(
         "Immune Sprite" in line and "Mindgames flips" in line
         for line in hit_lines
@@ -1410,7 +1411,7 @@ def scenario_mindgames_astral_explosion_entity_packets() -> bool:
         "The non-Mindgames control must preserve the exact split, remainder, and full packet logs"
     assert "a_injured" not in control_priest.pets, \
         "The 11-point packet must defeat the 4-HP pet"
-    assert sum(line == "Injured Sprite dies." for line in control.log[control_log_start:]) == 1, \
+    assert sum(line == f"{participant_ref(control_priest.sid)}'s Injured Sprite dies." for line in control.log[control_log_start:]) == 1, \
         "The overkilled pet must be defeated exactly once"
     assert control_pets["b_full"].hp == 40
     assert control_pets["c_immune"].hp == 30, \

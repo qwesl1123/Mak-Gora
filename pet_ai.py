@@ -1,5 +1,6 @@
 from typing import Callable
 
+from .combat_log import participant_ref
 from ..content.pets import PETS
 from .damage_types import DAMAGE_SOURCE_PET
 from .dice import roll
@@ -38,7 +39,7 @@ def _damage_after_reduction(
 
 
 def _pet_log(owner_sid, pet, action_text: str, result_text: str | None = None) -> str:
-    base = f"{_owner_label(owner_sid)}'s {pet.name} {action_text}"
+    base = f"{participant_ref(owner_sid)}'s {pet.name} {action_text}"
     if not result_text:
         return f"{base}."
     if result_text.startswith("for "):
@@ -55,10 +56,6 @@ def _template_action_text(pet, *, action_key: str | None = None, special_id: str
         action_data = (template.get(action_key) or {})
         return str(action_data.get("action_text") or fallback)
     return str(template.get("action_text") or fallback)
-
-
-def _owner_label(owner_sid: str) -> str:
-    return owner_sid[:5]
 
 
 def _resolve_special_overrides(pet, overrides: dict | None) -> dict:
@@ -371,7 +368,7 @@ def _run_shadowfiend_melee_mana(
         # Wrath's low-resource bonus applies and the log reflects the capped amount.
         restored = grant_player_resource(owner, "mp", 13)
         if restored > 0:
-            match.log.append(f"Shadowfiend restores {restored} mana for {_owner_label(owner_sid)}.")
+            match.log.append(f"Shadowfiend restores {restored} mana for {participant_ref(owner_sid)}.")
     if remaining > 0:
         totals = combat_totals_entry(match.combat_totals, owner_sid)
         totals["damage"] += remaining
@@ -490,7 +487,7 @@ def _run_mana_tide_totem_regen(
     # Wrath's low-resource bonus applies and the log reflects the capped amount.
     restored = grant_player_resource(owner, "mp", 10)
     if restored > 0:
-        match.log.append(f"{_owner_label(owner_sid)}'s Mana Tide Totem restores {restored} mana.")
+        match.log.append(f"{participant_ref(owner_sid)}'s Mana Tide Totem restores {restored} mana.")
 
 
 def _run_capacitor_totem_discharge(
@@ -513,13 +510,13 @@ def _run_capacitor_totem_discharge(
     if bool(getattr(pet, "_capacitor_primed", False)):
         return
     setattr(pet, "_capacitor_primed", True)
-    match.log.append(f"{_owner_label(owner_sid)}'s Capacitor Totem is charging.")
+    match.log.append(f"{participant_ref(owner_sid)}'s Capacitor Totem is charging.")
 
 
 def _resolve_capacitor_totem_discharge(owner, enemy, pet, owner_sid, enemy_sid, match) -> None:
     if not bool(getattr(pet, "_capacitor_primed", False)):
         setattr(pet, "_capacitor_primed", True)
-        match.log.append(f"{_owner_label(owner_sid)}'s Capacitor Totem is charging.")
+        match.log.append(f"{participant_ref(owner_sid)}'s Capacitor Totem is charging.")
         return
     apply_effect_by_id(
         enemy,
@@ -535,7 +532,7 @@ def _resolve_capacitor_totem_discharge(owner, enemy, pet, owner_sid, enemy_sid, 
             "capacitor_totem_stun",
             overrides={"duration": 2, "source_ability_name": "Capacitor Totem Stun"},
         )
-    match.log.append(f"{_owner_label(owner_sid)}'s Capacitor Totem discharges!")
+    match.log.append(f"{participant_ref(owner_sid)}'s Capacitor Totem discharges!")
     pet.hp = 0
 
 
@@ -659,7 +656,7 @@ def _run_pet_special(
             pet_gained = pet.hp - before_pet
             owner_gained = apply_player_healing(owner, heal_value)
             match.log.append(
-                f"{pet.name} restores {pet_gained} HP to itself and {owner_gained} HP to {_owner_label(owner_sid)}."
+                f"{pet.name} restores {pet_gained} HP to itself and {owner_gained} HP to {participant_ref(owner_sid)}."
             )
             totals = combat_totals_entry(match.combat_totals, owner_sid)
             totals["damage"] += remaining
@@ -715,7 +712,7 @@ def run_pet_phase(
                 continue
             reason = get_cant_act_reason(pet)
             if reason:
-                match.log.append(f"{_owner_label(owner_sid)}'s {pet.name} is {reason} and cannot act.")
+                match.log.append(f"{participant_ref(owner_sid)}'s {pet.name} is {reason} and cannot act.")
                 continue
 
             template = PETS.get(pet.template_id, {})
@@ -783,5 +780,5 @@ def cleanup_pets(match):
                     ps.hunter_pet_memory[pet.template_id] = {"hp": 0, "mp": 0, "energy": 0, "rage": 0}
                 if ps.active_pet_id == pet_id:
                     ps.active_pet_id = None
-                match.log.append(f"{pet.name} dies.")
+                match.log.append(f"{participant_ref(sid)}'s {pet.name} dies.")
                 del ps.pets[pet_id]

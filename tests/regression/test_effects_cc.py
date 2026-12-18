@@ -22,6 +22,7 @@ from harness import (
     run_turns,
     submit_turn,
 )
+from games.duel.engine.combat_log import participant_ref
 
 from .helpers import (
     _DEF_PASS,
@@ -570,19 +571,19 @@ def scenario_break_on_damage_logs_use_clean_wording_and_bottom_order() -> bool:
     submit_turn(match, "ring_of_ice", _DEF_PASS)
     submit_turn(match, "fireball", _DEF_PASS)
     latest_turn = _turn_lines(match, 2)
-    assert latest_turn[-1] == f"Ring of Ice on {match.players[1][:5]} breaks on damage.", "Ring of Ice break log should use clean wording and appear at the bottom of the turn"
+    assert latest_turn[-1] == f"Ring of Ice on {participant_ref(match.players[1])} breaks on damage.", "Ring of Ice break log should use clean wording and appear at the bottom of the turn"
 
     match = make_match("warlock", "hunter", seed=123)
     submit_turn(match, "fear", _DEF_PASS)
     submit_turn(match, "drain_life", _DEF_PASS)
     latest_turn = _turn_lines(match, 2)
-    assert latest_turn[-1] == f"Fear on {match.players[1][:5]} breaks on damage.", "Fear break log should use clean wording and appear at the bottom of the turn"
+    assert latest_turn[-1] == f"Fear on {participant_ref(match.players[1])} breaks on damage.", "Fear break log should use clean wording and appear at the bottom of the turn"
 
     match = make_match("hunter", "mage", seed=123)
     submit_turn(match, "freezing_trap", _DEF_PASS)
     submit_turn(match, "basic_attack", _DEF_PASS)
     latest_turn = _turn_lines(match, 2)
-    assert latest_turn[-1] == f"Freezing Trap on {match.players[1][:5]} breaks on damage.", "Freezing Trap break log should use clean wording and appear at the bottom of the turn"
+    assert latest_turn[-1] == f"Freezing Trap on {participant_ref(match.players[1])} breaks on damage.", "Freezing Trap break log should use clean wording and appear at the bottom of the turn"
     return True
 
 
@@ -591,13 +592,13 @@ def scenario_break_on_damage_uses_source_ability_name_for_shared_fear_state() ->
     submit_turn(fear_match, "fear", _DEF_PASS)
     submit_turn(fear_match, "drain_life", _DEF_PASS)
     fear_turn = _turn_lines(fear_match, 2)
-    assert fear_turn[-1] == f"Fear on {fear_match.players[1][:5]} breaks on damage.", "Fear-applied break should retain Fear naming"
+    assert fear_turn[-1] == f"Fear on {participant_ref(fear_match.players[1])} breaks on damage.", "Fear-applied break should retain Fear naming"
 
     scream_match = make_match("priest", "warlock", seed=123)
     submit_turn(scream_match, "psychic_scream", _DEF_PASS)
     submit_turn(scream_match, "mind_blast", _DEF_PASS)
     scream_turn = _turn_lines(scream_match, 2)
-    assert scream_turn[-1] == f"Psychic Scream on {scream_match.players[1][:5]} breaks on damage.", "Psychic Scream-applied break should keep source ability naming"
+    assert scream_turn[-1] == f"Psychic Scream on {participant_ref(scream_match.players[1])} breaks on damage.", "Psychic Scream-applied break should keep source ability naming"
     return True
 
 
@@ -860,8 +861,8 @@ def scenario_hunter_flare_logs_stealth_breaks() -> bool:
     submit_turn(match, "flare", _DEF_PASS)
     latest_turn = match.log[match.log.index("Turn 2") + 1:]
     assert any("Flare reveals the target." in line for line in latest_turn), "Flare should keep its reveal summary log"
-    assert any(line == f"{match.players[1][:5]}'s stealth broken by Flare." for line in latest_turn), "Flare should log the player stealth break on its own line"
-    assert any(line == "Frostsaber's stealth broken by Flare." for line in latest_turn), "Flare should log pet stealth breaks on their own lines when present"
+    assert any(line == f"{participant_ref(match.players[1])}'s stealth broken by Flare." for line in latest_turn), "Flare should log the player stealth break on its own line"
+    assert any(line == f"{participant_ref(enemy.sid)}'s Frostsaber's stealth broken by Flare." for line in latest_turn), "Flare should log pet stealth breaks on their own lines when present"
     assert not _has_effect(enemy, "stealth"), "Flare should remove player stealth"
     assert not _has_effect(enemy_pet, "stealth"), "Flare should remove pet stealth"
     return True
@@ -1112,7 +1113,7 @@ def scenario_proc_and_burn_duration_cleanup_and_shield_panel_cleanup() -> bool:
         }
     )
     _, wand_logs, _, _, _ = effects.trigger_on_hit_passives(mage, warrior, base_damage=5, damage_type="magic", rng=random.Random(1))
-    assert wand_logs == [f"{mage.sid[:5]} scorches the target with Wand of Fire."], "Wand of Fire log should omit damage-per-turn suffix"
+    assert wand_logs == [f"{participant_ref(mage.sid)} scorches the target with Wand of Fire."], "Wand of Fire log should omit damage-per-turn suffix"
 
     burn = next((fx for fx in warrior.effects if fx.get("id") == "burn"), None)
     assert burn is not None and int(burn.get("duration", 0) or 0) == 3, "Wand burn should apply as a 3-turn DoT"
@@ -1214,14 +1215,14 @@ def scenario_high_risk_shared_effect_naming_and_panel_pack() -> bool:
     fear_panel = effects.build_effect_panel_payload(fear_match.state[fear_match.players[1]])
     assert any(entry.get("name") == "Fear" for entry in fear_panel["debuffs_magical"]), "Shared fear runtime should use Fear source name in panel"
     submit_turn(fear_match, "basic_attack", _DEF_PASS)
-    assert any(line == f"Fear on {fear_match.players[1][:5]} breaks on damage." for line in _turn_lines(fear_match, 2)), "Break-on-damage naming should use Fear source ability name"
+    assert any(line == f"Fear on {participant_ref(fear_match.players[1])} breaks on damage." for line in _turn_lines(fear_match, 2)), "Break-on-damage naming should use Fear source ability name"
 
     scream_match = make_match("priest", "warrior", seed=8502)
     submit_turn(scream_match, "psychic_scream", _DEF_PASS)
     scream_panel = effects.build_effect_panel_payload(scream_match.state[scream_match.players[1]])
     assert any(entry.get("name") == "Psychic Scream" for entry in scream_panel["debuffs_magical"]), "Shared fear runtime should use Psychic Scream source name in panel"
     submit_turn(scream_match, "mind_blast", _DEF_PASS)
-    assert any(line == f"Psychic Scream on {scream_match.players[1][:5]} breaks on damage." for line in _turn_lines(scream_match, 2)), "Break-on-damage naming should use Psychic Scream source ability name"
+    assert any(line == f"Psychic Scream on {participant_ref(scream_match.players[1])} breaks on damage." for line in _turn_lines(scream_match, 2)), "Break-on-damage naming should use Psychic Scream source ability name"
 
     naming_match = make_match("hunter", "warrior", seed=8503)
     hunter = naming_match.state[naming_match.players[0]]

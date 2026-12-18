@@ -781,6 +781,26 @@ Otherwise keep the reader's position, accounting for browser scroll anchoring,
 or clamp to the first surviving row. Never derive or adjust the server log
 cursor (`lastLogLength`) from DOM retention.
 
+### Combat log participant identity
+
+Keep combat entries as viewer-independent strings. Use
+`engine.combat_log.participant_ref(sid)` with the complete authoritative SID
+for each participant, including in deferred logs, damage templates and
+`{actor}`/`{target}` substitutions. For pets, summons, totems and owned items
+attach the possessive to the owner's reference and keep the existing name
+and instance suffix. Never use SID prefixes, raw SIDs or class names as
+participant labels. Keep gameplay keys, ownership and private admission
+messages separate from log formatting.
+
+The internal reference encloses the hex-encoded UTF-8 SID between reserved
+U+E000 and U+E001 delimiters. Only `sockets._combat_log_payload()` builds
+the viewer label map from match members and the requesting SID. Use
+`format_participants()` once per entry for both snapshots and recovery,
+before summary expansion and item FX markup. Unknown or invalid complete
+references render as `Unknown`. An unmatched delimiter makes the entire
+entry `Unknown participant.` so no payload escapes. Keep its sequence
+position. Never serialize the internal log directly.
+
 ### Match-scoped combat log delivery
 
 `duel_role` sends the role and room ID as separate arguments. Reset the cursor,

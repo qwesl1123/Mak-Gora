@@ -17,11 +17,13 @@ from harness import (
     MatchState,
     SOCKETS,
     _detect_duel_html_path,
+    effects,
     make_match,
     submit_turn,
 )
-
 from games.duel.engine import periodic_items
+from games.duel.engine.combat_log import participant_ref
+from .helpers import _add_pet
 from .test_admission_and_event_rates import (
     FakeClock, _call, _isolated_admission, _registered_handlers,
 )
@@ -211,7 +213,7 @@ def scenario_bounded_combat_log_periodic_immunity_detector() -> bool:
     assert "Canonical shared-pipeline immunity line." in match.log
     assert len(fallback_lines) == 1, \
         "A full log must not make retained length look unchanged after an append"
-    assert match.players[1][:5] in fallback_lines[0], \
+    assert participant_ref(match.players[1]) in fallback_lines[0], \
         "The no-log damage application must still receive the handler fallback"
     return True
 
@@ -222,8 +224,8 @@ def scenario_bounded_combat_log_short_duel_is_unchanged() -> bool:
 
     expected_log = [
         "Turn 1",
-        "p1_si uses their bare hands to cast Pass Turn. Passes the turn.",
-        "p2_si uses their bare hands to cast Pass Turn. Passes the turn.",
+        f"{participant_ref(match.players[0])} uses their bare hands to cast Pass Turn. Passes the turn.",
+        f"{participant_ref(match.players[1])} uses their bare hands to cast Pass Turn. Passes the turn.",
     ]
     assert match.log == expected_log
     assert match.log.sequence == len(expected_log)
@@ -294,7 +296,7 @@ def scenario_combat_log_recovery_ranges_and_summary() -> bool:
         result = recover(p1, 25)
         assert result["log_start"] == result["log_retained_start"] == 46
         assert result["log"] == [str(n) for n in range(46, 81)]
-        match.log.append(f"p1_si Victory Rush p2_si Imp {SOCKETS.THUNDERFURY_NAME}")
+        match.log.append(f"{participant_ref(p1)} Victory Rush {participant_ref(p2)} Imp {SOCKETS.THUNDERFURY_NAME}")
         match.state[p1].stats["acc"] = 999
         match.state[p2].res.hp = 1
         for sid, ability in ((p1, "basic_attack"), (p2, "pass_turn")):
@@ -309,6 +311,136 @@ def scenario_combat_log_recovery_ranges_and_summary() -> bool:
             assert label in line and "Imp" in line and "[[fx:fx_thunderfury]]" in line
             assert result["log"][-2].startswith("Post-Combat Summary|T:1|FD:")
             assert "{" not in result["log"][-2]
+    return True
+
+
+def scenario_shared_prefix_mirror_terminal_recovery() -> bool:
+    clock = FakeClock(100)
+    with _isolated_admission(clock=clock), _registered_handlers(assert_unlocked=True) as (io, *_):
+        match = _register_match(make_match("hunter", "hunter", players=("arena-A", "arena-B")), clock())
+        first, second = match.players
+        match.log = BoundedCombatLog(capacity=35)
+        match.log.extend(["Earlier turn"] * 10)
+        match.log.extend([f"{participant_ref(first)} vs {participant_ref(second)}"] * 25)
+        for player in match.state.values():
+            player.stats["acc"] = 999
+        match.state[second].res.hp = 21
+        for sid in match.players:
+            _call(io, sid, "duel_action", {"ability_id": "wildfire_bomb", "turn": 0})
+        assert match.winner == first and match.log.sequence == 46
+        for sid, a, b in ((first, "Hunter(you)", "Hunter"), (second, "Hunter", "Hunter(you)")):
+            snapshot = SOCKETS.snapshot_for(match, sid)
+            assert (snapshot["log_start"], snapshot["log_retained_start"], snapshot["log_length"]) == (17, 12, 46)
+            assert snapshot["log"][-11:] == [
+                "Turn 1", f"{a} has Arcane Surge!", f"{b} has Arcane Surge!",
+                f"{a} uses their bare hands to cast Wildfire Bomb. Roll d8 = 7. Deals 13 damage.",
+                f"Wildfire Bomb applies Wildfire Burn on {b}.",
+                f"{b} uses their bare hands to cast Wildfire Bomb. Roll d8 = 7. Deals 13 damage.",
+                f"Wildfire Bomb applies Wildfire Burn on {a}.",
+                f"{a} suffers 8 damage from Wildfire Burn.",
+                f"{b} suffers 8 damage from Wildfire Burn.",
+                "Post-Combat Summary|T:1|FD:21|FH:0|FPH:0|FDPT:21.0|ED:21|EH:0|EPH:0|EDPT:21.0",
+                f"{a} wins the duel.",
+            ]
+            _call(io, sid, "duel_log_sync_request", {"match_id": match.room_id, "after": 5})
+            event, recovered, target = io.emitted[-1]
+            assert event == "duel_log_sync_response" and target == {"to": sid}
+            assert (recovered["log_start"], recovered["log_retained_start"], recovered["log_length"]) == (12, 12, 46)
+            assert recovered["log"] == [f"{a} vs {b}"] * 5 + snapshot["log"]
+            for member in match.players:
+                assert all(member not in line and participant_ref(member) not in line for line in recovered["log"])
+    return True
+
+
+def scenario_combat_log_literal_text_and_bad_references() -> bool:
+    match = make_match("warrior", "mage", players=("Victo{actor}", "Warri__DMG_0__"))
+    a, b = map(participant_ref, match.players)
+    literal = "Victory Rush hits Warrior. Mage's turn."
+    match.log.extend([
+        literal, f"{a}'s Imp attacks {b}. {a} uses Victory Rush.",
+        f"{participant_ref('absent')} wins.", "\ue000{friendly_damage}\ue001 attacks.",
+        f"Broken {a[:-1]}", f"Broken {b[1:]}",
+    ])
+    for sid, actor, target in zip(match.players, ("Warrior(you)", "Warrior"), ("Mage", "Mage(you)")):
+        assert SOCKETS.snapshot_for(match, sid)["log"] == [
+            literal, f"{actor}'s Imp attacks {target}. {actor} uses Victory Rush.",
+            "Unknown wins.", "Unknown attacks.", "Unknown participant.", "Unknown participant.",
+        ]
+    return True
+
+
+def scenario_mirror_healing_and_sacrifice_labels() -> bool:
+    match = make_match("warlock", "warlock")
+    for player in match.state.values():
+        player.res.hp -= 20
+        player.stats["acc"] = 999
+    submit_turn(match, "drain_life", "drain_life")
+    submit_turn(match, "dark_pact", "agony")
+    submit_turn(match, "basic_attack", "healthstone")
+    assert [match.combat_totals[sid]["healing"] for sid in match.players] == [13, 33]
+    for sid, a, b in zip(match.players, ("Warlock(you)", "Warlock"), ("Warlock", "Warlock(you)")):
+        lines = SOCKETS.snapshot_for(match, sid)["log"]
+        assert lines[3:5] == [f"{a} drains 13 life.", f"{b} drains 13 life."]
+        assert lines[6] == (f"{a} uses their bare hands to cast Dark Pact. "
+                            f"{a} sacrifices 16 HP and gains 32 absorb from Dark Pact.")
+        assert lines[-2] == f"{b} uses their bare hands to cast Healthstone. Healthstone restores 20 HP."
+        assert lines[-1] == f"{a} suffers 1 damage from Agony. (1 absorbed by Dark Pact)"
+    return True
+
+
+def scenario_mirror_pet_owner_labels() -> bool:
+    hunters = make_match("hunter", "hunter")
+    for player in hunters.state.values():
+        player.stats["acc"] = 999
+        _add_pet(player, "local", "frostsaber")
+        player.active_pet_id = "local"
+    submit_turn(hunters, "multi_shot", "multi_shot")
+    for sid, a, b in zip(hunters.players, ("Hunter(you)", "Hunter"), ("Hunter", "Hunter(you)")):
+        assert SOCKETS.snapshot_for(hunters, sid)["log"][3:] == [
+            f"Multi-Shot hits {b}'s Frostsaber for 17 damage.",
+            f"Multi-Shot hits {a}'s Frostsaber for 17 damage.",
+            f"{a}'s Frostsaber bites the target for 11 damage.",
+            f"{b}'s Frostsaber bites the target for 15 damage.",
+        ]
+
+    match = make_match("warlock", "warlock", p1_items={"trinket": "vial_of_shadows"})
+    match.turn = 4
+    for player in match.state.values():
+        _add_pet(player, "same")
+        pet = player.pets["same"]
+        pet.hp = pet.hp_max = 100
+        effects.apply_effect_by_id(pet, "feared", overrides={"duration": 2})
+    submit_turn(match, "pass_turn", "pass_turn")
+    submit_turn(match, "pass_turn", "pass_turn")
+    for sid, a, b in zip(match.players, ("Warlock(you)", "Warlock"), ("Warlock", "Warlock(you)")):
+        lines = SOCKETS.snapshot_for(match, sid)["log"]
+        assert lines[3:5] == [f"{owner}'s Imp is feared and cannot act." for owner in (a, b)]
+        assert lines[5] == f"{a}'s Vial of Shadows erupts in a burst of darkness!"
+        assert [line for line in lines if "(same)" in line] == [
+            f"Vial of Shadows hits {owner}'s Imp (same) for 6 Shadow damage." for owner in (a, b)
+        ]
+        assert lines[10:12] == [f"Fear on {owner}'s Imp breaks on damage." for owner in (a, b)]
+        assert lines[-2:] == [f"{a}'s Imp casts Firebolt for 4 damage.", f"{b}'s Imp casts Firebolt for 5 damage."]
+    return True
+
+
+def scenario_combat_log_legendary_proc_and_periodic_labels() -> bool:
+    match = make_match("warrior", "warrior", seed=10, players=("Thund-A", "Blade-B"), p1_items={
+        "weapon": "thunderfury", "armor": "scourgelord_chestplate", "trinket": "vial_of_shadows",
+    })
+    first, second = match.players
+    match.turn = 4
+    match.state[first].stats["acc"] = 999
+    submit_turn(match, "basic_attack", "pass_turn")
+    assert match.combat_totals[first]["damage"] == 33 and match.combat_totals[second]["damage"] == 0
+    weapon = f"[[fx:fx_thunderfury]]{SOCKETS.THUNDERFURY_NAME}[[/fx]]"
+    for sid, a, b in ((first, "Warrior(you)", "Warrior"), (second, "Warrior", "Warrior(you)")):
+        lines = SOCKETS.snapshot_for(match, sid)["log"]
+        assert lines[1] == f"{a} uses {weapon} to cast Basic Attack. Roll d4 = 4. Deals 6 damage."
+        assert lines[2] == f"{a} blasts the target with lightning from {weapon}. Roll d3 = 2. Deals 10 magic damage."
+        assert lines[4] == f"{a}'s Scourgelord Chestplate devours 11 HP and empowers their next attack!"
+        assert lines[-2:] == [f"Vial of Shadows hits {a} for 8 Shadow damage.",
+                              f"Vial of Shadows hits {b} for 9 Shadow damage."]
     return True
 
 

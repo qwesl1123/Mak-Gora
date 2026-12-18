@@ -21,6 +21,7 @@ from harness import (
     resolver,
     submit_turn,
 )
+from games.duel.engine.combat_log import participant_ref
 from games.duel.engine import periodic_items
 
 from .helpers import (
@@ -37,9 +38,9 @@ def scenario_hunter_wildfire_arcane_proc() -> bool:
     arcane_proc = next((fx for fx in hunter.effects if fx.get("id") == "arcane_surge"), None)
     assert arcane_proc is not None, "Wildfire Bomb should grant Arcane Surge"
     assert int(arcane_proc.get("duration", 0) or 0) == 2, "Arcane Surge should be created from a 3-turn duration and tick after the proc turn resolves"
-    proc_line = f"{match.players[0][:5]} has Arcane Surge!"
-    assert proc_line in match.log, "Wildfire Bomb proc log should use the actor sid token so snapshots can render Hunter(you)"
-    assert not any("Wildfire Bomb. has Arcane Surge!" in line or "Wildfire Bomb. Hunter has Arcane Surge!" in line for line in match.log), "Wildfire Bomb action line should not embed the proc sentence"
+    proc_line = f"{participant_ref(match.players[0])} has Arcane Surge!"
+    assert proc_line in match.log, "Wildfire Bomb proc log should use the actor reference so snapshots can render Hunter(you)"
+    assert not any("Wildfire Bomb. has Arcane Surge!" in line or f"Wildfire Bomb. {proc_line}" in line for line in match.log), "Wildfire Bomb action line should not embed the proc sentence"
 
     submit_turn(match, "arcane_shot", _DEF_PASS)
     assert not _has_effect(hunter, "arcane_surge"), "Arcane Shot should consume its proc"
@@ -98,7 +99,7 @@ def scenario_mindgames_still_allows_direct_damage_dots() -> bool:
     flip_amounts = [
         (int(m.group(1)), int(m.group(2)))
         for line in dragon_match.log
-        for m in [re.search(r"Mindgames flips (\d+) damage into healing; \w+ restores (\d+) HP\.", line)]
+        for m in [re.search(rf"Mindgames flips (\d+) damage into healing; {re.escape(participant_ref(dragon_priest))} restores (\d+) HP\.", line)]
         if m
     ]
     assert flip_amounts and all(nominal > 0 for nominal, _ in flip_amounts), "Flip logs should keep reporting the positive nominal converted amount"
@@ -347,7 +348,7 @@ def scenario_passive_and_end_of_turn_player_healing_routes_through_shared_helper
         assert tw_shaman.res.hp == tw_hp_before - tw_request, "The queued self-damage must equal the requested pre-clamp regen amount"
         assert any(
             f"Mindgames twists {tw_request} healing from Healing Stream into Shadow damage" in line
-            and f"{tw_shaman_sid[:5]} takes {tw_request} damage." in line
+            and f"{participant_ref(tw_shaman_sid)} takes {tw_request} damage." in line
             for line in _turn_lines(twisted, 2)
         ), "Player-produced HoT ticks should use the canonical entity-aware Mindgames log"
         assert not any(f"recovers {tw_request} HP from Healing Stream." in line for line in _turn_lines(twisted, 2)), "No normal recovery log should appear for the twisted tick"
@@ -441,7 +442,7 @@ def scenario_passive_and_end_of_turn_player_healing_routes_through_shared_helper
         assert hunter.res.hp == hunter_hp_before + breath_heal, "The owner should gain the full heal below cap"
         assert serpent.hp == serpent.hp_max, "The pet should heal through its local clamp up to hp_max, outside the helper"
         assert any(
-            line == f"Emerald Serpent restores 2 HP to itself and {breath_heal} HP to {hunter_sid[:5]}."
+            line == f"Emerald Serpent restores 2 HP to itself and {breath_heal} HP to {participant_ref(hunter_sid)}."
             for line in _turn_lines(serpent_match, 2)
         ), "Lightning Breath log must keep reporting the actual pet and owner gains"
         assert int(serpent_match.combat_totals[hunter_sid]["damage"]) == totals_before["damage"] + dealt, "Damage totals must be unchanged by the migration"
@@ -768,7 +769,7 @@ def scenario_mindgames_excludes_autonomous_pet_healing() -> bool:
     assert dealt > 0 and requested > 0
     assert serpent_gained == 2 and hunter_gained == requested
     assert any(
-        f"Emerald Serpent restores {serpent_gained} HP to itself and {hunter_gained} HP to {hunter_sid[:5]}." == line
+        f"Emerald Serpent restores {serpent_gained} HP to itself and {hunter_gained} HP to {participant_ref(hunter_sid)}." == line
         for line in _turn_lines(match, 2)
     )
     assert not any("Mindgames twists" in line for line in _turn_lines(match, 2))
@@ -799,7 +800,7 @@ def scenario_player_produced_healing_boundaries_fail_closed() -> bool:
         },
     )
     try:
-        effects.trigger_end_of_turn_effects(hot_owner, [], hot_sid[:5])
+        effects.trigger_end_of_turn_effects(hot_owner, [], participant_ref(hot_sid))
     except RuntimeError as exc:
         assert str(exc) == error_text
     else:
@@ -899,7 +900,7 @@ def scenario_player_produced_healing_boundaries_fail_closed() -> bool:
             "regen": {"energy": 5},
         }
     )
-    effects.trigger_end_of_turn_effects(resource_owner, [], "p1_si")
+    effects.trigger_end_of_turn_effects(resource_owner, [], participant_ref(resource_owner.sid))
     assert resource_owner.res.energy == 5, (
         "Resource restoration must not require the player-healing resolver"
     )
@@ -1205,7 +1206,7 @@ def scenario_mindgames_conversion_credits_caster_actual_gain_and_overheal() -> b
     nominal_total = sum(
         int(m.group(1))
         for line in _turn_lines(match, 1)
-        for m in [re.search(r"Mindgames flips (\d+) damage into healing; \w+ restores \d+ HP\.", line)]
+        for m in [re.search(rf"Mindgames flips (\d+) damage into healing; {re.escape(participant_ref(priest_sid))} restores \d+ HP\.", line)]
         if m
     )
     assert nominal_total > 3, "Setup: the nominal conversion must exceed the 3-HP deficit"
@@ -1261,7 +1262,7 @@ def scenario_agony_ramp_progression_restored() -> bool:
         submit_turn(match, _DEF_PASS, _DEF_PASS)
         assert hp - warrior.res.hp == expected, f"Agony should deal {expected} HP damage"
         turn_lines = _turn_lines(match, match.turn)
-        agony_line = next((line for line in turn_lines if warrior_sid[:5] in line and "suffers" in line and "Agony" in line), None)
+        agony_line = next((line for line in turn_lines if participant_ref(warrior_sid) in line and "suffers" in line and "Agony" in line), None)
         assert agony_line is not None, "Agony should produce a per-turn visible tick log"
         parsed = re.search(r"suffers (\d+) damage from Agony", agony_line)
         assert parsed is not None, "Agony tick log should include numeric damage"
@@ -1272,7 +1273,7 @@ def scenario_agony_ramp_progression_restored() -> bool:
 
     submit_turn(match, _DEF_PASS, _DEF_PASS)
     turn_after_last_tick = _turn_lines(match, match.turn)
-    assert not any(warrior_sid[:5] in line and "suffers" in line and "Agony" in line for line in turn_after_last_tick), "Agony should expire immediately after its 10-damage tick"
+    assert not any(participant_ref(warrior_sid) in line and "suffers" in line and "Agony" in line for line in turn_after_last_tick), "Agony should expire immediately after its 10-damage tick"
 
     match.state[warlock_sid].cooldowns["agony"] = []
     match.state[warlock_sid].res.mp = match.state[warlock_sid].res.mp_max
@@ -1297,7 +1298,7 @@ def scenario_agony_divine_shield_duel() -> bool:
         assert actual == damage, f"Turn {turn}: expected {damage} from Agony, got {actual}"
         hp = paladin.res.hp
         ticks = [line for line in _turn_lines(match, turn) if "damage from Agony" in line]
-        assert ticks == ([f"{paladin.sid[:5]} suffers {damage} damage from Agony."] if damage else [])
+        assert ticks == ([f"{participant_ref(paladin.sid)} suffers {damage} damage from Agony."] if damage else [])
         assert _has_effect(paladin, "agony") == (turn < 12)
     assert match.combat_totals[warlock.sid]["damage"] == 37
     return True

@@ -60,7 +60,7 @@ The combat architecture these classes run on is stabilized:
 - [x] 0.2.2 — Initial matchmaking failure recovery
 - [x] 0.2.3 — Browser combat and chat history retention
 - [x] 0.2.4 — Incremental combat log delivery
-- [ ] 0.2.5 — Combat log participant identity
+- [x] 0.2.5 — Combat log participant identity
 
 ### Phase 0.3 — Expansion safeguards
 

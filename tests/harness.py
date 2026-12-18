@@ -69,6 +69,7 @@ def _bootstrap_engine_modules() -> Dict[str, Any]:
             sys.modules[pkg_name] = pkg
 
     _load_module("games.duel.availability", _REPO_ROOT / "availability.py")
+    _load_module("games.duel.engine.combat_log", _ENGINE_DIR / "combat_log.py")
     _load_module("games.duel.engine.models", _ENGINE_DIR / "models.py")
     _load_module("games.duel.engine.damage_types", _ENGINE_DIR / "damage_types.py")
     _load_module("games.duel.engine.damage_events", _ENGINE_DIR / "damage_events.py")
@@ -226,8 +227,8 @@ def _assert_invariants(match, prior_turn: int, prior_log_sequence: int) -> None:
                     assert int(duration) >= 0, f"pet effect duration below zero on {pet_id}"
 
 
-def make_match(p1_class, p2_class, p1_items=None, p2_items=None, seed=123):
-    p1_sid, p2_sid = "p1_sid", "p2_sid"
+def make_match(p1_class, p2_class, p1_items=None, p2_items=None, seed=123, *, players=("p1_sid", "p2_sid")):
+    p1_sid, p2_sid = players
     match = MatchState(room_id="regression", players=[p1_sid, p2_sid], phase="combat", seed=seed)
 
     p1_build = PlayerBuild(class_id=p1_class)

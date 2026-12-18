@@ -24,6 +24,7 @@ from harness import (
     resolver,
     submit_turn,
 )
+from games.duel.engine.combat_log import participant_ref
 from games.duel.engine import periodic_items
 
 from .helpers import (
@@ -162,7 +163,7 @@ def scenario_player_produced_healing_entity_result_contract() -> bool:
     )
     assert normal_player["requested_healing"] == 10
     assert normal_player["healing_gained"] == 3 and normal_player["overhealing"] == 7
-    assert normal_player["recipient_label"] == paladin_sid[:5]
+    assert normal_player["recipient_label"] == participant_ref(paladin_sid)
     assert normal_player["twisted_by_mindgames"] is False
 
     pet_match = make_match("hunter", "warrior", seed=6511)
@@ -180,7 +181,7 @@ def scenario_player_produced_healing_entity_result_contract() -> bool:
         apply_damage=unexpected_damage,
     )
     assert normal_pet["healing_gained"] == 2 and normal_pet["overhealing"] == 6
-    assert normal_pet["recipient_label"] == f"{hunter_sid[:5]}'s Frostsaber ({saber.id})"
+    assert normal_pet["recipient_label"] == f"{participant_ref(hunter_sid)}'s Frostsaber ({saber.id})"
 
     effects.apply_effect_by_id(paladin, "mindgames", overrides={"duration": 2})
     captured: list[dict[str, Any]] = []
@@ -220,6 +221,7 @@ def scenario_player_produced_healing_entity_result_contract() -> bool:
     assert twisted["twisted_absorbed_breakdown"] == [{"name": "Test Shield", "amount": 4}]
     assert "takes 6 damage. 4 absorbed by Test Shield." in twisted["log"]
     assert captured and captured[0]["source"] is paladin and captured[0]["target"] is paladin
+    assert captured[0]["target_label"] == paladin_sid
     assert captured[0]["incoming"] == 10
     assert captured[0]["mindgames_flip_damage"] is False
     assert captured[0]["damage_instances"] == [10]
@@ -242,7 +244,7 @@ def scenario_player_produced_healing_entity_result_contract() -> bool:
     )
     assert immune["twisted_immune"] is True
     assert immune["healing_gained"] == 0 and immune["overhealing"] == 0
-    assert f"{hunter_sid[:5]}'s Frostsaber ({saber.id}) is immune" in immune["log"]
+    assert f"{participant_ref(hunter_sid)}'s Frostsaber ({saber.id}) is immune" in immune["log"]
     return True
 
 
@@ -290,7 +292,7 @@ def scenario_mindgames_kill_command_entity_conversion() -> bool:
     assert twisted_totals["damage"] == control.combat_totals[hunter_sid]["damage"], "Twisted pet healing must not add ordinary Hunter damage credit"
     assert any(
         f"Mindgames twists {requested} healing from Kill Command into Shadow damage" in line
-        and f"{twisted_sid[:5]}'s Frostsaber ({twisted_saber.id}) takes {requested} damage." in line
+        and f"{participant_ref(twisted_sid)}'s Frostsaber ({twisted_saber.id}) takes {requested} damage." in line
         for line in _turn_lines(twisted, 2)
     )
     assert not any("damage into healing" in line for line in _turn_lines(twisted, 2))
@@ -321,7 +323,7 @@ def scenario_mindgames_kill_command_entity_conversion() -> bool:
     assert lethal_hunter.active_pet_id is None
     assert lethal_saber.id not in lethal_hunter.pets
     assert lethal_hunter.dead_hunter_pets.get("frostsaber") is True
-    assert sum(line == "Frostsaber dies." for line in _turn_lines(lethal, 2)) == 1
+    assert sum(line == f"{participant_ref(lethal_sid)}'s Frostsaber dies." for line in _turn_lines(lethal, 2)) == 1
     assert lethal_hunter.cooldowns.get("kill_command") == [5]
     assert lethal.combat_totals[lethal_sid]["healing"] == 0
     assert lethal.combat_totals[lethal_sid]["overhealing"] == 0
@@ -1001,10 +1003,10 @@ def scenario_mindgames_shield_of_vengeance_converts_each_entity() -> bool:
     assert match.combat_totals[priest_sid]["healing"] == priest_gained + pet_gained, "The Mindgames caster should receive effective healing from both entity conversions"
     assert match.combat_totals[priest_sid]["overhealing"] == nominal_total - priest_gained - pet_gained, "SoV conversion overhealing should use nominal minus actual gain across both recipients"
     assert len(flip_lines) == 2 and nominal_total == 36, "SoV should emit one 18-point conversion for the champion and one for the pet"
-    assert any(f"{priest_sid[:5]}'s Shadowfiend restores 18 HP." in line for line in flip_lines), "The pet flip log should identify the Priest's Shadowfiend"
+    assert any(f"{participant_ref(priest_sid)}'s Shadowfiend restores 18 HP." in line for line in flip_lines), "The pet flip log should identify the Priest's Shadowfiend"
     explosion_idx = turn_lines.index("Shield of Vengeance explodes!")
-    champion_idx = next(i for i, line in enumerate(turn_lines) if line.startswith(f"Shield of Vengeance hits {priest_sid[:5]} "))
-    pet_idx = next(i for i, line in enumerate(turn_lines) if f"{priest_sid[:5]}'s Shadowfiend" in line and "Shield of Vengeance hits" in line)
+    champion_idx = next(i for i, line in enumerate(turn_lines) if line.startswith(f"Shield of Vengeance hits {participant_ref(priest_sid)} "))
+    pet_idx = next(i for i, line in enumerate(turn_lines) if f"{participant_ref(priest_sid)}'s Shadowfiend" in line and "Shield of Vengeance hits" in line)
     assert explosion_idx < champion_idx < pet_idx, "SoV entity fanout must preserve explosion, champion, then pet log ordering"
     return True
 
@@ -1098,7 +1100,7 @@ def _sov_explosion_indices(match: Any) -> list[int]:
 
 
 def _sov_hits_on(match: Any, target_sid: str) -> list[int]:
-    prefix = f"Shield of Vengeance hits {target_sid[:5]}"
+    prefix = f"Shield of Vengeance hits {participant_ref(target_sid)}"
     return [i for i, line in enumerate(match.log) if line.startswith(prefix)]
 
 
@@ -1252,7 +1254,7 @@ def scenario_shield_of_vengeance_lethal_cascade_precedes_winner() -> bool:
     assert match.log.count("Shield of Vengeance explodes!") == 2, \
         "The lethal cascade must still explode both shields"
     assert p2.res.hp == 0 and p1.res.hp > 0, "P1 must survive and P2 must die from the cascade"
-    winner_line = f"{p1_sid[:5]} wins the duel."
+    winner_line = f"{participant_ref(p1_sid)} wins the duel."
     assert winner_line in match.log, "P1 must win after the lethal cascade"
     winner_idx = match.log.index(winner_line)
     last_explosion_idx = _sov_explosion_indices(match)[-1]
@@ -1368,8 +1370,8 @@ def scenario_mindgames_ordinary_aoe_converts_each_entity() -> bool:
     assert pets["p2_imp_3"].hp == pet_hp_before["p2_imp_3"], "An immune pet should neither take damage nor receive converted healing"
     assert effects.absorb_total(warlock) == absorb_before, "The champion conversion should occur before and preserve absorbs"
     assert len(parsed_flips) == 3, "Exactly the champion and two non-immune pets should resolve Mindgames conversions"
-    assert any(label == f"{warlock_sid[:5]}'s Imp (imp1)" and gained == imp1_gained for _, label, gained in parsed_flips), "The first Imp log should identify the actual numbered pet and its gain"
-    assert any(label == f"{warlock_sid[:5]}'s Imp (imp2)" and gained == 0 for _, label, gained in parsed_flips), "The full-health second Imp should retain its distinct label and report zero actual gain"
+    assert any(label == f"{participant_ref(warlock_sid)}'s Imp (imp1)" and gained == imp1_gained for _, label, gained in parsed_flips), "The first Imp log should identify the actual numbered pet and its gain"
+    assert any(label == f"{participant_ref(warlock_sid)}'s Imp (imp2)" and gained == 0 for _, label, gained in parsed_flips), "The full-health second Imp should retain its distinct label and report zero actual gain"
     assert not any("(imp3)" in label for _, label, _ in parsed_flips), "The immune third Imp must not be treated as a resolved hit"
     actual_total = champion_gained + imp1_gained + imp2_gained
     nominal_total = sum(nominal for nominal, _, _ in parsed_flips)
@@ -1460,7 +1462,7 @@ def scenario_mindgames_aoe_snapshot_survives_immune_champion() -> bool:
     assert match.combat_totals[warlock_sid]["overhealing"] == nominal - pet_gain, \
         "The Mindgames caster must receive any capped pet conversion as overhealing"
     assert not any(
-        "Mindgames flips" in line and warlock_sid[:5] in line and "(imp1)" not in line
+        "Mindgames flips" in line and participant_ref(warlock_sid) in line and "(imp1)" not in line
         for line in turn_lines
     ), "The immune champion must not emit a conversion suffix"
 
@@ -1540,7 +1542,7 @@ def scenario_mindgames_converted_aoe_pet_hit_still_applies_dot() -> bool:
     assert active_bleed.get("mindgames_player_produced") is True, \
         "The attached pet DoT must retain explicit player-produced eligibility for later ticks"
     assert immune_bleed is None, "An immune zero-incoming pet packet must not receive the attached DoT"
-    assert any("Dragon Roar applies bleed on Warlock's Imp." in line for line in turn_lines), "The converted pet hit should keep the attached-DoT application log"
+    assert any(f"Dragon Roar applies bleed on {participant_ref(warlock_sid)}'s Imp." in line for line in turn_lines), "The converted pet hit should keep the attached-DoT application log"
     assert not any("(imp2)" in line and "Mindgames flips" in line for line in turn_lines), "The immune pet must not emit a conversion suffix"
     return True
 
@@ -1774,15 +1776,15 @@ def scenario_dragon_roar_bleed_applies_to_pets_with_independent_rolls() -> bool:
 
     submit_turn(match, _DEF_PASS, _DEF_PASS)
     latest_turn = _turn_lines(match, match.turn)
-    assert any("suffers" in line and "Dragon Roar Bleed" in line and warlock_sid[:5] in line for line in latest_turn), "Champion bleed should tick independently"
+    assert any(line.startswith(f"{participant_ref(warlock_sid)} suffers ") and "Dragon Roar Bleed" in line for line in latest_turn), "Champion bleed should tick independently"
     for pet_name, _ in pet_bleeds:
         assert any("suffers" in line and "Dragon Roar Bleed" in line and pet_name in line for line in latest_turn), f"Pet bleed should tick independently for {pet_name}"
 
-    assert any("Dragon Roar applies bleed on Warlock." in line for line in match.log), "Champion bleed log should use champion class label"
+    assert any(f"Dragon Roar applies bleed on {participant_ref(warlock_sid)}." in line for line in match.log), "Champion bleed log should use champion reference"
     if pet_bleeds:
-        assert any("Dragon Roar applies bleed on Warlock's Imp." in line for line in match.log), "Pet bleed log should use owner and pet name"
+        assert any(f"Dragon Roar applies bleed on {participant_ref(warlock_sid)}'s Imp." in line for line in match.log), "Pet bleed log should use owner and pet name"
     else:
-        assert not any("Dragon Roar applies bleed on Warlock's Imp." in line for line in match.log), "Dead pets should not get bleed logs"
+        assert not any(f"Dragon Roar applies bleed on {participant_ref(warlock_sid)}'s Imp." in line for line in match.log), "Dead pets should not get bleed logs"
     return True
 
 
@@ -1806,10 +1808,10 @@ def scenario_dragon_roar_dead_pets_do_not_log_bleed_application() -> bool:
     submit_turn(match, "dragon_roar", _DEF_PASS)
 
     dragon_roar_lines = [line for line in match.log if "Dragon Roar" in line]
-    pet_bleed_lines = [line for line in dragon_roar_lines if "Dragon Roar applies bleed on Warlock's Imp." in line]
+    pet_bleed_lines = [line for line in dragon_roar_lines if f"Dragon Roar applies bleed on {participant_ref(warlock_sid)}'s Imp." in line]
     assert not pet_bleed_lines, "Dead pets should not emit Dragon Roar bleed application logs"
-    assert any("Dragon Roar applies bleed on Warlock." in line for line in dragon_roar_lines), "Champion bleed should still apply"
-    assert sum(1 for line in match.log if line == "Imp dies.") == 3, "All imps should die from Dragon Roar in this setup"
+    assert any(f"Dragon Roar applies bleed on {participant_ref(warlock_sid)}." in line for line in dragon_roar_lines), "Champion bleed should still apply"
+    assert sum(1 for line in match.log if line == f"{participant_ref(warlock_sid)}'s Imp dies.") == 3, "All imps should die from Dragon Roar in this setup"
     return True
 
 
@@ -1900,7 +1902,7 @@ def scenario_hunter_rework_phase1_phase2_regression() -> bool:
         mp_before = kill_hunter.res.mp
         submit_turn(kill_match, "kill_command", _DEF_PASS)
         kill_fail_turn = _turn_lines(kill_match, 1)
-        expected_kill_fail_log = f"{kill_match.players[0][:5]} tried to cast Kill Command but had no active pet."
+        expected_kill_fail_log = f"{participant_ref(kill_match.players[0])} tried to cast Kill Command but had no active pet."
         assert expected_kill_fail_log in kill_fail_turn, "Kill Command should log the hunter token when cast without an active pet"
         assert kill_hunter.res.mp == mp_before, "Kill Command should fail cleanly without an active pet before spending mana"
         assert not kill_hunter.cooldowns.get("kill_command"), "Kill Command should not go on cooldown when there is no active pet"
@@ -2058,7 +2060,7 @@ def scenario_shadow_word_death_double_damage_reminder_wording() -> bool:
     warrior.res.hp = max(1, int(warrior.res.hp_max * 0.15))
     submit_turn(match, _DEF_PASS, _DEF_PASS)
     latest_turn = _turn_lines(match, 1)
-    assert f"{priest_sid[:5]} Shadow Word: Death Damage will be Doubled!" in latest_turn, "Shadow Word: Death reminder should use updated wording"
+    assert f"{participant_ref(priest_sid)} Shadow Word: Death Damage will be Doubled!" in latest_turn, "Shadow Word: Death reminder should use updated wording"
     assert not any("Shadow Word: Death Damage Doubled!" in line for line in latest_turn), "Legacy Shadow Word: Death reminder wording should not appear"
     return True
 
@@ -2074,11 +2076,11 @@ def scenario_die_by_the_sword_log_wording() -> bool:
 def scenario_druid_form_requirement_log_wording() -> bool:
     match = make_match("druid", "warrior", seed=123)
     submit_turn(match, "maul", _DEF_PASS)
-    assert "Druid tried to use Maul but wasn't in Bear Form." in _turn_lines(match, 1), "Bear-form requirement log should include class, ability, and required form"
+    assert f"{participant_ref(match.players[0])} tried to use Maul but wasn't in Bear Form." in _turn_lines(match, 1), "Bear-form requirement log should include actor, ability, and required form"
     submit_turn(match, "rip", _DEF_PASS)
-    assert "Druid tried to use Rip but wasn't in Cat Form." in _turn_lines(match, 2), "Cat-form requirement log should include class, ability, and required form"
+    assert f"{participant_ref(match.players[0])} tried to use Rip but wasn't in Cat Form." in _turn_lines(match, 2), "Cat-form requirement log should include actor, ability, and required form"
     submit_turn(match, "wrath", _DEF_PASS)
-    assert "Druid tried to use Wrath but wasn't in Moonkin Form." in _turn_lines(match, 3), "Moonkin-form requirement log should include class, ability, and required form"
+    assert f"{participant_ref(match.players[0])} tried to use Wrath but wasn't in Moonkin Form." in _turn_lines(match, 3), "Moonkin-form requirement log should include actor, ability, and required form"
     return True
 
 
@@ -2097,7 +2099,7 @@ def scenario_shield_of_vengeance_explosion_flushes_stealth_break_log() -> bool:
 
     latest_turn = _turn_lines(match, 3)
     assert any("Shield of Vengeance explodes!" in line for line in latest_turn), "Explosion should occur on expiry turn"
-    assert any(line == f"{rogue_sid[:5]} stealth broken by Shield of Vengeance." for line in latest_turn), "SoV explosion should flush deferred stealth-break logs"
+    assert any(line == f"{participant_ref(rogue_sid)} stealth broken by Shield of Vengeance." for line in latest_turn), "SoV explosion should flush deferred stealth-break logs"
     assert not _has_effect(match.state[rogue_sid], "stealth"), "SoV explosion damage should still break stealth"
     return True
 
@@ -3089,14 +3091,14 @@ def scenario_shield_of_vengeance_explosion_uses_absorbed_amount_for_pets() -> bo
     imp_damage = imp_hp_before - warlock.pets["p2_imp_1"].hp
     turn_lines = _turn_lines(match, 1)
     champion_line = next(
-        (line for line in turn_lines if line == f"Shield of Vengeance hits p2_si for {expected_explosion_damage} damage."),
+        (line for line in turn_lines if line == f"Shield of Vengeance hits {participant_ref(warlock_sid)} for {expected_explosion_damage} damage."),
         "",
     )
     imp_line = next(
         (
             line
             for line in turn_lines
-            if line == f"Shield of Vengeance hits p2_si's Imp (imp1) for {expected_explosion_damage} damage."
+            if line == f"Shield of Vengeance hits {participant_ref(warlock_sid)}'s Imp (imp1) for {expected_explosion_damage} damage."
         ),
         "",
     )
