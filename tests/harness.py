@@ -199,7 +199,7 @@ def state_extract(match) -> Dict[str, Any]:
     return state
 
 
-def _assert_invariants(match, prior_turn: int, prior_log_sequence: int) -> None:
+def _assert_invariants(match, prior_turn: int, prior_log_sequence: int, *, allow_overkill=False) -> None:
     assert match.turn == prior_turn + 1, "resolve_turn should increment turn exactly once"
     new_entry_count = match.log.sequence - prior_log_sequence
     new_lines = match.log[-new_entry_count:] if new_entry_count else []
@@ -210,7 +210,9 @@ def _assert_invariants(match, prior_turn: int, prior_log_sequence: int) -> None:
 
     for sid in match.players:
         ps = match.state[sid]
-        assert ps.res.hp >= 0, f"negative hp for {sid}"
+        # Full duels can end below zero after lethal damage or partial healing.
+        if not (allow_overkill and match.phase == "ended" and sid != match.winner):
+            assert ps.res.hp >= 0, f"negative hp for {sid}"
         for absorb_key, absorb_meta in (ps.res.absorbs or {}).items():
             remaining = int((absorb_meta or {}).get("remaining", 0))
             assert remaining >= 0, f"absorb layer {absorb_key} has negative remaining"
