@@ -693,6 +693,8 @@ def scenario_socket_identity_and_no_payload_events_are_authoritative() -> bool:
             if entry[0] == "duel_system" and entry[2].get("to") == match.room_id
         ]
         assert len(disconnect_emits) == 1
-        assert disconnect_emits[0][1] == "Opponent disconnected."
+        assert disconnect_emits[0][1] == (
+            "Opponent disconnected.", {"match_id": match.room_id, "closed": True},
+        )
         assert socketio.closed_rooms == [match.room_id]
     return True

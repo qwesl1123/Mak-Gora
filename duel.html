@@ -2112,6 +2112,7 @@
       }
     </style>
     <link rel="stylesheet" href="{{ versioned_static('css/duel-mobile.css') }}" />
+    <link rel="stylesheet" href="{{ versioned_static('css/duel-input.css') }}" />
   </head>
 
   <body>
@@ -2373,7 +2374,7 @@
 
             <div class="controls">
               <button class="btn-primary" id="queueBtn">Enter the Arena</button>
-              <button class="btn-primary" id="lockBtn">Lock In</button>
+              <button class="btn-primary" id="lockBtn" disabled>Lock In</button>
               <button id="passBtn">Pass Turn</button>
               
               <div class="input-group">
@@ -3532,6 +3533,7 @@
       const socket = io();
       let myRole = null;
       let currentTurn = null;
+      let duelInput = null;
 
       function escapeHtml(text) {
         return text
@@ -4848,6 +4850,9 @@
       let logSync = null;
 
       function resetLogSync(matchId = null) {
+        currentTurn = null;
+        lockBtn.disabled = true;
+        duelInput?.reset();
         clearTimeout(logSync?.timer);
         lastLogLength = 0;
         logSync = matchId ? {
@@ -4934,10 +4939,16 @@
       });
 
       socket.on("duel_system", (msg, end) => {
+        if (end?.closed) {
+          if (end.match_id !== logSync?.matchId) return;
+          resetLogSync();
+        }
         if (msg === "Duel ended." && end) {
           if (logSync && end.match_id === logSync.matchId) {
             logSync.latest = Math.max(logSync.latest, end.log_length);
             logSync.ended = true;
+            currentTurn = null;
+            duelInput?.reset();
             continueLogSync();
           }
           return;
@@ -5446,11 +5457,18 @@
         countEl.textContent = hasPets ? `${petCount} active` : "";
       }
 
+      function isCurrentSnapshot(data) {
+        return logSync && data?.match_id === logSync.matchId &&
+          Number.isSafeInteger(data.turn) && data.turn >= (currentTurn ?? 0) &&
+          !((logSync.ended || logSync.phase === "ended") && data.phase !== "ended") &&
+          !(logSync.phase === "combat" && data.phase === "prep");
+      }
+
       socket.on("duel_snapshot", (data) => {
-        if (!logSync || data.match_id !== logSync.matchId) return;
-        if (Number.isInteger(data.turn) && data.turn >= 0) {
-          currentTurn = data.turn;
-        }
+        if (!isCurrentSnapshot(data)) return;
+        logSync.phase = data.phase;
+        currentTurn = data.turn;
+        duelInput?.snapshot(data);
         // Update class names
         if (data.you_class) {
           setChampionLabel(friendlyLabel, data.you_class, data.you_entity_type);
@@ -5545,13 +5563,14 @@
       }
 
       function submitDuelAction(abilityId) {
-        if (!Number.isInteger(currentTurn)) {
-          return;
-        }
+        if (!Number.isInteger(currentTurn) || !logSync || logSync.ended) return;
+        const acknowledge = duelInput && logSync.phase === "combat" ? duelInput.begin(abilityId) : () => {};
+        if (acknowledge === false) return;
         socket.emit("duel_action", {
           ability_id: abilityId,
+          match_id: logSync.matchId,
           turn: currentTurn,
-        });
+        }, acknowledge);
       }
 
       function sendCommand() {
@@ -5596,7 +5615,7 @@
         chatInput.value = "";
       }
 
-      sendBtn.addEventListener("click", sendCommand);
+      sendBtn.addEventListener("click", () => duelInput?.buttons() ? duelInput.execute() : sendCommand());
       cmdInput.addEventListener("keydown", (e) => {
         if (e.key === "Enter") {
           e.preventDefault();
@@ -5614,7 +5633,7 @@
 
       queueBtn.addEventListener("click", () => socket.emit("duel_queue"));
       lockBtn.addEventListener("click", () => socket.emit("duel_lock_in"));
-      passBtn.addEventListener("click", () => submitDuelAction("pass_turn"));
+      passBtn.addEventListener("click", () => duelInput?.buttons() ? duelInput.select("pass_turn") : submitDuelAction("pass_turn"));
 
       // ── Item Tooltip System ──────────────────────────────────────────────────
       // Each entry: { nameColor, meta, stats, lines: [{type:'passive'|'active', text}], flavor }
@@ -6299,7 +6318,7 @@
 
         if (typeof socket !== 'undefined' && socket && typeof socket.on === 'function') {
           socket.on('duel_snapshot', (data) => {
-            if (!data) return;
+            if (!isCurrentSnapshot(data)) return;
             cache.you   = data.you_champion_mouseover   || null;
             cache.enemy = data.enemy_champion_mouseover || null;
             cache.youClass   = (typeof classKeyFromLabel === 'function')
@@ -6317,5 +6336,6 @@
       // ── End Champion Mouseover Tooltip ───────────────────────────────────────
     </script>
     <script src="{{ versioned_static('js/duel-mobile.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-input.js') }}"></script>
   </body>
 </html>

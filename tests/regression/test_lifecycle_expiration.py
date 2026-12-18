@@ -1456,7 +1456,7 @@ def _assert_stale_direct_setup_disconnect(disconnected_sid: str) -> None:
             assert socketio.direct_emitted == []
             assert any(
                 event == "duel_system"
-                and payload == "Opponent disconnected."
+                and payload == ("Opponent disconnected.", {"match_id": match.room_id, "closed": True})
                 and kwargs.get("to") == match.room_id
                 for event, payload, kwargs in socketio.emitted
             )

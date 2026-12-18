@@ -547,7 +547,7 @@ def scenario_atomic_turn_resolution_failure_detaches_and_recovers() -> bool:
         )
         assert any(
             event == "duel_system"
-            and payload == SOCKETS.TURN_RESOLUTION_FAILED_MESSAGE
+            and payload == (SOCKETS.TURN_RESOLUTION_FAILED_MESSAGE, {"match_id": match.room_id, "closed": True})
             and kwargs.get("to") == match.room_id
             for event, payload, kwargs in socketio.emitted
         )
@@ -608,7 +608,10 @@ def _assert_private_rejection(match: Any, ability: str, reason: str) -> None:
     turn = match.turn
     with _isolated_state(clock=FakeClock(9)), _registered_action_handlers(socketio):
         _register_match(match, 2)
-        _call_action(socketio, sid, ability, turn)
+        SOCKETS.request.sid = sid
+        submit = socketio.handlers[state.ACTION_EVENT]
+        scope = {"match_id": match.room_id, "turn": turn}
+        assert submit({**scope, "ability_id": ability}) == {**scope, "status": "rejected"}
         assert len(socketio.direct_emitted) == 1 and not socketio.emitted
         messages = _direct_messages(socketio, sid)
         assert len(messages) == 1 and reason in messages[0], (ability, messages)
@@ -616,9 +619,40 @@ def _assert_private_rejection(match: Any, ability: str, reason: str) -> None:
         assert match.submitted == {} and not resolver.ready_to_resolve(match)
         assert match.turn == turn and match.last_gameplay_activity_at == 2
         assert (match.state, match.combat_totals, list(match.log), match.last_resolved_key) == before
-        _call_action(socketio, sid, "pass_turn", turn)
+        assert submit({**scope, "ability_id": "pass_turn"}) == {
+            **scope, "status": "accepted", "ability_id": "pass_turn",
+        }
         assert match.submitted == {sid: {"ability_id": "pass_turn"}}
         assert match.last_gameplay_activity_at == 9
+
+
+def scenario_atomic_turn_private_action_receipts() -> bool:
+    socketio = FakeSocketIO()
+    with _isolated_state(), _registered_action_handlers(socketio):
+        match = _register_match(make_match("mage", "druid"), 0)
+        first, second = match.players
+        submit = socketio.handlers[state.ACTION_EVENT]
+        SOCKETS.request.sid = first
+        scope = {"match_id": match.room_id, "turn": 0}
+        old = {"match_id": "previous", "turn": 0}
+        assert submit({**old, "ability_id": "fireball"}) == {**old, "status": "closed"}
+        assert not match.submitted
+        cast = {**scope, "ability_id": "fireball"}
+        assert submit(cast) == {**cast, "status": "accepted"}
+        assert submit({**scope, "ability_id": "pass_turn"}) == {**cast, "status": "duplicate"}
+        assert match.submitted == {first: {"ability_id": "fireball"}}
+        assert SOCKETS.snapshot_for(match, first)["your_action"] == "fireball"
+        assert SOCKETS.snapshot_for(match, second)["your_action"] is None
+        assert not socketio.emitted
+        SOCKETS.request.sid = second
+        shift = {**scope, "ability_id": "bear"}
+        assert submit(shift) == {**shift, "status": "accepted"}
+        assert match.turn == 1 and not match.submitted
+        assert submit(shift) == {**scope, "status": "stale"}
+        assert socketio.emitted[-1][1]["turn"] == 1
+        assert socketio.emitted[-1][1]["your_action"] is None
+        assert submit({**scope, "turn": 1, "ability_id": "maul"})["status"] == "accepted"
+    return True
 
 
 def scenario_atomic_turn_private_selection_errors() -> bool:
@@ -744,7 +778,11 @@ def scenario_atomic_turn_ineligible_attempts_still_count_toward_rate_limit() -> 
         with _registered_action_handlers(socketio):
             clock.set(1)
             _call_action(socketio, sid, "ambush", 0)
-            _call_action(socketio, sid, "pass_turn", 0)
+            scope = {"match_id": match.room_id, "turn": 0}
+            for _ in range(2):  # Including a throttled request with a suppressed warning.
+                assert socketio.handlers[state.ACTION_EVENT]({**scope, "ability_id": "pass_turn"}) == {
+                    **scope, "status": "rate_limited",
+                }
             assert _direct_messages(socketio, sid) == ["Your class cannot use Ambush.", SOCKETS.THROTTLE_WARNING]
             assert not match.submitted and match.last_gameplay_activity_at == 0
             clock.set(12)

@@ -281,7 +281,9 @@ def scenario_command_input_normalizes_abilities_and_items() -> bool:
     assert "ability_id: abilityId," in action_helper
     assert "turn: currentTurn," in action_helper
     assert 'submitDuelAction(text);' in duel_html
-    assert 'passBtn.addEventListener("click", () => submitDuelAction("pass_turn"));' in duel_html
+    assert "match_id: logSync.matchId," in action_helper
+    assert "duelInput.begin(abilityId)" in action_helper
+    assert 'duelInput.select("pass_turn") : submitDuelAction("pass_turn")' in duel_html
     assert duel_html.count('socket.emit("duel_action"') == 1, \
         "Typed commands and Pass Turn must share one action-payload helper"
     assert "currentTurn +=" not in duel_html and "currentTurn++" not in duel_html, \
