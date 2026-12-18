@@ -21,14 +21,32 @@ function testPrep() {
   const picker = document.getElementById("mgPicker");
   const option = id => picker.querySelector('[data-pick="' + id + '"]');
   const snap = extra => receive("duel_snapshot", { ...fixture.prep, ...extra });
+  function checkAnchor(trigger) {
+    const rect = trigger.getBoundingClientRect();
+    // Layout offsets exclude the transient slide animation.
+    const gap = picker.classList.contains("opens-up")
+      ? rect.top - picker.offsetTop - picker.offsetHeight : picker.offsetTop - rect.bottom;
+    check(gap >= 0 && gap <= 6 && picker.offsetLeft >= 0 &&
+      picker.offsetLeft + picker.offsetWidth <= innerWidth, "anchored to " + trigger.id);
+  }
   receive("duel_role", "P1", "prep");
   receive("duel_prep_options", fixture.options);
   snap();
   enemyLabel.click();
   enemyWeapon.click();
   check(!picker.open && !sent.length, "opponent cannot edit");
+  friendlyLabel.scrollIntoView({ block: "center" });
+  const before = friendlyLabel.getBoundingClientRect();
   friendlyLabel.click();
-  check(picker.open && Object.keys(fixture.options.classes).every(option), "class list");
+  check(picker.open && !picker.matches(":modal") && Object.keys(fixture.options.classes).every(option), "class dropdown");
+  check(!picker.querySelector("svg") && friendlyLabel.getBoundingClientRect().top === before.top, "text-only overlay");
+  checkAnchor(friendlyLabel);
+  friendlyLabel.click();
+  check(!picker.open, "tap same trigger to close");
+  friendlyLabel.click();
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  check(!picker.open, "escape closes dropdown");
+  friendlyLabel.click();
   option("mage").click();
   check(!picker.open && sent.length === 1 && sent[0].data.class_id === "mage" &&
     !friendlyLabel.textContent.includes("Mage"), "wait for server class");
@@ -37,9 +55,10 @@ function testPrep() {
   check(picker.open && option("glock_19"), "weapons before class confirmation");
   snap(mage);
   check(picker.open && !option("glock_19") && option("wand_of_fire"), "delayed class confirmation refreshes weapons");
-  picker.click();
+  window.dispatchEvent(new Event("resize"));
+  checkAnchor(friendlyWeapon.parentElement);
   friendlyLabel.click();
-  check(option("mage").getAttribute("aria-pressed") === "true", "confirmed class");
+  check(picker.open && !option("wand_of_fire") && option("mage").getAttribute("aria-pressed") === "true", "switch dropdowns");
   picker.querySelector(".panel-header button").click();
   for (const [slot, trigger] of Object.entries({ weapon: friendlyWeapon, armor: friendlyArmor, trinket: friendlyTrinket })) {
     trigger.click();
@@ -47,9 +66,10 @@ function testPrep() {
     for (const [id, item] of Object.entries(fixture.options.items)) {
       const eligible = item.slot === slot && (!item.classes || item.classes.includes("mage"));
       check(Boolean(option(id)) === eligible, "eligibility " + id);
-      if (eligible) check(option(id).querySelector("small") && option(id).querySelector("svg"), "stats and icon " + id);
+      if (eligible) check(option(id).querySelector("small") && !option(id).querySelector("svg"), "text and stats " + id);
     }
-    picker.click();
+    document.body.click();
+    check(!picker.open, "outside click closes " + slot);
   }
   friendlyWeapon.click();
   const wand = option("wand_of_fire");

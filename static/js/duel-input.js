@@ -261,44 +261,84 @@
   picker.setAttribute("aria-labelledby", "mgPickerTitle");
   const heading = make("div", { className: "panel-header" });
   const title = make("h2", { id: "mgPickerTitle" });
-  const close = make("button", { type: "button", ariaLabel: "Close" }, "×");
+  const close = make("button", { type: "button", autofocus: true }, "Close");
   const choices = make("div", { className: "mg-choices" });
   heading.append(title, close);
   picker.append(heading, choices);
   document.body.append(picker);
-  close.addEventListener("click", () => picker.close());
-  picker.addEventListener("click", event => {
-    if (event.target === picker) picker.close();
-  });
 
-  // Reuse the Codex's inline symbols. The prep catalog has no portrait assets.
-  const symbols = {
-    warrior: "Physical Attack", mage: "Magical Attack", rogue: "Mobility",
-    warlock: "Summon", druid: "AoE", paladin: "Immunity", priest: "Healing",
-    hunter: "Single Target", shaman: "Crowd Control", armor: "Defensive", trinket: "Utility",
-  };
+  // Keep the dropdown outside the transformed card so it can overlap either column.
+  function positionPicker() {
+    if (!picker.open) return;
+    const rect = triggers[picker.dataset.slot].getBoundingClientRect();
+    const view = window.visualViewport;
+    const left = (view?.offsetLeft || 0) + 8;
+    const top = (view?.offsetTop || 0) + 8;
+    const width = (view?.width || document.documentElement.clientWidth) - 16;
+    const bottom = top + (view?.height || innerHeight) - 16;
+    picker.style.visibility = rect.bottom <= top || rect.top >= bottom ? "hidden" : "";
+    const panelWidth = Math.min(width, Math.max(rect.width, 320));
+    picker.style.width = panelWidth + "px";
+    picker.style.left = Math.max(left, Math.min(rect.left, left + width - panelWidth)) + "px";
+    const below = bottom - rect.bottom - 4;
+    const above = rect.top - top - 4;
+    const desired = Math.min(360, picker.offsetHeight - choices.clientHeight + choices.scrollHeight);
+    const up = below < desired && above > below;
+    picker.classList.toggle("opens-up", up);
+    picker.style.maxHeight = Math.min(360, up ? above : below) + "px";
+    picker.style.top = (up ? rect.top - 4 - picker.offsetHeight : rect.bottom + 4) + "px";
+  }
+
+  const anchorObserver = new ResizeObserver(positionPicker);
+  function closePicker() {
+    if (!picker.open) return;
+    anchorObserver.disconnect();
+    triggers[picker.dataset.slot].setAttribute("aria-expanded", "false");
+    picker.close();
+  }
+  close.addEventListener("click", closePicker);
+  document.addEventListener("click", event => {
+    if (picker.open && !picker.contains(event.target) &&
+        !triggers[picker.dataset.slot].contains(event.target)) closePicker();
+  }, true);
+  document.addEventListener("keydown", event => {
+    if (picker.open && event.key === "Escape") {
+      closePicker();
+      triggers[picker.dataset.slot].focus({ preventScroll: true });
+    }
+  });
+  window.addEventListener("scroll", positionPicker, { passive: true });
+  window.addEventListener("resize", positionPicker);
+  window.visualViewport?.addEventListener("resize", positionPicker);
+  window.visualViewport?.addEventListener("scroll", positionPicker);
 
   let prep = null;
   function updatePrep(data) {
     if (!prep && !data) return;
     prep = data;
-    if (!prep) picker.close();
-    else if (picker.open) renderChoices(picker.dataset.slot);
+    if (!prep) closePicker();
+    else if (picker.open) {
+      renderChoices(picker.dataset.slot);
+      // The snapshot renderer updates the champion rows after this callback.
+      requestAnimationFrame(positionPicker);
+    }
     for (const trigger of Object.values(triggers)) {
       if (prep) {
         trigger.setAttribute("role", "button");
         trigger.setAttribute("aria-haspopup", "dialog");
+        trigger.setAttribute("aria-expanded", String(picker.open && triggers[picker.dataset.slot] === trigger));
         trigger.tabIndex = 0;
       } else {
         trigger.removeAttribute("role");
         trigger.removeAttribute("aria-haspopup");
+        trigger.removeAttribute("aria-expanded");
         trigger.removeAttribute("tabindex");
       }
     }
   }
 
   function addItemInfo(row, item, tip) {
-    const info = make("button", { type: "button", className: "mg-info", ariaLabel: "Details for " + item.name }, "i");
+    const info = make("button", { type: "button", className: "mg-info", ariaLabel: "Details for " + item.name }, "Details");
     const details = make("div", { className: "mg-details", hidden: true });
     details.append(make("em", {}, tip.meta));
     for (const line of tip.lines || []) {
@@ -309,18 +349,28 @@
     info.addEventListener("click", () => {
       details.hidden = !details.hidden;
       info.setAttribute("aria-expanded", String(!details.hidden));
+      positionPicker();
       if (!details.hidden) row.scrollIntoView({ block: "nearest" });
     });
     row.append(info, details);
   }
 
   function openPicker(slot) {
-    if (!prep || picker.open) return;
+    if (!prep) return;
+    if (picker.open) {
+      closePicker();
+      if (picker.dataset.slot === slot) return;
+    }
     picker.dataset.slot = slot;
     if (!renderChoices(slot)) return;
     hideItemTip();
     championTips.hide();
-    picker.showModal();
+    triggers[slot].setAttribute("aria-expanded", "true");
+    picker.show();
+    positionPicker();
+    anchorObserver.observe(document.getElementById("friendlyCard"));
+    anchorObserver.observe(picker);
+    anchorObserver.observe(triggers[slot]);
     choices.scrollTop = 0;
     choices.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
   }
@@ -343,17 +393,13 @@
       const pick = make("button", { type: "button", className: "mg-pick" });
       pick.dataset.pick = id;
       pick.setAttribute("aria-pressed", String(selected));
-      const icon = make("span", { className: "mg-symbol", ariaHidden: "true" });
-      const symbol = symbols[classes ? id : slot] || (entry.damage_type === "magic" ? "Magical Attack" : "Physical Attack");
-      icon.innerHTML = docIconSvgByCategory[symbol];
       const label = make("span", { className: "mg-choice-label" }, entry.name);
       if (tip) label.append(make("small", {}, tip.stats || tip.meta));
       pick.style.color = classes ? `var(--${id}-color)` : tip?.nameColor || entry.color || "";
-      pick.append(icon, label);
-      if (selected) pick.append(make("span", { className: "mg-check" }, "✓"));
+      pick.append(label);
       pick.addEventListener("click", () => {
         if (!prep || !picker.open || !choices.contains(pick)) return;
-        picker.close();
+        closePicker();
         if (!selected) submitDuelPrep(classes ? { class_id: id } : { items: { [slot]: id } });
       });
       row.append(pick);
