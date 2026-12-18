@@ -78,6 +78,7 @@ from .test_lifecycle_expiration import (
     scenario_lifecycle_exact_boundaries_and_source_guardrails,
 )
 from .test_atomic_turn_state import (
+    scenario_atomic_turn_private_action_receipts,
     scenario_atomic_turn_private_selection_errors,
     scenario_atomic_turn_shared_cooldowns_and_charges,
     scenario_atomic_turn_rejection_preserves_concurrent_commitment,
@@ -550,6 +551,7 @@ SCENARIOS = [
     scenario_lifecycle_direct_matchmaking_stale_setup_notifies_requester,
     scenario_lifecycle_ordinary_two_tab_duel,
     scenario_lifecycle_exact_boundaries_and_source_guardrails,
+    scenario_atomic_turn_private_action_receipts,
     scenario_atomic_turn_private_selection_errors,
     scenario_atomic_turn_shared_cooldowns_and_charges,
     scenario_atomic_turn_rejection_preserves_concurrent_commitment,

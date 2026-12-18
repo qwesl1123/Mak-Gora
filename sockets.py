@@ -40,7 +40,7 @@ MAX_ITEM_ID_CHARACTERS = 150
 MAX_EQUIPMENT_SLOT_CHARACTERS = 32
 MAX_CHAT_CHARACTERS = 500
 MAX_PREP_TOP_LEVEL_FIELDS = 2
-MAX_ACTION_TOP_LEVEL_FIELDS = 2
+MAX_ACTION_TOP_LEVEL_FIELDS = 3
 MAX_EQUIPMENT_FIELDS = 3
 
 _PREP_FIELDS = frozenset({"class_id", "items"})
@@ -114,9 +114,11 @@ def _parse_action_payload(payload):
         raise ValueError("Invalid action submission.")
     if len(payload) > MAX_ACTION_TOP_LEVEL_FIELDS:
         raise ValueError("Unknown action field.")
-    if any(key not in {"ability_id", "turn"} for key in payload):
+    if any(key not in {"ability_id", "turn", "match_id"} for key in payload):
         raise ValueError("Unknown action field.")
-    if set(payload) != {"ability_id", "turn"}:
+    if not {"ability_id", "turn"} <= payload.keys():
+        raise ValueError("Invalid action submission.")
+    if "match_id" in payload and not isinstance(payload["match_id"], str):
         raise ValueError("Invalid action submission.")
 
     raw_ability_id = payload["ability_id"]
@@ -579,6 +581,7 @@ def snapshot_for(match, viewer_sid):
         "enemy_pets": pets_for(enemy),
         **_combat_log_payload(match, viewer_sid),
         "winner": match.winner,
+        "your_action": match.submitted.get(viewer_sid, {}).get("ability_id"),
         "friendly_cooldowns": friendly_cooldowns,
         "ability_meta": ability_meta,
     }
@@ -627,7 +630,7 @@ def apply_detached_room_cleanup(socketio, detached):
     try:
         socketio.emit(
             "duel_system",
-            detached.message,
+            (detached.message, {"match_id": detached.room_id, "closed": True}),
             to=detached.room_id,
         )
     except Exception:
@@ -1063,31 +1066,40 @@ def register_duel_socket_handlers(socketio):
     @socketio.on("duel_action")
     def duel_action(*payload_args):
         sid = request.sid
-        if not _consume_protected_event(sid, state.ACTION_EVENT):
-            return
+        allowed = _consume_protected_event(sid, state.ACTION_EVENT)
+        payload = payload_args[0] if len(payload_args) == 1 else None
+        # Socket.IO returns this callback only to the sender. Even a throttled
+        # request needs a reply, without a room lookup or a second warning.
+        fields = payload if isinstance(payload, dict) else {}
+        room_id, turn = fields.get("match_id"), fields.get("turn")
+        reply = {
+            "match_id": room_id if isinstance(room_id, str) else None,
+            "turn": turn if type(turn) is int else None,
+            "status": "rejected",
+        }
+        if not allowed:
+            return {**reply, "status": "rate_limited"}
         match = state.get_match_by_sid(sid)
         if not match:
             emit("duel_system", "Not in a duel.")
-            return
-        if len(payload_args) != 1:
-            emit("duel_system", "Invalid action submission.")
-            return
-
-        payload = payload_args[0]
+            return {**reply, "status": "closed"}
+        # Older typed clients sent only ability_id and turn.
+        if "match_id" not in fields:
+            reply["match_id"] = match.room_id
         try:
             action, submitted_turn = _parse_action_payload(payload)
         except ValueError as exc:
             emit("duel_system", str(exc))
-            return
+            return reply
         ability_id = action["ability_id"]
         detached = None
         with match.turn_lock:
-            if not state.is_registered_match(match, sid=sid):
+            if not state.is_registered_match(match, sid=sid) or reply["match_id"] != match.room_id:
                 emit("duel_system", "Not in a duel.")
-                return
+                return {**reply, "status": "closed"}
             if match.phase != "combat":
                 emit("duel_system", "Prep phase: choose class/items before combat.")
-                return
+                return reply
             if submitted_turn != match.turn:
                 emit("duel_system", "Action is no longer valid for the current turn.")
                 try:
@@ -1101,15 +1113,15 @@ def register_duel_socket_handlers(socketio):
                         "Failed stale action resynchronization for room %s",
                         match.room_id,
                     )
-                return
+                return {**reply, "status": "stale"}
             try:
                 accepted = resolver.submit_action(match, sid, action)
             except resolver.IneligibleAction as exc:
                 emit("duel_system", str(exc))
-                return
+                return reply
             if not accepted:
                 emit("duel_system", "Action already submitted for this turn.")
-                return
+                return {**reply, "status": "duplicate", "ability_id": match.submitted[sid]["ability_id"]}
             match.last_gameplay_activity_at = state.current_monotonic_time()
             acknowledgement = f"Action received. {ABILITIES[ability_id]['name']}"
             try:
@@ -1161,6 +1173,9 @@ def register_duel_socket_handlers(socketio):
                 now=state.current_monotonic_time(),
                 admission_policy=state.ADMISSION_POLICY,
             )
+            return {**reply, "status": "closed"}
+        # Resolution may already have advanced match.turn or cleared submitted.
+        return {**reply, "status": "accepted", "ability_id": ability_id}
 
     @socketio.on("duel_log_sync_request")
     def duel_log_sync_request(*payload_args):

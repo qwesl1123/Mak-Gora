@@ -837,6 +837,14 @@ registration/phase are revalidated. Stale and future actions are rejected.
 Transport metadata never enters the canonical action stored in
 `match.submitted`.
 
+The browser sends `match_id` alongside `turn` for both combat input modes.
+Check it against the SID's registered match under the same lock. The private
+Socket.IO callback identifies the submitted match and turn even if resolution
+advanced the turn. Only the submitter receives their accepted ability ID on
+acceptance or duplicate, and `your_action` in snapshots is viewer-only. Never
+infer acceptance from system text. Selection is local until Execute, and
+Lock In is reserved for preparation.
+
 Each authoritative player may have one accepted action per turn, and the first
 accepted submission wins. Resolver readiness requires one action from every
 SID in `match.players`; arbitrary extra submissions do not satisfy it. The

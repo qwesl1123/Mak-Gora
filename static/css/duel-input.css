@@ -52,13 +52,32 @@
 .mg-note { margin: 10px 0 0; font-size: .9rem; line-height: 1.5; color: var(--text-dark); }
 
 /* Action bar. Hidden until buttons mode is on and the duel is in combat. */
-.mg-actionbar { display: none; grid-column: 1 / -1; }
+.mg-actionbar, .mg-status { display: none; grid-column: 1 / -1; }
+body[data-mg-bar="on"] .controls {
+  grid-template-columns: 1.5fr 1fr 1fr;
+  gap: 6px;
+}
 body[data-mg-bar="on"] .mg-actionbar {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(102px, 1fr));
+  grid-auto-rows: max-content;
   gap: 8px;
+  max-height: clamp(148px, 32dvh, 320px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
-body[data-mg-bar="on"] .controls .input-group { display: none; }
+/* Keep the existing Execute beside Pass, outside the scrolling tiles. */
+body[data-mg-bar="on"] .controls .input-group { display: contents; }
+body[data-mg-bar="on"] :is(#commandInput, #lockBtn) { display: none; }
+body[data-mg-bar="on"] .mg-status { display: block; }
+body[data-mg-bar="on"] :is(#queueBtn, #passBtn, #sendBtn) {
+  min-height: 44px;
+  padding: 5px 2px;
+  font-size: .9rem;
+  letter-spacing: .02em;
+}
+.controls :is(#sendBtn, #passBtn):disabled { opacity: .55; cursor: not-allowed; }
+body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(--gold); }
 
 .mg-group {
   grid-column: 1 / -1;
@@ -89,7 +108,7 @@ body[data-mg-bar="on"] .controls .input-group { display: none; }
   overflow: hidden;
 }
 .controls .mg-tile:hover { transform: none; }
-.mg-name { font-size: 1.02rem; padding-right: 14px; }
+.mg-name { font-size: 1.02rem; padding-right: 14px; overflow-wrap: anywhere; }
 .mg-cost { font-size: .82rem; font-weight: 400; letter-spacing: .03em; color: var(--text-dark); }
 .mg-key {
   position: absolute;
@@ -115,14 +134,8 @@ body[data-mg-bar="on"] .controls .input-group { display: none; }
   box-shadow: 0 0 14px rgba(255, 215, 0, .45), inset 0 1px 0 rgba(255, 215, 0, .3);
 }
 .mg-status {
-  grid-column: 1 / -1;
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  padding: 2px 0 6px;
   font-size: .95rem;
   color: var(--text-dark);
-  background: var(--stone-dark);
 }
 .mg-actionbar.is-locked .mg-tile:not(.is-locked-in) { opacity: .45; cursor: not-allowed; }
 .controls .mg-tile.is-locked-in {
@@ -137,13 +150,19 @@ body[data-mg-bar="on"] .controls .input-group { display: none; }
   .mg-prefs-label { display: none; }
   .mg-prefs { top: 40px; right: 6px; left: 6px; width: auto; }
 
+  body[data-mg-bar="on"] .controls {
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr) minmax(72px, 1fr) auto;
+    gap: 4px;
+  }
+  body[data-mg-bar="on"] :is(#queueBtn, #passBtn, #sendBtn) {
+    font-size: clamp(11px, 3.1vw, 13px);
+    white-space: normal;
+    overflow-wrap: normal;
+  }
   body[data-mg-bar="on"] .mg-actionbar {
-    grid-area: 1 / 1 / 2 / -1;
     grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
     gap: 5px;
-    max-height: min(168px, 28dvh);
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    max-height: clamp(68px, 18dvh, 148px);
   }
   .controls .mg-tile { min-height: 46px; padding: 5px 5px 4px; }
   .mg-name {
@@ -158,7 +177,12 @@ body[data-mg-bar="on"] .controls .input-group { display: none; }
   .mg-key { display: none; }
   .mg-cd { font-size: 1.2rem; }
   .mg-group { font-size: 11px; }
-  .mg-status { font-size: 12px; padding-bottom: 4px; }
+  .mg-status { font-size: 12px; }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .mg-prefs { max-height: calc(100dvh - 86px); overflow-y: auto; }
+  body[data-mg-bar="on"] .mg-actionbar { max-height: 30dvh; }
 }
 
 @media (prefers-reduced-motion: reduce) { .mg-tile { transition: none; } }

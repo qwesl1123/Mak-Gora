@@ -144,7 +144,7 @@
 
   function range(match_id, log_start, log_length, log_retained_start = 1) {
     const log = Array.from({ length: log_length - log_start + 1 }, (_, i) => "#" + (log_start + i));
-    return { match_id, log_start, log_length, log_retained_start, log };
+    return { match_id, turn: 0, log_start, log_length, log_retained_start, log };
   }
 
   function testLogSync() {

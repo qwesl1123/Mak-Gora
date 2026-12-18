@@ -1,0 +1,30 @@
+"""Run python tests/run_duel_input.py and open the printed URL in a browser."""
+import json
+from pathlib import Path
+import re
+from tempfile import NamedTemporaryFile
+
+from harness import ABILITIES, CLASSES, SOCKETS, make_match
+from path_discovery import detect_duel_html_path
+
+
+if __name__ == "__main__":
+    template = detect_duel_html_path()
+    static = next(root / "static" for root in template.parents if (root / "static/js/duel-input.js").is_file())
+    html = re.sub(r'<link\b[^>]*>|<script src=[^>]*></script>', "", template.read_text(encoding="utf-8"))
+    snapshots = {}
+    for key in CLASSES:
+        match = make_match(key, "mage")
+        match.room_id = key
+        snapshots[key] = SOCKETS.snapshot_for(match, match.players[0])
+    fixture = Path(__file__).with_name("duel_input.js").read_text(encoding="utf-8")
+    data = json.dumps({"snapshots": snapshots, "abilities": ABILITIES})
+    html = html.replace("<script>", f"<script>const fixture = {data};\n{fixture}</script><script>", 1)
+    for name in ("duel-mobile", "duel-input"):
+        css = (static / "css" / f"{name}.css").read_text(encoding="utf-8")
+        js = (static / "js" / f"{name}.js").read_text(encoding="utf-8")
+        html = html.replace("</head>", f"<style>{css}</style></head>")
+        html = html.replace("</body>", f"<script>{js}</script></body>")
+    with NamedTemporaryFile("w", encoding="utf-8", suffix=".html", delete=False) as page:
+        page.write(html)
+    print(Path(page.name).as_uri())
