@@ -33,7 +33,15 @@ from . import (
     test_effects_cc,
     test_ui_docs_metadata,
     test_classes_abilities,
+    test_content,
+    test_combat_smoke,
 )
+from .test_content import (
+    scenario_content_declarations,
+    scenario_runtime_content,
+    scenario_malformed_content_diagnostics,
+)
+from .test_combat_smoke import scenario_all_playable_matchups_smoke
 from .test_admission_and_event_rates import (
     scenario_admission_queue_cap_boundaries,
     scenario_admission_lazy_queue_expiration,
@@ -507,6 +515,8 @@ _DOMAIN_MODULES = (
     test_effects_cc,
     test_ui_docs_metadata,
     test_classes_abilities,
+    test_content,
+    test_combat_smoke,
 )
 
 
@@ -933,6 +943,10 @@ SCENARIOS = [
     scenario_mind_blast_empowered_formula_consume_and_rng_order,
     scenario_empowerment_consumed_on_miss_but_not_on_rejection,
     scenario_lava_surge_and_flame_dance_stack_on_lava_lash,
+    scenario_content_declarations,
+    scenario_runtime_content,
+    scenario_malformed_content_diagnostics,
+    scenario_all_playable_matchups_smoke,
 ]
 
 

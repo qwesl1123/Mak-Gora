@@ -64,11 +64,12 @@ The combat architecture these classes run on is stabilized:
 
 ### Phase 0.3 — Expansion safeguards
 
-- [ ] 0.3.1 — Comprehensive content validation
-- [ ] 0.3.2 — Automated combat simulation
-- [ ] 0.3.3 — Browser-level regression testing
-- [ ] 0.3.4 — Canonical class presentation metadata
-- [ ] 0.3.5 — Content implementation standards
+- [x] 0.3.1 — Content validation and lightweight combat simulation
+- [ ] 0.3.2 — Canonical class presentation metadata
+
+Defer comprehensive browser-level regression testing until needed. Maintain
+content implementation standards in [AGENTS.md](AGENTS.md) and
+[CLASS_IMPLEMENTATION.md](CLASS_IMPLEMENTATION.md).
 
 ## Remaining classes after stabilization
 
