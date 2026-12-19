@@ -94,8 +94,11 @@ function testPrep() {
   sent.length = 0;
 }
 
+const desktopTiles = matchMedia("(min-width: 960px)");
+
 function checkTiles(snapshot) {
   const bar = document.getElementById("mgActionbar");
+  const desktop = desktopTiles.matches;
   const resource = snapshot.you_resource.id;
   const color = { mp: "rgb(85, 170, 255)", rage: "rgb(204, 34, 34)", energy: "rgb(255, 244, 104)" };
   check(bar.scrollWidth === bar.clientWidth, "horizontal bar overflow");
@@ -106,10 +109,12 @@ function checkTiles(snapshot) {
     const [name, cost] = button.children;
     const cmd = button.dataset.cmd;
     const expected = snapshot.ability_buttons[cmd].cost?.[resource] ?? 0;
-    check(button.offsetWidth === 92 && button.offsetHeight === 48 && button.scrollWidth === button.clientWidth,
+    check(button.offsetWidth === (desktop ? 100 : 92) && button.offsetHeight === (desktop ? 52 : 48) &&
+      button.scrollWidth === button.clientWidth,
       cmd + " tile size");
-    check(cost.textContent === String(expected) && getComputedStyle(cost).color === color[resource], cmd + " cost");
-    check(getComputedStyle(name).overflowWrap === "normal" && name.offsetHeight <= 27, cmd + " word wrapping");
+    check(cost.textContent === String(expected) && getComputedStyle(cost).color === color[resource] &&
+      getComputedStyle(cost).fontSize === (desktop ? "10px" : "9px"), cmd + " cost");
+    check(getComputedStyle(name).overflowWrap === "normal" && name.offsetHeight <= (desktop ? 29 : 27), cmd + " word wrapping");
     const range = document.createRange();
     range.selectNodeContents(name);
     const corner = cost.getBoundingClientRect();
@@ -145,7 +150,7 @@ function testForms() {
   receive("duel_snapshot", fixture.forms.bear);
   const regen = tile("frenzied_regeneration");
   check(regen.querySelector(".mg-cost").textContent === "100" &&
-    getComputedStyle(regen.firstElementChild).fontSize === "8.5px", "all current Rage and long name");
+    getComputedStyle(regen.firstElementChild).fontSize === (desktopTiles.matches ? "9.25px" : "8.5px"), "all current Rage and long name");
   receive("duel_snapshot", { ...fixture.forms.cat, friendly_cooldowns: { shred: 2 } });
   check(tile("rip").dataset.proc === "class" &&
     getComputedStyle(tile("rip")).getPropertyValue("--proc-color").trim() === "#FF7C0A", "Druid proc color");
@@ -177,10 +182,11 @@ function testButtonStates() {
   check(!execute.dataset.proc && execute.disabled && execute.classList.contains("is-unavailable") &&
     pulse.animationName === "none" &&
     overlay.textContent === "5" && overlay.offsetWidth === execute.clientWidth &&
-    overlay.offsetHeight === execute.clientHeight && getComputedStyle(overlay).fontSize === "18px", "cooldown overrides proc");
+    overlay.offsetHeight === execute.clientHeight && getComputedStyle(overlay).fontSize === (desktopTiles.matches ? "20px" : "18px"),
+    "cooldown overrides proc");
   start("warlock");
   receive("duel_snapshot", fixture.circle);
-  check(getComputedStyle(tile("teleport").firstElementChild).fontSize === "8.5px" &&
+  check(getComputedStyle(tile("teleport").firstElementChild).fontSize === (desktopTiles.matches ? "9.25px" : "8.5px") &&
     !tile("teleport").classList.contains("is-unavailable"), "usable long name");
   start("mage");
   const pyro = tile("pyroblast");

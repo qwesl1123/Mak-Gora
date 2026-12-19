@@ -59,10 +59,18 @@ body[data-mg-bar="on"] .controls {
 }
 body[data-mg-bar="on"] .mg-actionbar {
   display: grid;
-  grid-template-columns: repeat(auto-fill, 92px);
+  grid-template-columns: repeat(auto-fill, var(--tile-width, 92px));
   justify-content: space-between;
   gap: 8px;
   margin-top: 16px;
+}
+.combat-log + .mg-actionbar {
+  --tile-width: 100px;
+  --tile-height: 52px;
+  --tile-name: 12px;
+  --tile-long-name: 9.25px;
+  --tile-cost: 10px;
+  --tile-cooldown: 20px;
 }
 body[data-mg-input="buttons"] .cooldown-section { display: none; }
 body[data-mg-input="buttons"] .post-log-row { grid-template-columns: minmax(0, 1fr); }
@@ -206,15 +214,15 @@ body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(
   flex-direction: column;
   justify-content: space-between;
   gap: 2px;
-  width: 92px;
-  min-height: 48px;
+  width: 100%;
+  min-height: var(--tile-height, 48px);
   padding: 7px 5px 4px 6px;
   text-align: left;
   text-transform: none;
   letter-spacing: normal;
   white-space: normal;
   overflow-wrap: normal;
-  font: 11px/1.2 "Courier New", monospace;
+  font: var(--tile-name, 11px)/1.2 "Courier New", monospace;
   color: var(--text-light);
   background: #0b0907;
   border: 2px solid;
@@ -236,12 +244,12 @@ body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(
 }
 .mg-name { margin: auto; font-weight: 700; text-align: center; }
 .mg-tile.mg-long { padding: 7px 3px 4px 3px; }
-.mg-long .mg-name { font-size: 8.5px; line-height: 1.15; }
+.mg-long .mg-name { font-size: var(--tile-long-name, 8.5px); line-height: 1.15; }
 .mg-cost {
   position: absolute;
   right: 3px;
   bottom: 2px;
-  font-size: 9px;
+  font-size: var(--tile-cost, 9px);
   font-weight: 700;
   line-height: 1;
   color: var(--cost-color);
@@ -255,7 +263,7 @@ body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(
   inset: 0;
   display: grid;
   place-items: center;
-  font: 700 18px "Courier New", monospace;
+  font: 700 var(--tile-cooldown, 18px) "Courier New", monospace;
   color: #ffd100;
   text-shadow: 1px 1px 2px #000;
   background: rgba(0, 0, 0, .72);
