@@ -60,16 +60,13 @@
         const commands = stats.find(s => /^Commands?:/i.test(s.textContent.trim()))?.querySelectorAll(".kbd");
         if (!commands) return;
         const form = item.matches(".druid-form-master");
-        // Preserve the old line wrapping (notably "all current Rage") for sizing only.
-        const costLabel = stats.find(s => /^Cost:/i.test(s.textContent.trim()));
-        const costSpace = form ? "Shift form" : costLabel?.textContent.replace(/^Cost:\s*/i, "").trim() || "Free";
         // Penance shares one card. Hunter calls also have individual cards.
         commands.forEach(key => {
           const cmd = key.textContent.trim();
           if (!cmd || cmd.startsWith("/")) return;
           const name = commands.length === 1 ? item.querySelector("h4").textContent.trim()
             : (options.abilities?.[cmd]?.name || cmd.replaceAll("_", " "));
-          entries.set(cmd, { name, cmd, form, costSpace });
+          entries.set(cmd, { name, cmd, form });
         });
       });
     });
@@ -93,8 +90,23 @@
   status.setAttribute("aria-live", "polite");
   bar.setAttribute("role", "group");
   bar.setAttribute("aria-label", "Abilities");
-  controls.prepend(bar, status);
+  controls.prepend(status);
+  const compact = matchMedia("(max-width: 600px), (max-width: 959px) and (max-height: 500px) and (orientation: landscape)");
+  function placeBar() {
+    if (compact.matches) status.before(bar);
+    else logDiv.after(bar);
+  }
+  compact.addEventListener("change", placeBar);
+  placeBar();
   const canHover = matchMedia("(hover: hover)");
+
+  // The 77px name area fits 11 Courier characters. Leave the lower
+  // right corner of a second line clear for the cost.
+  function needsSmallName(name) {
+    if (name.length <= 11) return false;
+    const split = name.lastIndexOf(" ", 11);
+    return split < 0 || name.length - split - 1 > 8;
+  }
 
   function build(visible) {
     hideItemTip();
@@ -106,7 +118,7 @@
     visible.forEach(a => {
       const tile = make("button", { type: "button", className: "mg-tile" });
       tile.dataset.cmd = a.cmd;
-      tile.dataset.costSpace = a.costSpace;
+      tile.classList.toggle("mg-long", needsSmallName(a.name));
       tile.append(
         make("span", { className: "mg-name" }, a.name),
         make("span", { className: "mg-cost" }),
@@ -234,7 +246,7 @@
       tile.classList.toggle("is-selected", !done && pick === cmd);
       tile.classList.toggle("is-locked-in", done && pick === cmd);
       tile.setAttribute("aria-pressed", String(pick === cmd));
-      tile.querySelector(".mg-cost").textContent = cost > 0 ? cost : "";
+      tile.querySelector(".mg-cost").textContent = cost ?? 0;
       tile.querySelector(".mg-cd").textContent = turns > 0 ? turns : "";
     });
   }

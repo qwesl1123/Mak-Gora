@@ -59,14 +59,26 @@ body[data-mg-bar="on"] .controls {
 }
 body[data-mg-bar="on"] .mg-actionbar {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(102px, 1fr));
-  grid-auto-rows: max-content;
+  grid-template-columns: repeat(auto-fill, 92px);
+  justify-content: space-between;
   gap: 8px;
-  /* Leave room for the halo at the scroll edges without moving the tiles. */
+  margin-top: 16px;
+}
+body[data-mg-input="buttons"] .cooldown-section { display: none; }
+body[data-mg-input="buttons"] .post-log-row { grid-template-columns: minmax(0, 1fr); }
+/* Keep Execute alongside the bar where the standard layout stacks the panels. */
+@media (min-width: 960px) and (max-width: 1100px) {
+  body[data-mg-bar="on"] .main-grid { grid-template-columns: var(--war-col) minmax(0, 1fr); }
+}
+body[data-mg-bar="on"] .controls .mg-actionbar {
+  justify-content: center;
+  gap: 6px;
+  /* Let the pulse extend into the gutter at both ends of the scroller. */
   box-sizing: content-box;
-  margin: -4px;
-  padding: 4px;
-  max-height: clamp(148px, 32dvh, 320px);
+  margin: -6px -12px;
+  padding: 16px;
+  scroll-padding: 16px;
+  max-height: var(--bar-height, clamp(102px, 20dvh, 156px));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -188,117 +200,119 @@ body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(
   background: #0003;
 }
 
-.controls .mg-tile {
+.mg-actionbar .mg-tile {
   position: relative;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 4px;
-  min-height: 66px;
-  padding: 8px 8px 6px;
-  text-align: center;
+  gap: 2px;
+  width: 92px;
+  min-height: 48px;
+  padding: 7px 5px 4px 6px;
+  text-align: left;
   text-transform: none;
-  letter-spacing: 0;
-  line-height: 1.15;
+  letter-spacing: normal;
   white-space: normal;
-  border-radius: 3px;
-  border-top: 3px solid var(--cls, var(--bronze));
-  overflow: visible;
-}
-.controls .mg-tile:hover { transform: none; }
-.mg-name, .mg-cost, .mg-cd { font-family: var(--combat-log-font); }
-.mg-name {
-  position: relative;
-  /* Offset the heavier top border and padding without moving the cost. */
-  top: calc(50% - 1px);
-  transform: translateY(-50%);
-  font-size: 1.02rem;
-  letter-spacing: -.045em;
-  overflow-wrap: anywhere;
-}
-.mg-cost, .mg-tile::before {
-  font-size: .82rem;
-  font-weight: 400;
-  letter-spacing: .03em;
+  overflow-wrap: normal;
+  font: 11px/1.2 "Courier New", monospace;
+  color: var(--text-light);
+  background: #0b0907;
+  border: 2px solid;
+  border-color: #7a6440 #271c0c #271c0c #7a6440;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px #000, inset 0 0 8px #000;
+  cursor: pointer;
+  overflow: hidden;
+  transform: none;
+  transition: filter .25s, border-color .25s;
 }
 .mg-tile::before {
-  content: attr(data-cost-space);
-  visibility: hidden;
-  order: 1;
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: var(--cls);
+  box-shadow: 0 0 5px var(--cls);
 }
+.mg-name { margin: auto; font-weight: 700; text-align: center; }
+.mg-tile.mg-long { padding: 7px 3px 4px 3px; }
+.mg-long .mg-name { font-size: 8.5px; line-height: 1.15; }
 .mg-cost {
   position: absolute;
-  right: 8px;
-  bottom: 6px;
+  right: 3px;
+  bottom: 2px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
   color: var(--cost-color);
-  text-shadow: 0 1px 2px black;
+  text-shadow: 0 1px 1px #000;
 }
-/* The resource label's dark red needs light contrast on the stone background. */
-[data-resource="rage"] .mg-cost { text-shadow: 0 0 1px white, 0 0 3px var(--text-light); }
+[data-resource="rage"] .mg-cost { color: #cc2222; }
+[data-resource="mp"] .mg-cost { color: #55aaff; }
+.mg-cd:empty { display: none; }
 .mg-cd {
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
-  font-size: 2.5rem;
-  font-weight: 700;
-  line-height: 1;
-  color: var(--gold);
-  opacity: .58;
+  font: 700 18px "Courier New", monospace;
+  color: #ffd100;
+  text-shadow: 1px 1px 2px #000;
+  background: rgba(0, 0, 0, .72);
   pointer-events: none;
 }
-.controls .mg-tile.is-cooling { cursor: not-allowed; }
-.controls .mg-tile.is-unavailable {
-  background: var(--stone-dark);
-  border-color: var(--border-gold);
-  box-shadow: inset 0 0 10px #0009;
-  opacity: 1;
+.mg-actionbar .mg-tile:disabled { opacity: 1; cursor: not-allowed; }
+.mg-tile.is-unavailable { filter: saturate(.25) brightness(.6); }
+
+.mg-tile[data-proc] {
+  z-index: 1;
+  --proc-color: var(--cls);
+  --light-edge: color-mix(in srgb, var(--proc-color) 75%, black);
+  --dark-edge: color-mix(in srgb, var(--proc-color) 29%, black);
+  --outer-low: color-mix(in srgb, var(--proc-color) 50%, transparent);
+  --outer-high: color-mix(in srgb, var(--proc-color) 95%, transparent);
+  --inner-low: color-mix(in srgb, var(--proc-color) 22%, transparent);
+  --inner-high: var(--outer-low);
+  border-color: var(--light-edge) var(--dark-edge) var(--dark-edge) var(--light-edge);
+  animation: ready 1s ease-in-out infinite;
 }
-.is-unavailable .mg-name { color: var(--text-dark); opacity: .8; }
-.mg-tile[data-proc="execute"] { --proc-color: var(--debuff-red); }
 .mg-tile[data-proc="hot-streak"] { --proc-color: var(--gold); }
-.mg-tile[data-proc]::after {
-  content: "";
-  position: absolute;
-  inset: -3px -2px -2px;
-  border-radius: inherit;
-  box-shadow: 0 0 5px 1px var(--proc-color, var(--cls));
-  opacity: .8;
-  pointer-events: none;
+.mg-tile[data-proc="execute"] {
+  border-color: #c0483c #4a110b #4a110b #c0483c;
+  --outer-low: rgba(210,40,28,.5);
+  --outer-high: rgba(255,62,42,.95);
+  --inner-low: rgba(200,30,20,.22);
+  --inner-high: rgba(230,45,30,.5);
 }
-@media (prefers-reduced-motion: no-preference) {
-  .mg-tile[data-proc]::after { animation: mg-pulse 1.8s ease-in-out infinite alternate; }
+@keyframes ready {
+  0%, 100% {
+    box-shadow: 0 0 0 1px #000, 0 0 5px 1px var(--outer-low),
+      inset 0 0 8px #000, inset 0 0 8px var(--inner-low);
+  }
+  50% {
+    box-shadow: 0 0 0 1px #000, 0 0 14px 4px var(--outer-high),
+      inset 0 0 8px #000, inset 0 0 14px var(--inner-high);
+  }
 }
-@keyframes mg-pulse {
-  from { opacity: .45; }
-  to { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .mg-actionbar .mg-tile { transition: none; }
+  .mg-tile[data-proc] { animation-duration: 1.2s; }
 }
-.controls .mg-tile.is-selected, .controls #passBtn.mg-selected {
+.mg-tile.is-selected { border-color: var(--gold); }
+.controls #passBtn.mg-selected {
   border-color: var(--gold);
   box-shadow: 0 0 14px rgba(255, 215, 0, .45), inset 0 1px 0 rgba(255, 215, 0, .3);
 }
-.controls .mg-tile.is-selected { box-shadow: inset 0 0 0 1px var(--gold), inset 0 0 12px #ffd70044; }
 .mg-status {
   font-size: .95rem;
   color: var(--text-dark);
 }
 .mg-actionbar.is-locked .mg-tile:not(.is-locked-in) { opacity: .45; cursor: not-allowed; }
-.controls .mg-tile.is-locked-in {
+.mg-actionbar .mg-tile.is-locked-in {
   cursor: default;
   border-color: var(--gold);
   background: linear-gradient(180deg, rgba(255, 215, 0, .22), var(--stone-med));
 }
-
-/* Four opening shifts, then a compact bar of shared, active and shift actions. */
-@media (min-width: 601px) {
-  body[data-mg-bar="on"] .mg-actionbar.mg-druid { max-height: min(280px, calc(100dvh - 140px)); }
-  .mg-druid .mg-tile::before { padding-right: 8px; }
-}
-body[data-mg-bar="on"] .mg-druid:has(> :nth-child(4):last-child) {
-  grid-template-columns: repeat(auto-fit, minmax(min(45%, 130px), 1fr));
-}
-.mg-druid .mg-name { font-size: .95rem; }
-.mg-druid .mg-cost, .mg-druid .mg-tile::before { font-size: .76rem; }
 
 @media (max-width: 600px) {
   .header .mg-prefs-btn { top: 4px; right: 6px; padding: 4px 9px; min-height: 32px; font-size: 14px; }
@@ -314,28 +328,10 @@ body[data-mg-bar="on"] .mg-druid:has(> :nth-child(4):last-child) {
     white-space: normal;
     overflow-wrap: normal;
   }
-  body[data-mg-bar="on"] .mg-actionbar {
-    grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
-    gap: 5px;
-    max-height: clamp(68px, 18dvh, 148px);
-  }
-  .controls .mg-tile { min-height: 46px; padding: 5px 5px 4px; }
-  .mg-name {
-    font-size: 12px;
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  .mg-cost, .mg-actionbar .mg-tile::before { font-size: 10.5px; }
-  .mg-cost { right: 5px; bottom: 4px; }
-  .mg-cd { font-size: 1.9rem; }
   .mg-status { font-size: 12px; }
 }
 
 @media (max-height: 500px) and (orientation: landscape) {
   .mg-prefs { max-height: calc(100dvh - 86px); overflow-y: auto; }
-  body[data-mg-bar="on"] .mg-actionbar { max-height: 30dvh; }
+  body[data-mg-bar="on"] .controls .mg-actionbar { max-height: max(102px, 30dvh); }
 }
-
-@media (prefers-reduced-motion: reduce) { .mg-tile { transition: none; } }
