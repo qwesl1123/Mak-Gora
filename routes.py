@@ -6,6 +6,9 @@ from pathlib import Path
 from flask import Blueprint, abort, current_app, render_template, request, url_for
 from werkzeug.security import safe_join
 
+from .content.abilities import ABILITIES
+from .content.classes import CLASSES
+
 duel_bp = Blueprint("duel", __name__)
 
 
@@ -55,4 +58,22 @@ def versioned_static(filename):
 
 @duel_bp.route("/duel")
 def duel_page():
-    return render_template("duel.html"), {"Cache-Control": "no-cache"}
+    # Use the full records only for server-rendered stats. Keep registry order
+    # in the browser even when Flask sorts JSON object keys.
+    class_info = [
+        (key, {
+            "name": data["name"],
+            "description": data["description"],
+            "abilities": [a["name"] for a in ABILITIES.values() if key in a.get("classes", ())],
+        })
+        for key, data in CLASSES.items()
+    ]
+
+    def doc_order(key):
+        return CLASSES[key].get("doc_order", float("inf"))
+
+    docs = sorted(CLASSES, key=doc_order)
+    help_ids = sorted(docs, key=lambda key: CLASSES[key].get("help_order", doc_order(key)))
+    return render_template(
+        "duel.html", classes=CLASSES, class_info=class_info, doc_ids=docs, help_ids=help_ids,
+    ), {"Cache-Control": "no-cache"}

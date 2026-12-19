@@ -2850,7 +2850,7 @@ def scenario_shaman_chain_lightning_aoe_and_docs_and_effect_panel() -> bool:
     assert frost_shock_entry and frost_shock_entry.get("description") == "Frozen and cannot act. Breaks on damage.", "Frost Shock effect panel entry/description should match"
 
     duel_html_text = _detect_duel_html_path().read_text(encoding="utf-8")
-    shaman_docs_start = duel_html_text.index('<h4 class="doc-subtitle" style="color: var(--shaman-color);">Shaman</h4>')
+    shaman_docs_start = duel_html_text.index('{{ class_heading("shaman") }}')
     first_shaman_lightning_idx = duel_html_text.find('<h4>Lightning Bolt</h4>', shaman_docs_start)
     first_shaman_earth_idx = duel_html_text.find('<h4>Earth Shock</h4>', shaman_docs_start)
     assert first_shaman_lightning_idx != -1 and first_shaman_earth_idx != -1 and first_shaman_lightning_idx < first_shaman_earth_idx, "Lightning Bolt docs box should be the first Shaman ability entry"
@@ -2976,14 +2976,7 @@ def scenario_shaman_lightning_bolt_damage_and_shock_resets() -> bool:
 def scenario_shaman_and_rogue_docs_and_stats() -> bool:
     assert CLASSES["rogue"]["base_stats"]["eva"] == 9, "Rogue evasion should be 9"
     assert CLASSES["warlock"]["resources"]["hp"] == 100, "Warlock HP should be 100"
-    duel_html_text = _detect_duel_html_path().read_text(encoding="utf-8")
-    for class_name in ("Warrior", "Mage", "Rogue", "Druid", "Warlock", "Paladin", "Priest", "Hunter", "Shaman"):
-        assert f"<h4 style=" in duel_html_text and class_name in duel_html_text, f"{class_name} docs should be present"
-    assert "Evasion: 9%" in duel_html_text, "Rogue docs should show Evasion: 9%"
-    assert "HP: 100" in duel_html_text, "Warlock docs should show HP: 100"
-    assert duel_html_text.count("Evasion:") >= 9, "Class docs should show Evasion for each class"
-    assert "Spirit: 0" in duel_html_text and "Spirit: 5" in duel_html_text and "Spirit: 10" in duel_html_text and "Spirit: 20" in duel_html_text, "Class docs should include Spirit base stat values"
-    assert duel_html_text.count("Spirit:") >= 9, "Class docs should show Spirit for each class"
+    # The rendered class cards are checked against these stats in test_app_config.
     assert CLASSES["mage"]["base_stats"]["spirit"] == 0, "Mage Spirit should be 0"
     assert CLASSES["druid"]["base_stats"]["spirit"] == 0, "Druid Spirit should be 0"
     assert CLASSES["warlock"]["base_stats"]["spirit"] == 0, "Warlock Spirit should be 0"
@@ -3041,9 +3034,7 @@ def scenario_paladin_divine_storm_behavior_and_docs() -> bool:
     assert "Divine Storm" in duel_html and "divine_storm" in duel_html, "duel.html should document Divine Storm and its command"
     assert "Cost: 18 Mana" in duel_html and "Cooldown: 10" in duel_html, "duel.html should document Divine Storm cost and cooldown"
     assert "up to 3 enemy targets total" in duel_html and "[(Attack x 0.7) + d6] Holy magic damage" in duel_html, "duel.html should document Divine Storm targeting and damage"
-    paladin_list_match = re.search(r"const paladinAbilities = \[([^\]]+)\];", duel_html)
-    assert paladin_list_match and "Divine Storm" in paladin_list_match.group(1), "Combat log Paladin ability styling should include Divine Storm"
-    assert "paladinAbilities.forEach((ability)" in duel_html and "log-ability-paladin" in duel_html, "Combat log should use existing Paladin ability color wrapping"
+    assert ability["name"] == "Divine Storm" and ability["classes"] == ["paladin"]
     assert re.search(r'"Magical Attack": \[[^\]]*"Divine Storm"', duel_html), "Divine Storm docs should be categorized as a magical attack for tooltip/icon metadata"
     assert re.search(r'"AoE": \[[^\]]*"Divine Storm"', duel_html), "Divine Storm docs should be categorized as AoE for tooltip/icon metadata"
     assert "data-tip-ability" in duel_html, "Combat log ability mouseover stamping should remain enabled"

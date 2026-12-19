@@ -29,15 +29,9 @@
         --text-light: #f4e4c1;
         --text-dark: #c9b896;
         --border-gold: #8b7355;
-        --warrior-color: #C69B6D;
-        --mage-color: #3FC7EB;
-        --rogue-color: #FFF468;
-        --druid-color: #FF7C0A;
-        --warlock-color: #8788EE;
-        --paladin-color: #F48CBA;
-        --priest-color: #FFFFFF;
-        --hunter-color: #AAD372;
-        --shaman-color: #0070DD;
+        {% for id, info in classes.items() %}
+        --{{ id }}-color: {{ info.color }};
+        {% endfor %}
         --item-green: #1eff00;
         --item-blue: #0070dd;
         --item-purple: #a335ee;
@@ -690,41 +684,12 @@
         padding: 14px 0;
       }
 
-      .champion-name-class.warrior {
-        color: var(--warrior-color);
+      {% for id in classes %}
+      .champion-name-class.{{ id }},
+      .status-text.{{ id }} {
+        color: var(--{{ id }}-color);
       }
-
-      .champion-name-class.mage {
-        color: var(--mage-color);
-      }
-
-      .champion-name-class.rogue {
-        color: var(--rogue-color);
-      }
-
-      .champion-name-class.druid {
-        color: var(--druid-color);
-      }
-
-      .champion-name-class.warlock {
-        color: var(--warlock-color);
-      }
-
-      .champion-name-class.paladin {
-        color: var(--paladin-color);
-      }
-
-      .champion-name-class.priest {
-        color: var(--priest-color);
-      }
-
-      .champion-name-class.hunter {
-        color: var(--hunter-color);
-      }
-
-      .champion-name-class.shaman {
-        color: var(--shaman-color);
-      }
+      {% endfor %}
 
       .stat-row {
         display: flex;
@@ -769,42 +734,6 @@
 
       .status-text.stealthed {
         color: var(--rogue-color);
-      }
-
-      .status-text.warrior {
-        color: var(--warrior-color);
-      }
-
-      .status-text.mage {
-        color: var(--mage-color);
-      }
-
-      .status-text.rogue {
-        color: var(--rogue-color);
-      }
-
-      .status-text.druid {
-        color: var(--druid-color);
-      }
-
-      .status-text.warlock {
-        color: var(--warlock-color);
-      }
-
-      .status-text.paladin {
-        color: var(--paladin-color);
-      }
-
-      .status-text.priest {
-        color: var(--priest-color);
-      }
-
-      .status-text.hunter {
-        color: var(--hunter-color);
-      }
-
-      .status-text.shaman {
-        color: var(--shaman-color);
       }
 
       .resource-bar {
@@ -1321,62 +1250,16 @@
         font-weight: 700;
       }
 
-      .log-class-warrior,
-      .log-ability-warrior {
-        color: var(--warrior-color);
+      {% for id in classes %}
+      .log-class-{{ id }},
+      .log-ability-{{ id }} {
+        color: var(--{{ id }}-color);
         font-weight: 700;
       }
-
-      .log-class-mage,
-      .log-ability-mage {
-        color: var(--mage-color);
-        font-weight: 700;
-      }
-
-      .log-class-rogue,
-      .log-ability-rogue {
-        color: var(--rogue-color);
-        font-weight: 700;
-      }
+      {% endfor %}
 
       .log-ability-azzinoth {
         color: #1EFF00;
-        font-weight: 700;
-      }
-
-      .log-class-druid,
-      .log-ability-druid {
-        color: var(--druid-color);
-        font-weight: 700;
-      }
-
-      .log-class-warlock,
-      .log-ability-warlock {
-        color: var(--warlock-color);
-        font-weight: 700;
-      }
-
-      .log-class-paladin,
-      .log-ability-paladin {
-        color: var(--paladin-color);
-        font-weight: 700;
-      }
-
-      .log-class-priest,
-      .log-ability-priest {
-        color: var(--priest-color);
-        font-weight: 700;
-      }
-
-      .log-class-hunter,
-      .log-ability-hunter {
-        color: var(--hunter-color);
-        font-weight: 700;
-      }
-
-      .log-class-shaman,
-      .log-ability-shaman {
-        color: var(--shaman-color);
         font-weight: 700;
       }
 
@@ -2384,10 +2267,15 @@
               </div>
             </div>
 
+            {% macro class_commands(ids) -%}
+              {%- for id in ids -%}
+                {% if not loop.first %}, {% if loop.last %}or {% endif %}{% endif %}<span class="kbd">/class {{ id }}</span>
+              {%- endfor -%}
+            {%- endmacro %}
             <div class="hint" id="commandHelp">
               During preparation, select your champion name or equipment rows to change your build. Press <strong>Lock In</strong> when ready.<br>
               <strong>Choose your class:</strong><br>
-              <span class="kbd">/class warrior</span>, <span class="kbd">/class mage</span>, <span class="kbd">/class rogue</span>, <span class="kbd">/class paladin</span>, <span class="kbd">/class druid</span>, <span class="kbd">/class warlock</span>, <span class="kbd">/class priest</span>, <span class="kbd">/class hunter</span>, or <span class="kbd">/class shaman</span><br>
+              {{ class_commands(help_ids) }}<br>
               <strong>Equip weapon:</strong><br>
               <span class="kbd">/item weapon thunderfury</span>, <span class="kbd">/item weapon twin_blades_azzinoth</span>, <span class="kbd">/item weapon dragonwrath</span><br>
               <strong>Equip armor:</strong><br>
@@ -2439,69 +2327,19 @@
       <div class="doc-section">
         <h3>Classes</h3>
         <div class="doc-grid">
-          <div class="doc-item">
-            <h4 style="color: var(--warrior-color);">Warrior</h4>
-            <p><span class="stat">Attack: 12</span> | <span class="stat">Intellect: 2</span> | <span class="stat">Defense: 8</span></p>
-            <p><span class="stat">HP: 110</span> | Spirit: 0 | Speed: 8 | Crit: 5% | Accuracy: 90% | Evasion: 5%</p>
-            <p>Master of physical combat. Excels at melee attacks and tanking damage. High HP and physical damage output.</p>
+          {% for id in doc_ids %}
+          {% set info = classes[id] %}
+          {% set stats = info.base_stats %}
+          {% set pools = info.resources %}
+          <div class="doc-item" data-class-id="{{ id }}">
+            <h4 style="color: var(--{{ id }}-color);">{{ info.name }}</h4>
+            <p><span class="stat">Attack: {{ stats.atk }}</span> | <span class="stat">Intellect: {{ stats.int }}</span> | <span class="stat">Defense: {{ stats.def }}</span></p>
+            <p><span class="stat">HP: {{ pools.hp }}</span> |
+              {%- if pools.mp %} <span class="stat">Mana: {{ pools.mp }}</span> |{% endif %}
+              {%- if pools.energy %} <span class="stat">Energy: {{ pools.energy }}</span> |{% endif %} Spirit: {{ stats.spirit }} | Speed: {{ stats.spd }} | Crit: {{ stats.crit }}% | Accuracy: {{ stats.acc }}% | Evasion: {{ stats.eva }}%</p>
+            <p>{{ info.description }}</p>
           </div>
-          
-          <div class="doc-item">
-            <h4 style="color: var(--mage-color);">Mage</h4>
-            <p><span class="stat">Attack: 4</span> | <span class="stat">Intellect: 14</span> | <span class="stat">Defense: 4</span></p>
-            <p><span class="stat">HP: 90</span> | <span class="stat">Mana: 80</span> | Spirit: 0 | Speed: 9 | Crit: 8% | Accuracy: 95% | Evasion: 6%</p>
-            <p>Master of magic. Weak physical attacks but devastating spells. Uses Mana for powerful abilities.</p>
-          </div>
-
-          <div class="doc-item">
-            <h4 style="color: var(--rogue-color);">Rogue</h4>
-            <p><span class="stat">Attack: 10</span> | <span class="stat">Intellect: 1</span> | <span class="stat">Defense: 4</span></p>
-            <p><span class="stat">HP: 95</span> | <span class="stat">Energy: 100</span> | Spirit: 0 | Speed: 9 | Crit: 8% | Accuracy: 97% | Evasion: 9%</p>
-            <p>Elusive striker with exceptional evasion. Uses Energy and excels at stealthy burst damage.</p>
-          </div>
-
-          <div class="doc-item">
-            <h4 style="color: var(--druid-color);">Druid</h4>
-            <p><span class="stat">Attack: 6</span> | <span class="stat">Intellect: 6</span> | <span class="stat">Defense: 5</span></p>
-            <p><span class="stat">HP: 100</span> | <span class="stat">Mana: 80</span> | <span class="stat">Energy: 100</span> | Spirit: 0 | Speed: 8 | Crit: 8% | Accuracy: 95% | Evasion: 5%</p>
-            <p>Adaptive shapeshifter. Switches forms to access different resources and roles.</p>
-          </div>
-
-          <div class="doc-item">
-            <h4 style="color: var(--warlock-color);">Warlock</h4>
-            <p><span class="stat">Attack: 3</span> | <span class="stat">Intellect: 15</span> | <span class="stat">Defense: 7</span></p>
-            <p><span class="stat">HP: 100</span> | <span class="stat">Mana: 100</span> | Spirit: 0 | Speed: 9 | Crit: 4% | Accuracy: 96% | Evasion: 2%</p>
-            <p>Master of curses and demons. Uses Mana only and specializes in magical afflictions.</p>
-          </div>
-
-          <div class="doc-item">
-            <h4 style="color: var(--paladin-color);">Paladin</h4>
-            <p><span class="stat">Attack: 10</span> | <span class="stat">Intellect: 7</span> | <span class="stat">Defense: 6</span></p>
-            <p><span class="stat">HP: 100</span> | <span class="stat">Mana: 70</span> | Spirit: 10 | Speed: 7 | Crit: 5% | Accuracy: 90% | Evasion: 3%</p>
-            <p>Holy warrior of the Light. Mixes weapon strikes, shielding, and support magic for balanced offense and defense.</p>
-          </div>
-
-          <div class="doc-item">
-            <h4 style="color: var(--priest-color);">Priest</h4>
-            <p><span class="stat">Attack: 3</span> | <span class="stat">Intellect: 12</span> | <span class="stat">Defense: 5</span></p>
-            <p><span class="stat">HP: 95</span> | <span class="stat">Mana: 110</span> | Spirit: 20 | Speed: 8 | Crit: 7% | Accuracy: 95% | Evasion: 4%</p>
-            <p>Faith-driven spellcaster. Balances direct holy casts, shadow damage-over-time pressure, and powerful healing to outlast foes.</p>
-          </div>
-
-          <div class="doc-item">
-            <h4 style="color: #AAD372;">Hunter</h4>
-            <p><span class="stat">Attack: 12</span> | <span class="stat">Intellect: 0</span> | <span class="stat">Defense: 5</span></p>
-            <p><span class="stat">HP: 95</span> | <span class="stat">Mana: 50</span> | Spirit: 0 | Speed: 9 | Crit: 7% | Accuracy: 96% | Evasion: 10%</p>
-            <p>Agile ranged predator. Uses mana-fueled shots, anti-stealth utility, and one persistent animal companion at a time.</p>
-          </div>
-
-          <div class="doc-item">
-            <h4 style="color: var(--shaman-color);">Shaman</h4>
-            <p><span class="stat">Attack: 3</span> | <span class="stat">Intellect: 7</span> | <span class="stat">Defense: 5</span></p>
-            <p><span class="stat">HP: 95</span> | <span class="stat">Mana: 100</span> | Spirit: 5 | Speed: 9 | Crit: 8% | Accuracy: 95% | Evasion: 3%</p>
-            <p>Elemental mystic who chains shocks, shields with ancestral power, and summons totems.</p>
-          </div>
-
+          {% endfor %}
         </div>
       </div>
 
@@ -2699,6 +2537,9 @@
       </div>
 
       <div class="doc-section">
+        {% macro class_heading(id) -%}
+          <h4 class="doc-subtitle" data-class-id="{{ id }}" style="color: var(--{{ id }}-color);">{{ classes[id].name }}</h4>
+        {%- endmacro %}
         <h3>Abilities</h3>
         <h4 class="doc-subtitle">General</h4>
         <div class="doc-grid">
@@ -2711,7 +2552,7 @@
 
         </div>
 
-        <h4 class="doc-subtitle" style="color: var(--warrior-color);">Warrior</h4>
+        {{ class_heading("warrior") }}
         <div class="doc-grid">
           <div class="doc-item">
             <h4>Overpower</h4>
@@ -2777,7 +2618,7 @@
           </div>
         </div>
 
-        <h4 class="doc-subtitle" style="color: var(--mage-color);">Mage</h4>
+        {{ class_heading("mage") }}
         <div class="doc-grid">
           <div class="doc-item">
             <h4>Fireball</h4>
@@ -2837,7 +2678,7 @@
           </div>
         </div>
 
-        <h4 class="doc-subtitle" style="color: var(--rogue-color);">Rogue</h4>
+        {{ class_heading("rogue") }}
         <div class="doc-grid">
           <div class="doc-item">
             <h4>Cheap Shot</h4>
@@ -2904,7 +2745,7 @@
 
         </div>
 
-        <h4 class="doc-subtitle" style="color: var(--druid-color);">Druid</h4>
+        {{ class_heading("druid") }}
         <div class="druid-lanes">
           <div class="druid-lane">
             <div class="doc-item druid-form-master">
@@ -3042,7 +2883,7 @@
       </div>
 
       <div class="doc-section">
-        <h4 class="doc-subtitle" style="color: var(--warlock-color);">Warlock</h4>
+        {{ class_heading("warlock") }}
         <div class="doc-grid">
           <div class="doc-item">
             <h4>Agony</h4>
@@ -3119,7 +2960,7 @@
           </div>
         </div>
 
-        <h4 class="doc-subtitle" style="color: var(--paladin-color);">Paladin</h4>
+        {{ class_heading("paladin") }}
         <div class="doc-grid">
           <div class="doc-item">
             <h4>Crusader Strike</h4>
@@ -3183,7 +3024,7 @@
           </div>
         </div>
 
-        <h4 class="doc-subtitle" style="color: var(--priest-color);">Priest</h4>
+        {{ class_heading("priest") }}
         <div class="doc-grid">
           <div class="doc-item">
             <h4>Power Word: Shield</h4>
@@ -3266,7 +3107,7 @@
           </div>
         </div>
 
-        <h4 class="doc-subtitle" style="color: #AAD372;">Hunter</h4>
+        {{ class_heading("hunter") }}
         <div class="doc-grid">
           <div class="doc-item">
             <h4>Wildfire Bomb</h4>
@@ -3358,7 +3199,7 @@
           </div>
         </div>
 
-        <h4 class="doc-subtitle" style="color: var(--shaman-color);">Shaman</h4>
+        {{ class_heading("shaman") }}
         <div class="doc-grid">
           <div class="doc-item">
             <h4>Lightning Bolt</h4>
@@ -3461,7 +3302,7 @@
         <div class="doc-content">
           <p><strong>1. Join Queue:</strong> Click "Enter the Arena" to find an opponent.</p>
           
-          <p><strong>2. Prep Phase:</strong> Choose your class with <span class="kbd">/class warrior</span>, <span class="kbd">/class mage</span>, <span class="kbd">/class rogue</span>, <span class="kbd">/class druid</span>, <span class="kbd">/class warlock</span>, <span class="kbd">/class paladin</span>, <span class="kbd">/class priest</span>, <span class="kbd">/class hunter</span>, or <span class="kbd">/class shaman</span></p>
+          <p><strong>2. Prep Phase:</strong> Choose your class with {{ class_commands(doc_ids) }}</p>
           
           <p><strong>3. Equip Items:</strong> Use <span class="kbd">/item weapon steel_long_sword</span> and <span class="kbd">/item armor plate_armor</span></p>
           
@@ -3550,135 +3391,41 @@
         return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       }
 
-      const warriorAbilities = [
-        "Overpower",
-        "Victory Rush",
-        "Rampage",
-        "Mortal Strike",
-        "Execute",
-        "Die by the Sword",
-        "Dragon Roar",
-        "Cleave",
-        "Ignore Pain",
-      ];
-      const mageAbilities = [
-        "Fireball",
-        "Fire Blast",
-        "Arcane Barrage",
-        "Pyroblast",
-        "Ice Block",
-        "Ring of Ice",
-        "Blink",
-        "Ice Barrier",
-      ];
-      const rogueAbilities = [
-        "Cheap Shot",
-        "Kidney Shot",
-        "Vanish",
-        "Cloak of Shadows",
-        "Eviscerate",
-        "Evasion",
-        "Shadowstrike",
-        "Ambush",
-        "Thistle Tea",
-        "Fury of Azzinoth",
-      ];
-      const warlockAbilities = [
-        "Agony",
-        "Corruption",
-        "Unstable Affliction",
-        "Drain Life",
-        "Healthstone",
-        "Dark Pact",
-        "Unending Resolve",
-        "Fear",
-        "Summon Imp",
-        "Demonic Gateway",
-        "Demonic Circle: Teleport",
-        "Demonic Circle",
-      ];
-      const paladinAbilities = [
-        "Crusader Strike",
-        "Judgment",
-        "Final Verdict",
-        "Divine Storm",
-        "Holy Light",
-        "Hammer of Justice",
-        "Divine Shield",
-        "Shield of Vengeance",
-        "Lay on Hands",
-        "Avenging Wrath",
-      ];
-      const priestAbilities = [
-        "Power Word: Shield",
-        "Mind Flay",
-        "Mind Blast",
-        "Vampiric Touch",
-        "Devouring Plague",
-        "Penance",
-        "Penance (Self)",
-        "Pain Suppression",
-        "Mindgames",
-        "Psychic Scream",
-        "Flash Heal",
-        "Mass Dispel",
-        "Shadow Word: Death",
-        "Shadowfiend",
-      ];
-      const hunterAbilities = [
-        "Wildfire Bomb",
-        "Wildfire Burn",
-        "Arcane Shot",
-        "Aspect of the Turtle",
-        "Flare",
-        "Freezing Trap",
-        "Disengage",
-        "Aimed Shot",
-        "Raptor Strike",
-        "Kill Command",
-        "Multi-Shot",
-        "Call Frostsaber",
-        "Call Emerald Serpent",
-        "Call Barrens Boar",
-      ];
-      const shamanAbilities = [
-        "Earth Shock",
-        "Flame Shock",
-        "Frost Shock",
-        "Lightning Bolt",
-        "Lava Lash",
-        "Chain Lightning",
-        "Healing Stream",
-        "Ancestral Guidance",
-        "Ancestral Knowledge",
-        "Astral Shift",
-        "Mana Tide Totem",
-        "Capacitor Totem",
-        "Astral Explosion",
-      ];
-      const druidAbilities = [
-        "Bear Form",
-        "Cat Form",
-        "Moonkin Form",
-        "Tree Form",
-        "Maul",
-        "Swipe",
-        "Frenzied Regeneration",
-        "Barkskin",
-        "Claw",
-        "Shred",
-        "Maim",
-        "Rip",
-        "Prowl",
-        "Wrath",
-        "Starfire",
-        "Cyclone",
-        "Typhoon",
-        "Wild Growth",
-        "Regrowth",
-        "Innervate",
-        "The Rage Within",
-      ];
+      const classInfo = new Map({{ class_info | tojson }});
+      const classIdsByName = new Map();
+      const logAbilities = [];
+      for (const [id, info] of classInfo) {
+        classIdsByName.set(escapeHtml(info.name), id);
+        for (const name of info.abilities) {
+          logAbilities.push([name, id]);
+        }
+      }
+      // These log labels are effects or passives outside the ability registry.
+      logAbilities.push(["Fury of Azzinoth", "azzinoth"], ["Wildfire Burn", "hunter"],
+        ["Ancestral Knowledge", "shaman"]);
+      const classNames = [...classIdsByName.keys()].sort((a, b) => b.length - a.length);
+      const classPattern = new RegExp(`\\b(?:${classNames.map(escapeRegExp).join("|")})\\b`, "g");
+      const abilityPatterns = logAbilities.map(([ability, id]) => {
+        let pattern;
+        if (ability === "Demonic Circle") {
+          pattern = /\bDemonic Circle\b(?!: Teleport)/g;
+        } else if (ability === "Wrath") {
+          // Avoid partial overlap with Paladin "Avenging Wrath"
+          pattern = /(?<!Avenging\s)\bWrath\b/g;
+        } else {
+          pattern = new RegExp(`\\b${escapeRegExp(escapeHtml(ability))}\\b`, "g");
+        }
+        return [pattern, id];
+      });
+
+      function snapshotClassId(data, side) {
+        const id = data[side + "_class_id"];
+        if (id !== undefined) return classInfo.has(id) ? id : "";
+        // Older snapshots provide a display label only.
+        const { className } = splitChampionLabel(data[side + "_class"]);
+        return classIdsByName.get(escapeHtml(className)) || "";
+      }
+
       const greenItems = [
         "Steel Long Sword",
         "Wand of Fire",
@@ -3814,7 +3561,7 @@
           .join(" ");
       }
 
-      function setChampionLabel(element, label, entityType) {
+      function setChampionLabel(element, label, classKey) {
         if (!element) {
           return;
         }
@@ -3823,15 +3570,13 @@
           return;
         }
         const displayLabel = normalizeChampionPlaceholder(label);
-        const { className, suffix } = splitChampionLabel(displayLabel);
-        const classKey = classKeyFromLabel(displayLabel);
-        const safeClassName = escapeHtml(className);
-        const safeSuffix = escapeHtml(suffix);
-        if (!isStyledChampionClass(classKey)) {
-          element.innerHTML = escapeHtml(displayLabel);
+        const info = classInfo.get(classKey);
+        if (!info) {
+          element.textContent = displayLabel;
           return;
         }
-        element.innerHTML = `<span class="champion-name-class ${classKey}">${safeClassName}</span>${safeSuffix}`;
+        const { suffix } = splitChampionLabel(displayLabel);
+        element.innerHTML = `<span class="champion-name-class ${classKey}">${escapeHtml(info.name)}</span>${escapeHtml(suffix)}`;
       }
 
       function applyDocumentationItemRarityColors(root = document) {
@@ -4614,69 +4359,11 @@
         }
 
         let output = escapeHtml(textWithoutFx);
-        const classPatterns = [
-          { pattern: /\bWarrior(\(you\))?\b/g, className: "log-class-warrior" },
-          { pattern: /\bMage(\(you\))?\b/g, className: "log-class-mage" },
-          { pattern: /\bRogue(\(you\))?\b/g, className: "log-class-rogue" },
-          { pattern: /\bDruid(\(you\))?\b/g, className: "log-class-druid" },
-          { pattern: /\bWarlock(\(you\))?\b/g, className: "log-class-warlock" },
-          { pattern: /\bPaladin(\(you\))?\b/g, className: "log-class-paladin" },
-          { pattern: /\bPriest(\(you\))?\b/g, className: "log-class-priest" },
-          { pattern: /\bHunter(\(you\))?\b/g, className: "log-class-hunter" },
-          { pattern: /\bShaman(\(you\))?\b/g, className: "log-class-shaman" },
-        ];
-        classPatterns.forEach(({ pattern, className }) => {
-          output = output.replace(pattern, `<span class="${className}">$&</span>`);
-        });
-
-        warriorAbilities.forEach((ability) => {
-          const pattern = new RegExp(`\\b${escapeRegExp(ability)}\\b`, "g");
-          output = output.replace(pattern, `<span class="log-ability-warrior">$&</span>`);
-        });
-        mageAbilities.forEach((ability) => {
-          const pattern = new RegExp(`\\b${escapeRegExp(ability)}\\b`, "g");
-          output = output.replace(pattern, `<span class="log-ability-mage">$&</span>`);
-        });
-        rogueAbilities.forEach((ability) => {
-          const pattern = new RegExp(`\\b${escapeRegExp(ability)}\\b`, "g");
-          const abilityClass = ability === "Fury of Azzinoth" ? "log-ability-azzinoth" : "log-ability-rogue";
-          output = output.replace(pattern, `<span class="${abilityClass}">$&</span>`);
-        });
-        warlockAbilities.forEach((ability) => {
-          let pattern;
-          if (ability === "Demonic Circle") {
-            pattern = /\bDemonic Circle\b(?!: Teleport)/g;
-          } else {
-            pattern = new RegExp(`\\b${escapeRegExp(ability)}\\b`, "g");
-          }
-          output = output.replace(pattern, `<span class="log-ability-warlock">$&</span>`);
-        });
-        druidAbilities.forEach((ability) => {
-          let pattern;
-          if (ability === "Wrath") {
-            // Avoid partial overlap with Paladin "Avenging Wrath"
-            pattern = /(?<!Avenging\s)\bWrath\b/g;
-          } else {
-            pattern = new RegExp(`\\b${escapeRegExp(ability)}\\b`, "g");
-          }
-          output = output.replace(pattern, `<span class="log-ability-druid">$&</span>`);
-        });
-        paladinAbilities.forEach((ability) => {
-          const pattern = new RegExp(`\\b${escapeRegExp(ability)}\\b`, "g");
-          output = output.replace(pattern, `<span class="log-ability-paladin">$&</span>`);
-        });
-        priestAbilities.forEach((ability) => {
-          const pattern = new RegExp(`\\b${escapeRegExp(ability)}\\b`, "g");
-          output = output.replace(pattern, `<span class="log-ability-priest">$&</span>`);
-        });
-        hunterAbilities.forEach((ability) => {
-          const pattern = new RegExp(`\\b${escapeRegExp(ability)}\\b`, "g");
-          output = output.replace(pattern, `<span class="log-ability-hunter">$&</span>`);
-        });
-        shamanAbilities.forEach((ability) => {
-          const pattern = new RegExp(`\\b${escapeRegExp(ability)}\\b`, "g");
-          output = output.replace(pattern, `<span class="log-ability-shaman">$&</span>`);
-        });
+        output = output.replace(classPattern, name =>
+          `<span class="log-class-${classIdsByName.get(name)}">${name}</span>`);
+        for (const [pattern, id] of abilityPatterns) {
+          output = output.replace(pattern, `<span class="log-ability-${id}">$&</span>`);
+        }
         [
           { names: ["Frostsaber", "Emerald Serpent", "Barrens Boar"], className: "log-class-hunter" },
           { names: ["Imp"], className: "log-class-warlock" },
@@ -5214,26 +4901,10 @@
         elements.primaryLabel.style.color = resource.color || "var(--mana-blue)";
       }
 
-      function classKeyFromLabel(label) {
-        if (!label) {
-          return "";
-        }
-        return splitChampionLabel(label).className.toLowerCase();
-      }
-
-      function isStyledChampionClass(classKey) {
-        return ["warrior", "mage", "rogue", "druid", "warlock", "paladin", "priest", "hunter", "shaman"].includes(classKey);
-      }
-
-      function setStatusClass(element, classKey) {
-        if (!element) {
-          return;
-        }
-        element.classList.remove("warrior", "mage", "rogue", "druid", "warlock", "paladin", "priest", "hunter", "shaman");
-      }
-
-      function renderStatus(effects, stealthed, formId, classKey, element) {
+      function renderStatus(effects, stealthed, element) {
         if (!element) return;
+        // Status labels stay neutral. Only the stealth fallback has a tint.
+        element.classList.remove(...classInfo.keys());
         const sortedStatuses = (Array.isArray(effects) ? effects : [])
           .map((effect) => ({
             id: effect?.id,
@@ -5253,14 +4924,12 @@
         });
 
         if (uniqueStatuses.length > 0) {
-          setStatusClass(element, classKey);
           element.classList.remove("stealthed");
           element.textContent = uniqueStatuses[0].display?.label || "--";
           return;
         }
 
         const fallbackLabel = stealthed ? "Stealthed" : "--";
-        setStatusClass(element, stealthed ? classKey : "");
         element.textContent = fallbackLabel;
         element.classList.toggle("stealthed", Boolean(stealthed));
       }
@@ -5473,10 +5142,10 @@
         duelInput?.snapshot(data);
         // Update class names
         if (data.you_class) {
-          setChampionLabel(friendlyLabel, data.you_class, data.you_entity_type);
+          setChampionLabel(friendlyLabel, data.you_class, snapshotClassId(data, "you"));
         }
         if (data.enemy_class) {
-          setChampionLabel(enemyLabel, data.enemy_class, data.enemy_entity_type);
+          setChampionLabel(enemyLabel, data.enemy_class, snapshotClassId(data, "enemy"));
         }
         
         // Update equipped items
@@ -5503,8 +5172,6 @@
         renderStatus(
           data.you_effects,
           Boolean(data.you_stealthed),
-          data.you_form,
-          classKeyFromLabel(data.you_class),
           friendlyStatus
         );
         
@@ -5520,8 +5187,6 @@
         renderStatus(
           data.enemy_effects,
           Boolean(data.enemy_stealthed),
-          data.enemy_form,
-          classKeyFromLabel(data.enemy_class),
           enemyStatus
         );
         renderEffectPanel(friendlyEffectsPanel, data.you_effect_panel);
@@ -5916,20 +5581,6 @@
       });
 
       // ── Ability Tooltip Data ─────────────────────────────────────────────────
-      // Class color map: log-ability-XXX → CSS var
-      const abilityClassColor = {
-        "log-ability-warrior":  "var(--warrior-color)",
-        "log-ability-mage":     "var(--mage-color)",
-        "log-ability-rogue":    "var(--rogue-color)",
-        "log-ability-druid":    "var(--druid-color)",
-        "log-ability-warlock":  "var(--warlock-color)",
-        "log-ability-paladin":  "var(--paladin-color)",
-        "log-ability-priest":   "var(--priest-color)",
-        "log-ability-hunter":   "var(--hunter-color)",
-        "log-ability-shaman":   "var(--shaman-color)",
-        "log-ability-azzinoth": "var(--item-orange)",
-      };
-
       // ── Build tooltip data live from the Champion's Codex docs section ──────
       // Any edit to the documentation HTML automatically updates combat-log tooltips.
       // No manual sync required.
@@ -6001,7 +5652,7 @@
       // Stamp data-tip-pet onto class spans for known pet names
       function stampPetTips(html) {
         return html.replace(
-          /<span class="(log-class-hunter|log-class-warlock|log-class-shaman)">([^<]+)<\/span>/g,
+          /<span class="(log-class-[a-z0-9_]+)">([^<]+)<\/span>/g,
           (match, cls, name) => {
             if (petTipData[name]) {
               return `<span class="${cls}" data-tip-pet="${name.replace(/"/g, '&quot;')}">${name}</span>`;
@@ -6046,7 +5697,9 @@
 
         // Name colored by class
         tipName.textContent = abilityName;
-        const col = abilityClassColor[abilityClass] || "#f0d078";
+        const id = abilityClass?.replace(/^log-ability-/, "");
+        const col = id === "azzinoth" ? "var(--item-orange)"
+          : classInfo.has(id) ? `var(--${id}-color)` : "#f0d078";
         tipName.style.color = col;
         tipName.style.textShadow = `0 0 14px color-mix(in srgb, ${col} 40%, transparent), 0 1px 3px rgba(0,0,0,0.9)`;
 
@@ -6168,29 +5821,6 @@
           ['nature', 'Nature Res'],
           ['holy',   'Holy Res'],
         ];
-        const CLASS_COLOR_VAR = {
-          warrior: 'var(--warrior-color)',
-          mage:    'var(--mage-color)',
-          rogue:   'var(--rogue-color)',
-          druid:   'var(--druid-color)',
-          warlock: 'var(--warlock-color)',
-          paladin: 'var(--paladin-color)',
-          priest:  'var(--priest-color)',
-          hunter:  'var(--hunter-color)',
-          shaman:  'var(--shaman-color)',
-        };
-        const CLASS_FLAVOR_TEXT = {
-          warrior: "Master of physical combat. Excels at melee attacks and tanking damage. High HP and physical damage output.",
-          mage:    "Master of magic. Weak physical attacks but devastating spells. Uses Mana for powerful abilities.",
-          rogue:   "Elusive striker with exceptional evasion. Uses Energy and excels at stealthy burst damage.",
-          druid:   "Adaptive shapeshifter. Switches forms to access different resources and roles.",
-          warlock: "Master of curses and demons. Uses Mana only and specializes in magical afflictions.",
-          paladin: "Holy warrior of the Light. Mixes weapon strikes, shielding, and support magic for balanced offense and defense.",
-          priest:  "Faith-driven spellcaster. Balances direct holy casts, shadow damage-over-time pressure, and powerful healing to outlast foes.",
-          hunter:  "Agile ranged predator. Uses mana-fueled shots, anti-stealth utility, and one persistent animal companion at a time.",
-          shaman:  "Elemental mystic who chains shocks, shields with ancestral power, and summons totems.",
-        };
-
         function formatEntityTypeText(entityType) {
           const raw = String(entityType || '').trim();
           if (!raw) return '';
@@ -6225,11 +5855,9 @@
           if (!payload) return false;
           const classKey = (side === 'you' ? cache.youClass : cache.enemyClass) || '';
 
-          // Title — class name, colored via inline style (no leak from .champion-name-class)
-          tipName.textContent = classKey
-            ? classKey.charAt(0).toUpperCase() + classKey.slice(1)
-            : '';
-          tipName.style.color = CLASS_COLOR_VAR[classKey] || '';
+          const info = classInfo.get(classKey);
+          tipName.textContent = info?.name || '';
+          tipName.style.color = info ? `var(--${classKey}-color)` : '';
 
           // Meta — entity type from backend payload
           const entityText = formatEntityTypeText(payload.entity_type);
@@ -6266,7 +5894,7 @@
 
           // Flavor description — class-keyed, falsy keys hide the row
           if (tipDesc) {
-            const flavor = CLASS_FLAVOR_TEXT[classKey] || '';
+            const flavor = info?.description || '';
             tipDesc.textContent = flavor;
             tipDesc.style.display = flavor ? '' : 'none';
           }
@@ -6327,10 +5955,8 @@
             if (!isCurrentSnapshot(data)) return;
             cache.you   = data.you_champion_mouseover   || null;
             cache.enemy = data.enemy_champion_mouseover || null;
-            cache.youClass   = (typeof classKeyFromLabel === 'function')
-              ? classKeyFromLabel(data.you_class)   : '';
-            cache.enemyClass = (typeof classKeyFromLabel === 'function')
-              ? classKeyFromLabel(data.enemy_class) : '';
+            cache.youClass = snapshotClassId(data, "you");
+            cache.enemyClass = snapshotClassId(data, "enemy");
             // Refresh tooltip in place if currently open
             if (currentSide && tip.classList.contains('tip-visible')) {
               buildContent(currentSide);

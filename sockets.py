@@ -624,8 +624,10 @@ def snapshot_for(match, viewer_sid):
         "turn": match.turn,
         "you": pack(you),
         "enemy": pack(enemy),
+        "you_class_id": visible_class_id(you),
         "you_class": class_name_for(you) + " (YOU)",
         "you_locked_in": bool(match.locked_in.get(you)),
+        "enemy_class_id": visible_class_id(enemy),
         "enemy_class": class_name_for(enemy),
         "you_items": get_equipped_items(you),
         "enemy_items": get_equipped_items(enemy),
@@ -679,7 +681,7 @@ def _deliver_match_setup_locked(socketio, match):
         to=match.room_id,
     )
     socketio.emit("duel_prep_options", {
-        "classes": CLASSES,
+        "classes": {key: {"name": data["name"]} for key, data in CLASSES.items()},
         "items": ITEMS,
         "abilities": ABILITIES,
     }, to=match.room_id)

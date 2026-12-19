@@ -51,8 +51,7 @@
   function catalog(key) {
     const entries = new Map();
     document.querySelectorAll(".documentation h4.doc-subtitle").forEach(sub => {
-      const label = sub.textContent.trim().toLowerCase();
-      if (label !== "general" && label !== key) return;
+      if (sub.dataset.classId && sub.dataset.classId !== key) return;
       const grid = sub.nextElementSibling;
       if (!grid) return;
       grid.querySelectorAll(".doc-item").forEach(item => {
@@ -193,7 +192,7 @@
     }
     cooldowns = data.friendly_cooldowns || {};
     buttonStates = data.ability_buttons || {};
-    const key = classKeyFromLabel(data.you_class);
+    const key = snapshotClassId(data, "you");
     const changed = key !== classKey;
     if (changed) {
       classKey = key;
@@ -373,7 +372,7 @@
 
   function renderChoices(slot) {
     const classes = slot === "class";
-    const currentClass = classKeyFromLabel(prep.you_class);
+    const currentClass = snapshotClassId(prep, "you");
     const currentItem = stripFxTags(prep.you_items?.[slot]);
     const entries = classes ? options.classes : options.items;
     if (!entries) return false;

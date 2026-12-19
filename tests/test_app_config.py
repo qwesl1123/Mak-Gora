@@ -1,5 +1,7 @@
 """Run separately with the Flask stack installed: python tests/test_app_config.py."""
 import hashlib
+from html import unescape
+import json
 import os
 from pathlib import Path
 import re
@@ -13,6 +15,8 @@ from unittest.mock import Mock, patch
 from flask_socketio import SocketIO
 from jinja2 import FileSystemLoader
 
+from duel_template import duel_bp
+from harness import ABILITIES, CLASSES
 from path_discovery import detect_duel_html_path
 
 
@@ -101,8 +105,7 @@ class DeploymentTests(unittest.TestCase):
 class AssetTests(unittest.TestCase):
     def setUp(self):
         self.app, _, _ = start()
-        routes = runpy.run_path(str(ROOT / "routes.py"))
-        self.app.register_blueprint(routes["duel_bp"])
+        self.app.register_blueprint(duel_bp)
         self.app.jinja_loader = FileSystemLoader(detect_duel_html_path().parent)
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -122,6 +125,26 @@ class AssetTests(unittest.TestCase):
         urls = re.findall(r'(/static/[^"]+\?v=[0-9a-f]+)"', response.get_data(as_text=True))
         self.assertEqual(len(urls), 2)
         return urls
+
+    def test_class_presentation(self):
+        html = self.client.get("/duel").get_data(as_text=True)
+        info = dict(json.loads(re.search(r"const classInfo = new Map\((.+)\);", html)[1]))
+        self.assertEqual(list(info), list(CLASSES))
+        self.assertCountEqual(re.findall(r'/class (\w+)</span>', html), list(CLASSES) * 2)
+        self.assertCountEqual(re.findall(r'class="doc-subtitle" data-class-id="(\w+)"', html), CLASSES.keys())
+        for key, data in CLASSES.items():
+            self.assertEqual(info[key], {
+                "name": data["name"], "description": data["description"],
+                "abilities": [a["name"] for a in ABILITIES.values() if key in a.get("classes", ())],
+            })
+            self.assertIn(f'--{key}-color: {data["color"]};', html)
+            card = html.split(f'class="doc-item" data-class-id="{key}">')[1].split("</div>")[0]
+            card = unescape(card)
+            self.assertIn(f'>{data["name"]}</h4>', card)
+            self.assertIn(f'<p>{data["description"]}</p>', card)
+            self.assertIn(f'HP: {data["resources"]["hp"]}', card)
+            self.assertIn(f'Spirit: {data["base_stats"]["spirit"]}', card)
+            self.assertIn(f'Evasion: {data["base_stats"]["eva"]}%', card)
 
     def test_live_replacements_and_revalidation(self):
         css, js = self.urls()
