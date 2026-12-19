@@ -1,15 +1,14 @@
 /* Loaded after the duel renderers. Adds a Preferences toggle (typed commands vs ability buttons).
-   Buttons call the production submitDuelAction(); abilities, costs and tooltips come from the Champion's Codex DOM. */
+   The Codex supplies names and tooltips. Combat snapshots supply live button state. */
 (() => {
   const STORE = "mkg-input-mode";
-  const RES = { mana: "mp", rage: "rage", energy: "energy" };
   const header = document.querySelector(".header");
   const controls = document.querySelector(".controls");
   if (!header || !controls) return;
 
-  let mode = "text", classKey = "", cooldowns = {}, resId = "mp", resValue = 0;
+  let mode = "text", classKey = "", cooldowns = {}, buttonStates = {};
   let options = {}, catalogEntries = [];
-  let action = null, tiles = [], hotkeys = [];
+  let action = null, tiles = [];
   try { if (localStorage.getItem(STORE) === "buttons") mode = "buttons"; } catch {}
 
   const make = (tag, props, text) => {
@@ -49,11 +48,6 @@
   panel.addEventListener("change", event => setMode(event.target.value, true));
 
   // ── Ability catalog (read live from the Codex) ──────────────
-  function parseCost(text) {
-    const match = /(\d+)\s*([a-z]+)?/i.exec(text || "");
-    return match ? { n: +match[1], unit: RES[(match[2] || "").toLowerCase()] || "" } : { n: 0, unit: "" };
-  }
-
   function catalog(key) {
     const entries = new Map();
     document.querySelectorAll(".documentation h4.doc-subtitle").forEach(sub => {
@@ -65,15 +59,17 @@
         const stats = [...item.querySelectorAll(".stat")];
         const commands = stats.find(s => /^Commands?:/i.test(s.textContent.trim()))?.querySelectorAll(".kbd");
         if (!commands) return;
-        const costText = stats.find(s => /^Cost:/i.test(s.textContent.trim()))?.textContent.replace(/^Cost:\s*/i, "").trim() || "";
         const form = item.matches(".druid-form-master");
+        // Preserve the old line wrapping (notably "all current Rage") for sizing only.
+        const costLabel = stats.find(s => /^Cost:/i.test(s.textContent.trim()));
+        const costSpace = form ? "Shift form" : costLabel?.textContent.replace(/^Cost:\s*/i, "").trim() || "Free";
         // Penance shares one card. Hunter calls also have individual cards.
         commands.forEach(key => {
           const cmd = key.textContent.trim();
           if (!cmd || cmd.startsWith("/")) return;
           const name = commands.length === 1 ? item.querySelector("h4").textContent.trim()
             : (options.abilities?.[cmd]?.name || cmd.replaceAll("_", " "));
-          entries.set(cmd, { name, cmd, form, costText: form ? "Shift form" : costText, cost: parseCost(costText) });
+          entries.set(cmd, { name, cmd, form, costSpace });
         });
       });
     });
@@ -104,22 +100,18 @@
     hideItemTip();
     bar.replaceChildren();
     tiles = [];
-    hotkeys = [];
     if (!classKey) return;
     bar.classList.toggle("mg-druid", classKey === "druid");
     bar.style.setProperty("--cls", `var(--${classKey}-color, var(--gold-dark))`);
     visible.forEach(a => {
       const tile = make("button", { type: "button", className: "mg-tile" });
       tile.dataset.cmd = a.cmd;
+      tile.dataset.costSpace = a.costSpace;
       tile.append(
         make("span", { className: "mg-name" }, a.name),
-        make("span", { className: "mg-cost" }, a.costText || "Free"),
+        make("span", { className: "mg-cost" }),
         make("span", { className: "mg-cd" }),
       );
-      if (hotkeys.length < 9) {
-        hotkeys.push(tile);
-        tile.prepend(make("kbd", { className: "mg-key" }, String(hotkeys.length)));
-      }
       tile.addEventListener("click", () => select(a.cmd));
       tile.addEventListener("mouseenter", event => canHover.matches && showAbilityTip(a.name, "log-ability-" + classKey, event));
       tile.addEventListener("mouseleave", () => canHover.matches && hideItemTip());
@@ -187,8 +179,7 @@
       action = { ...action, state: "accepted", cmd: data.your_action };
     }
     cooldowns = data.friendly_cooldowns || {};
-    resId = data.you_resource?.id || "mp";
-    resValue = primaryResourceFrom(data.you, data.you_resource || { id: resId }).value || 0;
+    buttonStates = data.ability_buttons || {};
     const key = classKeyFromLabel(data.you_class);
     const changed = key !== classKey;
     if (changed) {
@@ -200,6 +191,9 @@
       build(visible);
       bar.scrollTop = 0;
     }
+    const resource = data.you_resource;
+    bar.style.setProperty("--cost-color", resource?.color || "var(--mana-blue)");
+    bar.dataset.resource = resource?.id || "mp";
     // Discard only unsubmitted picks. The server owns in-flight and accepted actions.
     if (action.state === "selected" && action.cmd !== "pass_turn" &&
         (!visible.some(a => a.cmd === action.cmd) || cooldowns[action.cmd] > 0)) {
@@ -226,14 +220,21 @@
       : "Choose an ability, then press Execute.";
     bar.classList.toggle("is-locked", disabled);
     tiles.forEach(tile => {
-      const { cmd, cost } = tile.a;
+      const { cmd } = tile.a;
+      const state = buttonStates[cmd];
+      const cost = (state || options.abilities?.[cmd])?.cost?.[bar.dataset.resource];
       const turns = Number(cooldowns[cmd]) || 0;
+      const unavailable = turns > 0 || state?.usable === false;
       tile.classList.toggle("is-cooling", turns > 0);
       tile.disabled = turns > 0 || disabled;
-      tile.classList.toggle("is-short", cost.n > 0 && cost.unit === resId && resValue < cost.n);
+      // Visual feedback only. Keep selection, confirmation and private rejection unchanged.
+      tile.classList.toggle("is-unavailable", unavailable);
+      if (live && !disabled && !unavailable && state?.proc) tile.dataset.proc = state.proc;
+      else delete tile.dataset.proc;
       tile.classList.toggle("is-selected", !done && pick === cmd);
       tile.classList.toggle("is-locked-in", done && pick === cmd);
       tile.setAttribute("aria-pressed", String(pick === cmd));
+      tile.querySelector(".mg-cost").textContent = cost > 0 ? cost : "";
       tile.querySelector(".mg-cd").textContent = turns > 0 ? turns : "";
     });
   }
@@ -403,7 +404,7 @@
   document.addEventListener("keydown", event => {
     if (!buttons() || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.target.closest?.("input, textarea, select")) return;
-    const tile = /^[1-9]$/.test(event.key) && hotkeys[+event.key - 1];
+    const tile = /^[1-9]$/.test(event.key) && tiles[+event.key - 1];
     if (tile) { event.preventDefault(); tile.click(); }
   });
 

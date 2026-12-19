@@ -12,6 +12,7 @@
     <style>
       :root {
         --war-col: 400px;
+        --combat-log-font: 'Courier New', monospace;
         --pet-col: 170px;
         --left-gap: 12px;
         --pet-top-offset: 82px;
@@ -1052,7 +1053,7 @@
         height: 750px;
         overflow-y: auto;
         padding: 15px;
-        font-family: 'Courier New', monospace;
+        font-family: var(--combat-log-font);
         font-size: 0.95rem;
         line-height: 1.6;
       }
@@ -1239,13 +1240,13 @@
       }
 
       .logLineExecute {
-        color: #ff4444;
+        color: var(--debuff-red);
         font-weight: 700;
         text-shadow: 0 0 12px rgba(255, 68, 68, 0.85);
       }
 
       .logLinePriestGlow {
-        color: #FFFFFF;
+        color: var(--priest-color);
         font-weight: 700;
         text-shadow: 0 0 12px rgba(255, 255, 255, 0.95);
       }

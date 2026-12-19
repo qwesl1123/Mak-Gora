@@ -19,6 +19,8 @@ from .engine.effects import (
     build_effect_panel_payload,
     current_form_id,
     effect_template,
+    get_cant_act_reason,
+    has_effect,
     is_stealthed,
 )
 from .content.pets import PETS
@@ -325,6 +327,55 @@ def _combat_log_payload(match, viewer_sid, *, after=None):
     }
 
 
+def _ability_reminder(actor, target, ability_id, ability):
+    """Color group for an already usable ability with a combat-log reminder."""
+    if ability_id == "execute" or (ability_id == "death" and resolver.death_damage_doubled(target)):
+        return "execute"
+    if ability.get("requires_effect") == "hot_streak":
+        return "hot-streak"
+    if ability_id == "astral_shift":
+        return "class"
+    if ability.get("subschool") == "fire" and has_effect(actor, "flame_dance"):
+        return "class"
+
+    # Only proc effects have reminders. Persistent buffs like Avenging Wrath
+    # also use empowered_by but don't signal a specific cast opportunity.
+    empowerment = resolver.active_ability_empowerment(actor, ability)
+    effect_id = ability.get("requires_effect") or (empowerment or {}).get("effect_id")
+    if effect_id and "proc" in effect_template(effect_id).get("tags", ()):
+        return "class"
+    return None
+
+
+def _ability_buttons(actor, target):
+    buttons = {}
+    cc_reason = get_cant_act_reason(actor)
+    form = current_form_id(actor)
+    for ability_id, ability in ABILITIES.items():
+        if ability_id != "basic_attack" and actor.build.class_id not in ability.get("classes", ()):
+            continue
+        if "passive" in ability["tags"] or ability.get("requires_form", form) != form:
+            continue
+        usable = resolver.action_submission_error(actor, target, ability_id) is None
+        if cc_reason:
+            usable = usable and resolver.can_cast_while_crowd_control(ability, actor, reason=cc_reason)
+
+        # This handler spends all current Rage at resolution, outside the fixed
+        # cost pipeline. Show the live amount without changing admission.
+        if ability_id == "frenzied_regeneration":
+            costs = {"rage": actor.res.rage}
+            usable = usable and actor.res.rage > 0
+        else:
+            costs = resolver.adjusted_resource_costs(actor, ability.get("cost", {}))
+        button = {"usable": usable}
+        if any(costs.values()):
+            button["cost"] = costs
+        if usable and (reminder := _ability_reminder(actor, target, ability_id, ability)):
+            button["proc"] = reminder
+        buttons[ability_id] = button
+    return buttons
+
+
 def snapshot_for(match, viewer_sid):
     """
     Returns a UI-friendly snapshot with friendly/enemy HP/Mana/Energy/Rage.
@@ -597,6 +648,10 @@ def snapshot_for(match, viewer_sid):
         **_combat_log_payload(match, viewer_sid),
         "winner": match.winner,
         "your_action": match.submitted.get(viewer_sid, {}).get("ability_id"),
+        "ability_buttons": (
+            _ability_buttons(viewer_state, match.state[enemy])
+            if match.phase == "combat" and viewer_state and match.state.get(enemy) else {}
+        ),
         "friendly_cooldowns": friendly_cooldowns,
         "ability_meta": ability_meta,
     }

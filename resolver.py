@@ -423,6 +423,10 @@ def _apply_clarity_of_mind_bonus(amount: int, consumed: bool) -> int:
     return int(amount * CLARITY_OF_MIND_MULTIPLIER)
 
 
+def death_damage_doubled(target: PlayerState) -> bool:
+    return target.res.hp / max(1, target.res.hp_max) < 0.2
+
+
 # Ability-specific empowerment ("empowered_by" ability metadata). Fixed
 # per-ability empowered formula variants (e.g. empowered Mind Blast) are
 # declared in ability data and resolved through the two helpers below. Broad
@@ -1210,21 +1214,27 @@ def submit_action(match: MatchState, sid: str, action: Dict[str, Any]) -> bool:
     actor = match.state[sid]
     p1, p2 = match.players
     target = match.state[p2 if sid == p1 else p1]
-    ability_id = canonical["ability_id"]
-    error = ability_selection_error(actor, target, ability_id, private=True)
+    error = action_submission_error(actor, target, canonical["ability_id"])
     if error:
         raise IneligibleAction(error)
+    match.submitted[sid] = canonical
+    return True
+
+
+def action_submission_error(actor: PlayerState, target: PlayerState, ability_id: str) -> str | None:
+    """Read-only admission checks shared by submission and the viewer's action bar."""
+    error = ability_selection_error(actor, target, ability_id, private=True)
+    if error:
+        return error
 
     # These restrictions are checked later during combat. Keep that ordering
     # and leave crowd control, targeting and hit outcomes to resolution alone.
     ability = ABILITIES[ability_id]
     if attack_disabled(actor, ability):
-        raise IneligibleAction(f"You cannot attack while {flag_source_name(actor, 'disable_attacks')} is active.")
+        return f"You cannot attack while {flag_source_name(actor, 'disable_attacks')} is active."
     summon_id = ability.get("summon_pet_id")
-    if summon_id and (error := fallen_pet_error(actor, summon_id)):
-        raise IneligibleAction(error)
-    match.submitted[sid] = canonical
-    return True
+    return fallen_pet_error(actor, summon_id) if summon_id else None
+
 
 def ready_to_resolve(match: MatchState) -> bool:
     return all(sid in match.submitted for sid in match.players)
@@ -3606,10 +3616,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         per_hit_secondary_proc_base_values: list[int] = []
         aoe_damage_instances: list[int] = []
         aoe_raw_damage_instances: list[int] = []
-        death_doubled = (
-            ability_id == "death"
-            and target.res.hp / max(1, target.res.hp_max) < 0.2
-        )
+        death_doubled = ability_id == "death" and death_damage_doubled(target)
         # Ability empowerment ("empowered_by") is snapshotted once for the whole
         # cast: pre-resolution protection and hit resolution have already been
         # cleared, so from here the cast is committed and the snapshot both
@@ -5291,7 +5298,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 match.log.append(f"{participant_ref(sid)} Can Use Execute!")
 
     death_ability = ABILITIES.get("death", {})
-    death_threshold = 0.2
     if death_ability and both_alive:
         for sid in sids:
             ps = match.state[sid]
@@ -5303,7 +5309,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 continue
             if cannot_act(ps):
                 continue
-            if opponent.res.hp / max(1, opponent.res.hp_max) >= death_threshold:
+            if not death_damage_doubled(opponent):
                 continue
             ok, _ = can_pay_costs(ps, death_ability.get("cost", {}))
             if ok:

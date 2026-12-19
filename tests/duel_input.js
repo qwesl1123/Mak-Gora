@@ -115,10 +115,9 @@ function testForms() {
       });
     }
   }
-  receive("duel_snapshot", { ...fixture.forms.cat, friendly_cooldowns: { shred: 2 },
-    you: { ...fixture.forms.cat.you, energy: 0 } });
+  receive("duel_snapshot", { ...fixture.forms.cat, friendly_cooldowns: { shred: 2 } });
   check(tile("shred").disabled && tile("shred").querySelector(".mg-cd").textContent === "2" &&
-    tile("claw").classList.contains("is-short"), "form cooldown and energy");
+    tile("claw").querySelector(".mg-cost").textContent === "10", "form cooldown and energy");
   tile("tree").click();
   sendBtn.click();
   check(sent.length === 1 && sent[0].data.ability_id === "tree", "execute shift");
@@ -130,10 +129,41 @@ function testForms() {
   sent.length = 0;
 }
 
+function testButtonStates() {
+  start("mage");
+  const pyro = tile("pyroblast");
+  check(!document.querySelector(".mg-tile kbd"), "no shortcut badges");
+  check([...pyro.children].every(el => getComputedStyle(el).fontFamily === getComputedStyle(logDiv).fontFamily),
+    "ability text uses the combat log font");
+  const cost = cmd => tile(cmd).querySelector(".mg-cost");
+  const dim = () => pyro.classList.contains("is-unavailable") && !pyro.dataset.proc;
+  check(dim() && !pyro.disabled && !cost("basic_attack").textContent, "missing proc and free ability");
+  receive("duel_snapshot", fixture.streak);
+  check(pyro.dataset.proc === "hot-streak" && !tile("fireball").dataset.proc, "only the proc glows");
+  check(cost("pyroblast").textContent === "20" &&
+    getComputedStyle(cost("pyroblast")).color === getComputedStyle(friendlyPrimaryLabel).color, "mana cost");
+  check(tile("fire_blast").disabled && tile("fire_blast").classList.contains("is-unavailable") &&
+    tile("fire_blast").querySelector(".mg-cd").textContent === "2", "cooling");
+  pyro.click();
+  check(pyro.dataset.proc && pyro.classList.contains("is-selected") && !sent.length, "proc selection");
+  receive("duel_snapshot", fixture.short);
+  check(dim() && !pyro.disabled && !sendBtn.disabled, "short on mana without changing selection");
+  receive("duel_snapshot", fixture.streak);
+  sendBtn.click();
+  check(!pyro.dataset.proc && sent.length === 1 && sent[0].data.ability_id === "pyroblast", "pending");
+  reply(sent[0], "rejected");
+  check(pyro.dataset.proc, "retry");
+  receive("duel_snapshot", { ...fixture.snapshots.mage, turn: 1 });
+  check(dim() && !tile("fire_blast").disabled && !tile("fire_blast").querySelector(".mg-cd").textContent,
+    "proc expired and cooldown recovered");
+  sent.length = 0;
+}
+
 function testInput() {
   mode("buttons");
   testPrep();
   testForms();
+  testButtonStates();
   start("mage", "prep");
   cmdInput.value = "/class mage";
   sendBtn.click();
