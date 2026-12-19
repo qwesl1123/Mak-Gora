@@ -218,11 +218,11 @@ function testLayout() {
   const chat = chatBox.closest(".chat-section");
   const tracker = cooldownTracker.closest(".cooldown-section");
   const controls = sendBtn.closest(".controls");
-  const compact = innerWidth <= 600 || (innerWidth < 960 && innerHeight <= 500 && innerWidth > innerHeight);
+  const compact = logDiv.getBoundingClientRect().left < controls.getBoundingClientRect().right;
   check(!tracker.offsetWidth && chat.offsetWidth === logDiv.offsetWidth, "full-width chat");
   check(controls.contains(bar) === compact && !bar.contains(sendBtn) && sendBtn.offsetWidth, "Execute placement");
   if (compact) {
-    check(bar.getBoundingClientRect().bottom <= sendBtn.getBoundingClientRect().top, "mobile bar above Execute");
+    check(bar.getBoundingClientRect().bottom <= sendBtn.getBoundingClientRect().top, "single-column bar above Execute");
   } else {
     check(logDiv.nextElementSibling === bar && bar.offsetWidth === logDiv.offsetWidth &&
       bar.scrollHeight === bar.clientHeight && bar.getBoundingClientRect().bottom <= chat.getBoundingClientRect().top,

@@ -91,12 +91,13 @@
   bar.setAttribute("role", "group");
   bar.setAttribute("aria-label", "Abilities");
   controls.prepend(status);
-  const compact = matchMedia("(max-width: 600px), (max-width: 959px) and (max-height: 500px) and (orientation: landscape)");
+  // Match the two-column combat layout in duel-input.css.
+  const twoColumns = matchMedia("(min-width: 960px)");
   function placeBar() {
-    if (compact.matches) status.before(bar);
-    else logDiv.after(bar);
+    if (twoColumns.matches) logDiv.after(bar);
+    else status.before(bar);
   }
-  compact.addEventListener("change", placeBar);
+  twoColumns.addEventListener("change", placeBar);
   placeBar();
   const canHover = matchMedia("(hover: hover)");
 
