@@ -17,7 +17,7 @@ from harness import (
     resolver,
     submit_turn,
 )
-from games.duel.engine.combat_log import participant_ref
+from games.duel.engine.combat_log import damage_text, participant_ref
 
 from .helpers import (
     _DEF_PASS,
@@ -104,6 +104,7 @@ def scenario_queued_proc_resource_gain_uses_actual_dealt() -> bool:
             "chance": 1.0,
             "scaling": {"atk": 1.0},
             "dice": None,
+            "subschool": "nature",
             "school": "magical",
         },
     }
@@ -182,7 +183,7 @@ def scenario_queued_proc_resource_gain_uses_actual_dealt() -> bool:
         finally:
             ABILITIES["overpower"] = original
         proc_line = next((line for line in match.log if "lightning from Test Thunderfury" in line), "")
-        parsed = re.search(r"Deals (\d+) magic damage", proc_line)
+        parsed = re.search(r"Deals (\d+) Nature damage", damage_text(proc_line)[0])
         assert parsed is not None, "Fall-through proc should log its incoming damage against the Hunter"
         assert boar.hp <= 0, "Case 2 requires the direct hit to kill the boar"
         return warrior.res.rage, hunter_hp0 - hunter.res.hp, int(parsed.group(1))
@@ -280,7 +281,9 @@ def scenario_queued_proc_resource_gain_uses_actual_dealt() -> bool:
     dragon_mp, dragon_dmg, duplicate_line = cast_barrage(with_dragonwrath=True)
     assert duplicate_line is not None, "Deterministic Dragonwrath duplicate should fire"
     assert "__DMG_" not in duplicate_line, "Multi-hit duplicate log must render real damage numbers, not placeholders"
-    assert "Hit 1: Deals 6 damage." in duplicate_line and "Hit 3: Deals 6 damage." in duplicate_line, (
+    plain, ranges = damage_text(duplicate_line)
+    assert [plain[start:end] for start, end, _ in ranges] == ["6 Arcane damage"] * 3
+    assert "Hit 1: Deals 6 Arcane damage." in plain and "Hit 3: Deals 6 Arcane damage." in plain, (
         "Duplicate multi-hit log should show each real per-hit value"
     )
     duplicate_damage = dragon_dmg - plain_dmg

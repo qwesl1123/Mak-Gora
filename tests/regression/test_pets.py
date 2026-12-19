@@ -24,7 +24,7 @@ from harness import (
     run_turns,
     submit_turn,
 )
-from games.duel.engine.combat_log import participant_ref
+from games.duel.engine.combat_log import damage_text, participant_ref
 
 from .helpers import (
     _DEF_PASS,
@@ -1208,7 +1208,7 @@ def scenario_shaman_totems_and_astral_explosion() -> bool:
             None,
         )
         assert hit_line is not None, "Astral Explosion should log an incoming damage line against the enemy Imp"
-        parsed = re.search(r"for (\d+) damage", hit_line)
+        parsed = re.search(r"for (\d+) Arcane damage", damage_text(hit_line)[0])
         assert parsed is not None, "Astral Explosion pet hit line should report the incoming damage"
         return int(parsed.group(1))
 
@@ -1360,7 +1360,7 @@ def scenario_mindgames_astral_explosion_entity_packets() -> bool:
         "Mindgames Astral Explosion must consume the complete absorb pool"
     assert effects.has_effect(shaman, "deaths_bargain"), \
         "Astral Explosion must not consume Death's Bargain"
-    assert [int(re.search(r"for (\d+) damage", line).group(1)) for line in hit_lines] == [11, 10, 10], \
+    assert [int(re.search(r"for (\d+) Arcane damage", damage_text(line)[0]).group(1)) for line in hit_lines] == [11, 10, 10], \
         "Astral Explosion must split the exact 31 absorb pool as 11/10/10"
     assert ["Injured Sprite" in line for line in hit_lines] == [True, False, False]
     assert ["Full Sprite" in line for line in hit_lines] == [False, True, False]
@@ -1383,8 +1383,8 @@ def scenario_mindgames_astral_explosion_entity_packets() -> bool:
     converted_lines = [line for line in hit_lines if "Mindgames flips" in line]
     assert len(converted_lines) == 2, \
         "Each non-immune packet must emit exactly one canonical conversion suffix"
-    assert f"Mindgames flips 11 damage into healing; {participant_ref(priest_sid)}'s Injured Sprite restores 11 HP." in converted_lines[0]
-    assert f"Mindgames flips 10 damage into healing; {participant_ref(priest_sid)}'s Full Sprite restores 0 HP." in converted_lines[1]
+    assert f"Mindgames flips 11 Arcane damage into healing; {participant_ref(priest_sid)}'s Injured Sprite restores 11 HP." in damage_text(converted_lines[0])[0]
+    assert f"Mindgames flips 10 Arcane damage into healing; {participant_ref(priest_sid)}'s Full Sprite restores 0 HP." in damage_text(converted_lines[1])[0]
     assert not any(
         "Immune Sprite" in line and "Mindgames flips" in line
         for line in hit_lines
@@ -1407,7 +1407,7 @@ def scenario_mindgames_astral_explosion_entity_packets() -> bool:
     ]
     assert effects.absorb_total(control_shaman) == 0
     assert effects.has_effect(control_shaman, "deaths_bargain")
-    assert [int(re.search(r"for (\d+) damage", line).group(1)) for line in control_hits] == [11, 10, 10], \
+    assert [int(re.search(r"for (\d+) Arcane damage", damage_text(line)[0]).group(1)) for line in control_hits] == [11, 10, 10], \
         "The non-Mindgames control must preserve the exact split, remainder, and full packet logs"
     assert "a_injured" not in control_priest.pets, \
         "The 11-point packet must defeat the 4-HP pet"
@@ -1446,7 +1446,7 @@ def scenario_mindgames_astral_explosion_entity_packets() -> bool:
     four_log_start = len(four_pet_match.log)
     submit_turn(four_pet_match, "astral_explosion", _DEF_PASS)
     four_hits = [
-        int(re.search(r"for (\d+) damage", line).group(1))
+        int(re.search(r"for (\d+) Arcane damage", damage_text(line)[0]).group(1))
         for line in four_pet_match.log[four_log_start:]
         if line.startswith("Astral Explosion hits ")
     ]

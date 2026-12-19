@@ -69,9 +69,9 @@ def _bootstrap_engine_modules() -> Dict[str, Any]:
             sys.modules[pkg_name] = pkg
 
     _load_module("games.duel.availability", _REPO_ROOT / "availability.py")
+    _load_module("games.duel.engine.damage_types", _ENGINE_DIR / "damage_types.py")
     _load_module("games.duel.engine.combat_log", _ENGINE_DIR / "combat_log.py")
     _load_module("games.duel.engine.models", _ENGINE_DIR / "models.py")
-    _load_module("games.duel.engine.damage_types", _ENGINE_DIR / "damage_types.py")
     _load_module("games.duel.engine.damage_events", _ENGINE_DIR / "damage_events.py")
     _load_module("games.duel.engine.dice", _ENGINE_DIR / "dice.py")
     _load_module("games.duel.engine.rules", _ENGINE_DIR / "rules.py")
@@ -292,7 +292,8 @@ def _turn_lines(match, turn_number: int) -> List[str]:
         if match.log[idx].startswith("Turn "):
             end = idx
             break
-    return match.log[start:end]
+    from games.duel.engine.combat_log import damage_text
+    return [damage_text(line)[0] for line in match.log[start:end]]
 
 
 _BREAK_ON_DAMAGE_CC_CASES = (

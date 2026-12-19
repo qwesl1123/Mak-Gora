@@ -18,7 +18,7 @@ from harness import (
     resolver,
     submit_turn,
 )
-from games.duel.engine.combat_log import participant_ref
+from games.duel.engine.combat_log import damage_text, participant_ref
 
 from games.duel.content.items import ITEMS
 from games.duel.engine import damage_types, periodic_items
@@ -185,6 +185,8 @@ def _capture_damage_calls(
             ],
             "mindgames_healing": 0,
             "mindgames_healing_gained": 0,
+            "school": kwargs["school"],
+            "subschool": kwargs["subschool"],
             "source_kind": kwargs.get("source_kind"),
         }
 
@@ -995,7 +997,7 @@ def scenario_periodic_self_heal_accounting_and_exceptions() -> bool:
     assert mindgames.combat_totals[mindgames_sid]["damage"] == 0
     assert any(
         "Mindgames twists 4 healing from Staff of Immortality into Shadow damage" in line
-        and f"{participant_ref(mindgames_sid)} takes 4 damage." in line
+        and f"{participant_ref(mindgames_sid)} takes 4 Shadow damage." in line
         for line in _turn_lines(mindgames, 1)
     ), "Player-owned periodic item healing must convert through the shared resolver"
 
@@ -1457,7 +1459,7 @@ def scenario_scourgelord_schedule_order_and_periodic_timing() -> bool:
     )
     turn_start = len(timing.log)
     submit_turn(timing, "basic_attack", "drain_life")
-    turn_lines = timing.log[turn_start:]
+    turn_lines = [damage_text(line)[0] for line in timing.log[turn_start:]]
     assert turn_lines[0] == "Turn 5"
     action_indices = [
         index
@@ -1472,7 +1474,7 @@ def scenario_scourgelord_schedule_order_and_periodic_timing() -> bool:
     ordinary_eot_index = next(
         index
         for index, line in enumerate(turn_lines)
-        if "suffers 9 damage from Burn." in line
+        if "suffers 9 Fire damage from Burn." in line
     )
     scourgelord_index = next(
         index
@@ -2146,7 +2148,7 @@ def scenario_vial_of_shadows_mindgames_converts_all_entities() -> bool:
     assert match.combat_totals[caster_sid]["overhealing"] == 6, \
         "The capped enemy-champion conversion must credit caster overhealing"
 
-    turn_lines = match.log[log_start:]
+    turn_lines = [damage_text(line)[0] for line in match.log[log_start:]]
     result_lines = [
         line
         for line in turn_lines
@@ -2169,7 +2171,7 @@ def scenario_vial_of_shadows_mindgames_converts_all_entities() -> bool:
     assert len(flip_lines) == 4, \
         "Every non-immune player and pet packet must append the canonical suffix"
     assert all(
-        "Mindgames flips 10 damage into healing" in line
+        "Mindgames flips 10 Shadow damage into healing" in line
         for line in flip_lines
     )
     assert any(
@@ -2453,7 +2455,7 @@ def scenario_vial_triggers_final_shield_of_vengeance_checkpoint() -> bool:
     assert match.combat_totals[paladin_sid]["damage"] == explosion_damage, \
         "Shield totals must credit the actual HP damage dealt by the explosion"
     assert any(
-        line == f"Shield of Vengeance hits {participant_ref(vial_sid)} for {explosion_damage} damage."
+        damage_text(line)[0] == f"Shield of Vengeance hits {participant_ref(vial_sid)} for {explosion_damage} Holy damage."
         for line in match.log
     ), "The final checkpoint must use the existing Shield damage path"
 

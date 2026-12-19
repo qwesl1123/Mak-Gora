@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 import sys
 from typing import Any, Dict
+from unittest.mock import patch
 
 from regression_suite import (  # type: ignore
     ABILITIES,
@@ -15,12 +16,15 @@ from regression_suite import (  # type: ignore
     submit_turn,
     make_match,
     effects,
+    resolver,
 )
+from games.duel.engine.combat_log import damage_text
+from games.duel.engine.damage_types import SUBSCHOOL_RESISTANCE_STAT_BY_SUBSCHOOL, damage_school
 
 ITEMS = sys.modules["games.duel.content.items"].ITEMS
 
 
-_ALLOWED_SUBSCHOOLS = {"fire", "frost", "nature", "arcane", "shadow", "holy"}
+_ALLOWED_SUBSCHOOLS = set(SUBSCHOOL_RESISTANCE_STAT_BY_SUBSCHOOL)
 _BLINK_LIKE_OR_MOVEMENT = {"blink", "teleport", "demonic_gateway", "disengage"}
 _GENERIC_NON_MAGICAL_EFFECTS = {"stunned", "blink", "disengage", "evasion", "ignore_pain", "shielded"}
 
@@ -74,6 +78,64 @@ def test_content_subschool_invariants() -> None:
         subschool = passive.get("subschool")
         if subschool is not None:
             assert school == "magical", f"item passive {item_id} has subschool but school={school}"
+
+
+def test_resolved_damage_schools() -> None:
+    def check(path, school, subschool):
+        try:
+            damage_school(effects.normalize_school(school), subschool)
+        except ValueError as exc:
+            raise AssertionError(f"{path}: {exc}") from exc
+
+    for key, ability in ABILITIES.items():
+        parent = ability.get("school") or ability.get("damage_type")
+        if (resolver.ability_has_direct_damage(ability) or ability.get("dot")
+                or "attack" in ability.get("tags", ()) or key == "shield_of_vengeance"):
+            check(key, parent, ability.get("subschool"))
+        dot = ability.get("dot")
+        if dot:
+            template = EFFECT_TEMPLATES[dot["id"]]
+            school = dot.get("school") or parent or template.get("school")
+            sub = dot.get("subschool") or ability.get("subschool") or template.get("subschool")
+            check(f"{key}.dot", school, sub if school != "physical" else dot.get("subschool"))
+
+    for key, effect in EFFECT_TEMPLATES.items():
+        if effect.get("category") == "dot" or effect.get("flags", {}).get("shield_of_vengeance"):
+            check(key, effect.get("school"), effect.get("subschool"))
+
+    for key, pet in PETS.items():
+        profiles = {"base": pet, "basic_attack": pet.get("basic_attack", {}), **pet.get("specials", {})}
+        for name, profile in profiles.items():
+            if "school" in profile or "subschool" in profile:
+                check(f"{key}.{name}", profile.get("school"), profile.get("subschool"))
+
+    for key, passive in _iter_item_passives():
+        if passive["type"] in ("void_blade", "lightning_blast", "periodic_global_damage") or "school" in passive:
+            check(key, passive.get("school"), passive.get("subschool"))
+
+
+def test_damage_school_rejects_missing_or_invalid_metadata() -> None:
+    for school, sub in (("magical", None), ("magical", "chaos"), (None, None), ("physical", "fire")):
+        try:
+            damage_school(school, sub)
+        except ValueError:
+            continue
+        raise AssertionError(f"Accepted invalid damage metadata: {school}, {sub}")
+    assert damage_school("none") == "none"
+
+
+def test_damage_events_follow_metadata_not_names() -> None:
+    # Keep the displayed names fixed while changing the authoritative metadata.
+    for key, caster, sub in (("fireball", "mage", "frost"), ("death", "priest", "holy"),
+                             ("agony", "warlock", "nature")):
+        match = make_match(caster, "warrior", seed=9853)
+        match.state[match.players[0]].stats.update({"acc": 999, "crit": 0})
+        with patch.dict(ABILITIES[key], subschool=sub):
+            submit_turn(match, key, "pass_turn")
+            if key == "agony":
+                submit_turn(match, "pass_turn", "pass_turn")
+        components = [school for line in match.log for _, _, school in damage_text(line)[1]]
+        assert components == [sub] * (2 if key == "death" else 1), (key, components)
 
 
 def test_guardrail_blink_like_and_generic_effects_have_no_subschool() -> None:
@@ -330,7 +392,7 @@ def test_pet_magical_damage_carries_school_and_subschool() -> None:
 
     def _capture_apply_damage(*args, **kwargs):
         captured.append({"school": kwargs.get("school"), "subschool": kwargs.get("subschool")})
-        return {"hp_damage": 1, "absorbed": 0, "absorbed_breakdown": []}
+        return {"school": kwargs["school"], "subschool": kwargs["subschool"], "hp_damage": 1, "absorbed": 0, "absorbed_breakdown": []}
 
     PET_AI._run_imp_firebolt(
         owner,
@@ -431,6 +493,9 @@ def test_effect_override_injection_keeps_explicit_subschool() -> None:
 def run_all() -> list[tuple[str, bool, str]]:
     tests = [
         test_content_subschool_invariants,
+        test_resolved_damage_schools,
+        test_damage_events_follow_metadata_not_names,
+        test_damage_school_rejects_missing_or_invalid_metadata,
         test_guardrail_blink_like_and_generic_effects_have_no_subschool,
         test_expected_magical_identities_keep_subschools,
         test_dot_application_and_refresh_preserve_school_and_subschool,

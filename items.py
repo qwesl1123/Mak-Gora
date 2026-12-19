@@ -75,7 +75,11 @@ ITEMS = {
         "slot": "weapon",
         "mods": {"atk": 3, "int": 2},
         "damage_type": "physical",
-        "passive": {"type": "void_blade", "trigger": "on_hit", "int_multiplier": 0.4, "dice": "d4"},
+        "passive": {
+            "type": "void_blade", "trigger": "on_hit",
+            "school": "magical", "subschool": "shadow",
+            "int_multiplier": 0.4, "dice": "d4",
+        },
     },
     "thunderfury": {
         "item_id": "thunderfury",

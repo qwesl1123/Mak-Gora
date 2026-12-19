@@ -293,6 +293,32 @@ function testLayout() {
     document.querySelectorAll(".mg-actionbar").length === 1, "restore button layout and selection");
 }
 
+function testDamageColors() {
+  const schools = {
+    none: "#FFFFFF", physical: "#FFFF00", holy: "#FFE680", fire: "#FF8000",
+    nature: "#4DFF4D", frost: "#80FFFF", shadow: "#8080FF", arcane: "#FF80FF",
+  };
+  for (const input of ["text", "buttons"]) {
+    mode(input);
+    for (const [school, hex] of Object.entries(schools)) {
+      const label = school === "none" ? "" : school[0].toUpperCase() + school.slice(1) + " ";
+      const phrase = "10 " + label + "damage";
+      const line = "Fireball deals " + phrase + ". <img> 10 Fire damage.";
+      appendLine(line, "logLineTurn", [[15, 15 + phrase.length, school]]);
+      const row = logDiv.lastElementChild;
+      const spans = row.querySelectorAll(".log-damage");
+      check(spans.length === 1 && spans[0].textContent === phrase && row.textContent === line &&
+        !row.querySelector("img") && row.querySelector("[data-tip-ability]"), input + " " + school);
+      const rgb = hex.slice(1).match(/../g).map(value => parseInt(value, 16)).join(", ");
+      check(getComputedStyle(spans[0]).color === "rgb(" + rgb + ")", "damage color " + school);
+    }
+    appendLine("<img> 10 Fire damage", "logLineTurn", [[0, 5, "fire"], [6, 20, 'fire)"><img>']]);
+    const row = logDiv.lastElementChild;
+    check(!row.querySelector("img") && row.textContent === "<img> 10 Fire damage" &&
+      row.querySelectorAll(".log-damage").length === 1, "damage escaping");
+  }
+}
+
 function testInput() {
   mode("buttons");
   testClassPresentation();
@@ -410,6 +436,7 @@ function testInput() {
 document.addEventListener("DOMContentLoaded", () => {
   try {
     testInput();
+    testDamageColors();
     document.title = "PASS - combat input";
   } catch (error) {
     document.title = "FAIL - " + error.message;

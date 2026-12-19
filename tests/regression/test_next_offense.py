@@ -140,14 +140,14 @@ def _direct_hit_values(lines: list[str]) -> list[int]:
         for line in lines
         if " uses " in line and "Deals " in line
     )
-    return [int(value) for value in re.findall(r"Deals (\d+) damage", action_line)]
+    return [int(value) for value in re.findall(r"Deals (\d+) (?:Physical|Arcane|Fire|Frost|Holy|Nature|Shadow) damage", action_line)]
 
 
 def _strike_again_values(lines: list[str]) -> list[int]:
     return [
         int(match.group(1))
         for line in lines
-        if (match := re.search(r"strikes again .* for (\d+) bonus damage", line))
+        if (match := re.search(r"strikes again .* for a bonus (\d+) Physical damage", line))
     ]
 
 
@@ -962,7 +962,7 @@ def scenario_direct_plus_dot_ability_consumes_next_offense_effects() -> bool:
                 for line in _turn_lines(match, 2)
                 if "suffers " in line and "Wildfire Burn" in line
             )
-            tick = int(re.search(r"suffers (\d+) damage", tick_line).group(1))
+            tick = int(re.search(r"suffers (\d+) Fire damage", tick_line).group(1))
             outcomes.append((direct, stored, tick, _active_next_effect_ids(actor)))
     assert outcomes[0][0] == 20 and outcomes[1][0] == 27
     assert outcomes[0][1:3] == outcomes[1][1:3], \
@@ -988,7 +988,7 @@ def scenario_fixed_value_damage_does_not_qualify_as_direct_offense() -> bool:
     hit_values = [
         int(match.group(1))
         for line in _turn_lines(astral[0], 1)
-        if (match := re.search(r"Astral Explosion hits .* for (\d+) damage", line))
+        if (match := re.search(r"Astral Explosion hits .* for (\d+) Arcane damage", line))
     ]
     assert hit_values == [11, 10, 10]
     assert _NEXT_EFFECT_IDS <= _active_next_effect_ids(astral[3])
@@ -1137,7 +1137,7 @@ def scenario_next_offense_secondary_sources_remain_unscaled() -> bool:
             empowered=True,
             seed=9850,
         )
-        void_pattern = r"calls upon the void .* Deals (\d+) magic damage"
+        void_pattern = r"calls upon the void .* Deals (\d+) Shadow damage"
         void_base_proc = int(
             re.search(void_pattern, "\n".join(void_baseline[0])).group(1)
         )
@@ -1167,7 +1167,7 @@ def scenario_next_offense_secondary_sources_remain_unscaled() -> bool:
             forced_passives=("lightning_blast", "heal_on_hit"),
             actor_hp=40,
         )
-        lightning_pattern = r"blasts the target with lightning .* Deals (\d+) magic damage"
+        lightning_pattern = r"blasts the target with lightning .* Deals (\d+) Nature damage"
         lightning_base = int(
             re.search(lightning_pattern, "\n".join(thunder_baseline[0])).group(1)
         )
@@ -1198,7 +1198,7 @@ def scenario_next_offense_secondary_sources_remain_unscaled() -> bool:
             seed=9852,
             forced_passives=("duplicate_offensive_spell",),
         )
-        duplicate_pattern = r"duplicates Fireball! Deals (\d+) damage"
+        duplicate_pattern = r"duplicates Fireball! Deals (\d+) Fire damage"
         duplicate_base = int(
             re.search(duplicate_pattern, "\n".join(dragon_baseline[0])).group(1)
         )

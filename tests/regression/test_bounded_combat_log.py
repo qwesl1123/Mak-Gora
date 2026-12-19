@@ -22,7 +22,7 @@ from harness import (
     submit_turn,
 )
 from games.duel.engine import periodic_items
-from games.duel.engine.combat_log import participant_ref
+from games.duel.engine.combat_log import damage_phrase, participant_ref
 from .helpers import _add_pet
 from .test_admission_and_event_rates import (
     FakeClock, _call, _isolated_admission, _registered_handlers,
@@ -278,7 +278,7 @@ def scenario_combat_log_recovery_ranges_and_summary() -> bool:
             assert len(io.emitted) == count + 1
             event, payload, target = io.emitted[-1]
             assert event == "duel_log_sync_response" and target == {"to": sid}
-            assert set(payload) == {"match_id", "after", "log_start", "log_retained_start", "log_length", "log"}
+            assert set(payload) == {"match_id", "after", "log_start", "log_retained_start", "log_length", "log", "log_damage"}
             assert (payload["match_id"], payload["after"]) == (match.room_id, after)
             return payload
 
@@ -333,12 +333,12 @@ def scenario_shared_prefix_mirror_terminal_recovery() -> bool:
             assert (snapshot["log_start"], snapshot["log_retained_start"], snapshot["log_length"]) == (17, 12, 46)
             assert snapshot["log"][-11:] == [
                 "Turn 1", f"{a} has Arcane Surge!", f"{b} has Arcane Surge!",
-                f"{a} uses their bare hands to cast Wildfire Bomb. Roll d8 = 7. Deals 13 damage.",
+                f"{a} uses their bare hands to cast Wildfire Bomb. Roll d8 = 7. Deals 13 Fire damage.",
                 f"Wildfire Bomb applies Wildfire Burn on {b}.",
-                f"{b} uses their bare hands to cast Wildfire Bomb. Roll d8 = 7. Deals 13 damage.",
+                f"{b} uses their bare hands to cast Wildfire Bomb. Roll d8 = 7. Deals 13 Fire damage.",
                 f"Wildfire Bomb applies Wildfire Burn on {a}.",
-                f"{a} suffers 8 damage from Wildfire Burn.",
-                f"{b} suffers 8 damage from Wildfire Burn.",
+                f"{a} suffers 8 Fire damage from Wildfire Burn.",
+                f"{b} suffers 8 Fire damage from Wildfire Burn.",
                 "Post-Combat Summary|T:1|FD:21|FH:0|FPH:0|FDPT:21.0|ED:21|EH:0|EPH:0|EDPT:21.0",
                 f"{a} wins the duel.",
             ]
@@ -349,6 +349,32 @@ def scenario_shared_prefix_mirror_terminal_recovery() -> bool:
             assert recovered["log"] == [f"{a} vs {b}"] * 5 + snapshot["log"]
             for member in match.players:
                 assert all(member not in line and participant_ref(member) not in line for line in recovered["log"])
+    return True
+
+
+def scenario_damage_log_metadata_and_recovery() -> bool:
+    match = make_match("warrior", "priest", seed=123, players=("same-A", "same-B"))
+    match.log.extend(["Earlier turn"] * 32)
+    submit_turn(match, "victory_rush", "mindgames")
+    untyped = damage_phrase(10, {"school": "none"})
+    match.log.append(f"🌙 {participant_ref(match.players[0])} takes {untyped}. Literal 12 Fire damage.")
+    for viewer in match.players:
+        snapshot = SOCKETS.snapshot_for(match, viewer)
+        recovered = SOCKETS._combat_log_payload(match, viewer, after=0)
+        assert recovered["log"][-30:] == snapshot["log"]
+        for payload in (snapshot, recovered):
+            lines = payload["log"]
+            assert all("\ue002" not in line and "\ue003" not in line for line in lines)
+            assert lines[-1].endswith("takes 10 damage. Literal 12 Fire damage.")
+            parts = [
+                (lines[i][start:end], school)
+                for i, ranges in payload["log_damage"].items()
+                for start, end, school in ranges
+            ]
+            assert parts == [
+                ("7 Physical damage", "physical"), ("22 Shadow damage", "shadow"),
+                ("7 Physical damage", "physical"), ("10 damage", "none"),
+            ], parts
     return True
 
 
@@ -384,7 +410,7 @@ def scenario_mirror_healing_and_sacrifice_labels() -> bool:
         assert lines[6] == (f"{a} uses their bare hands to cast Dark Pact. "
                             f"{a} sacrifices 16 HP and gains 32 absorb from Dark Pact.")
         assert lines[-2] == f"{b} uses their bare hands to cast Healthstone. Healthstone restores 20 HP."
-        assert lines[-1] == f"{a} suffers 1 damage from Agony. (1 absorbed by Dark Pact)"
+        assert lines[-1] == f"{a} suffers 1 Shadow damage from Agony. (1 absorbed by Dark Pact)"
     return True
 
 
@@ -397,10 +423,10 @@ def scenario_mirror_pet_owner_labels() -> bool:
     submit_turn(hunters, "multi_shot", "multi_shot")
     for sid, a, b in zip(hunters.players, ("Hunter(you)", "Hunter"), ("Hunter", "Hunter(you)")):
         assert SOCKETS.snapshot_for(hunters, sid)["log"][3:] == [
-            f"Multi-Shot hits {b}'s Frostsaber for 17 damage.",
-            f"Multi-Shot hits {a}'s Frostsaber for 17 damage.",
-            f"{a}'s Frostsaber bites the target for 11 damage.",
-            f"{b}'s Frostsaber bites the target for 15 damage.",
+            f"Multi-Shot hits {b}'s Frostsaber for 17 Physical damage.",
+            f"Multi-Shot hits {a}'s Frostsaber for 17 Physical damage.",
+            f"{a}'s Frostsaber bites the target for 11 Physical damage.",
+            f"{b}'s Frostsaber bites the target for 15 Physical damage.",
         ]
 
     match = make_match("warlock", "warlock", p1_items={"trinket": "vial_of_shadows"})
@@ -420,7 +446,7 @@ def scenario_mirror_pet_owner_labels() -> bool:
             f"Vial of Shadows hits {owner}'s Imp (same) for 6 Shadow damage." for owner in (a, b)
         ]
         assert lines[10:12] == [f"Fear on {owner}'s Imp breaks on damage." for owner in (a, b)]
-        assert lines[-2:] == [f"{a}'s Imp casts Firebolt for 4 damage.", f"{b}'s Imp casts Firebolt for 5 damage."]
+        assert lines[-2:] == [f"{a}'s Imp casts Firebolt for 4 Fire damage.", f"{b}'s Imp casts Firebolt for 5 Fire damage."]
     return True
 
 
@@ -436,8 +462,8 @@ def scenario_combat_log_legendary_proc_and_periodic_labels() -> bool:
     weapon = f"[[fx:fx_thunderfury]]{SOCKETS.THUNDERFURY_NAME}[[/fx]]"
     for sid, a, b in ((first, "Warrior(you)", "Warrior"), (second, "Warrior", "Warrior(you)")):
         lines = SOCKETS.snapshot_for(match, sid)["log"]
-        assert lines[1] == f"{a} uses {weapon} to cast Basic Attack. Roll d4 = 4. Deals 6 damage."
-        assert lines[2] == f"{a} blasts the target with lightning from {weapon}. Roll d3 = 2. Deals 10 magic damage."
+        assert lines[1] == f"{a} uses {weapon} to cast Basic Attack. Roll d4 = 4. Deals 6 Physical damage."
+        assert lines[2] == f"{a} blasts the target with lightning from {weapon}. Roll d3 = 2. Deals 10 Nature damage."
         assert lines[4] == f"{a}'s Scourgelord Chestplate devours 11 HP and empowers their next attack!"
         assert lines[-2:] == [f"Vial of Shadows hits {a} for 8 Shadow damage.",
                               f"Vial of Shadows hits {b} for 9 Shadow damage."]

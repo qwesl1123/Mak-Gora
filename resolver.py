@@ -1,9 +1,10 @@
 # games/duel/engine/resolver.py
 import json
 import math
+import re
 from dataclasses import dataclass, field
 from typing import Dict, Any, List, Optional, Tuple, Callable, Mapping, TypedDict
-from .combat_log import participant_ref
+from .combat_log import damage_phrase, participant_ref
 from .models import MatchState, PlayerState, PlayerBuild, Resources, PetState, combat_totals_entry, new_combat_totals
 from .damage_events import PassiveDamageEvent, make_queued_damage_event
 from .periodic_items import EQUIPMENT_SLOT_ORDER, resolve_periodic_item_stage
@@ -13,6 +14,7 @@ from .damage_types import (
     DAMAGE_SOURCE_DOT_TICK,
     DAMAGE_SOURCE_ON_HIT_PROC,
     DAMAGE_SOURCE_SELF,
+    damage_school,
     normalize_damage_source_kind,
 )
 from .dice import rng_for, roll
@@ -264,10 +266,11 @@ def format_mindgames_twisted_healing_log(
     prefix = (
         f"Mindgames twists {requested} healing from {source_name} into Shadow damage; "
     )
+    damage = damage_phrase(hp_damage, result["damage_data"])
     if result.get("twisted_immune"):
-        return f"{prefix}{recipient_label} is immune and takes 0 damage."
+        return f"{prefix}{recipient_label} is immune and takes {damage}."
 
-    line = f"{prefix}{recipient_label} takes {hp_damage} damage."
+    line = f"{prefix}{recipient_label} takes {damage}."
     if absorbed <= 0:
         return line
 
@@ -625,7 +628,7 @@ def _resolve_actor_post_damage_reactions_stage(
     if ability_id == "death" and target.res.hp > 0 and dealt > 0:
         backlash = int(dealt * 1.0)
         if backlash > 0:
-            apply_damage(
+            backlash_result = apply_damage(
                 actor,
                 actor,
                 backlash,
@@ -633,12 +636,12 @@ def _resolve_actor_post_damage_reactions_stage(
                 "Shadow Word: Death backlash",
                 mindgames_flip_damage=False,
                 damage_instances=[backlash],
-                school="magical",
-                subschool="shadow",
+                school=ability["school"],
+                subschool=ability["subschool"],
                 allow_redirect=False,
                 source_kind=DAMAGE_SOURCE_SELF,
             )
-            log.append(f"{participant_ref(actor_sid)} suffers {backlash} backlash from Shadow Word: Death.")
+            log.append(f"{participant_ref(actor_sid)} suffers {damage_phrase(backlash, backlash_result)} from the backlash of Shadow Word: Death.")
 
     lifesteal = float(ability.get("heal_from_damage", 0) or 0)
     if dealt > 0 and lifesteal > 0 and actor.res:
@@ -2005,12 +2008,12 @@ def resolve_end_of_turn_stage(
                     dealt.get("mindgames_healing", 0) or 0
                 )
                 if damage > 0:
-                    match.log.append(f"{pet_label} suffers {damage} damage from {source.get('effect_name') or 'DoT'}.")
+                    match.log.append(f"{pet_label} suffers {damage_phrase(damage, dealt)} from {source.get('effect_name') or 'DoT'}.")
                     totals = combat_totals_entry(match.combat_totals, source_sid)
                     totals["damage"] += damage
                 elif converted_healing > 0:
                     match.log.append(
-                        f"{pet_target_label} suffers {converted_healing} damage "
+                        f"{pet_target_label} suffers {damage_phrase(converted_healing, dealt)} "
                         f"from {source.get('effect_name') or 'DoT'}."
                         f"{mindgames_flip_suffix(dealt)}"
                     )
@@ -3358,8 +3361,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     "Astral Explosion",
                     mindgames_flip_damage=mindgames_flip_damage,
                     damage_instances=[packet_for_pipeline],
-                    school="magical",
-                    subschool="arcane",
+                    school=ability["school"],
+                    subschool=ability["subschool"],
                     allow_redirect=False,
                     resolve_non_player_mitigation=False,
                     source_kind=DAMAGE_SOURCE_DIRECT_ABILITY,
@@ -3367,7 +3370,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 hp_damage = int(damage_result.get("hp_damage", 0) or 0)
                 total_damage += hp_damage
                 match.log.append(
-                    f"Astral Explosion hits {pet_label} for {incoming} damage."
+                    f"Astral Explosion hits {pet_label} for {damage_phrase(incoming, damage_result)}."
                     f"{mindgames_flip_suffix(damage_result)}"
                 )
                 if pet.hp <= 0:
@@ -3456,7 +3459,11 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             apply_effect_by_id(
                 target,
                 "agony",
-                overrides={"duration": 11, "tick_damage": 1, "source_sid": actor.sid, "dot_mode": "ramp", "skip_first_tick": True},
+                overrides={
+                    "duration": 11, "tick_damage": 1, "source_sid": actor.sid,
+                    "dot_mode": "ramp", "skip_first_tick": True,
+                    "school": ability["school"], "subschool": ability["subschool"],
+                },
             )
             log_parts.append("inflicts Agony.")
             set_cooldown(actor, ability_id, ability)
@@ -3793,7 +3800,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 if reduced > 0:
                     log_parts.append(f"Deals __DMG_{len(per_hit_damage_values)}__ damage.")
                 else:
-                    log_parts.append("Deals 0 damage.")
+                    packet = {"school": ability_school, "subschool": ability_subschool}
+                    log_parts.append(f"Deals {damage_phrase(0, packet)}.")
 
             if reduced > 0 and on_hit_base_damage == 0:
                 on_hit_base_damage = reduced
@@ -4489,6 +4497,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             absorbed = int(damage_breakdown.get("absorbed", 0) or 0)
             if absorbed > 0:
                 absorb_notes.append(absorb_suffix(absorbed, damage_breakdown.get("absorbed_breakdown", [])).strip())
+            if "__DMG_" in log_text:
+                log_text = re.sub(r"__DMG_[0-9]+__ damage", damage_phrase(0, damage_breakdown), log_text)
             if absorb_notes:
                 return f"{log_text} {' '.join(absorb_notes)}"
             return log_text
@@ -4501,7 +4511,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             total_incoming = hp_damage + absorbed
             if absorbed > 0:
                 absorb_notes.append(absorb_suffix(absorbed, instance.get("absorbed_breakdown", [])).strip())
-            replacement = f"{total_incoming} damage"
+            replacement = damage_phrase(total_incoming, damage_breakdown)
             if token_with_damage in updated:
                 updated = updated.replace(token_with_damage, replacement, 1)
             else:
@@ -4520,7 +4530,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             if not healed_label:
                 healed_sid = dealt_data.get("mindgames_healing_target_sid")
                 healed_label = participant_ref(str(healed_sid)) if healed_sid else "the target"
-            return f" Mindgames flips {flipped_heal} damage into healing; {healed_label} restores {gained} HP."
+            return f" Mindgames flips {damage_phrase(flipped_heal, dealt_data)} into healing; {healed_label} restores {gained} HP."
         return ""
 
     # Apply damage
@@ -4574,6 +4584,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return _empty_damage_result(
                 school=normalized_school, subschool=subschool, redirect_log=None, source_kind=source_kind
             )
+        damage_school(normalized_school, subschool)
         target, target_sid, is_player_target, redirected_to, redirect_log = resolve_target_resolution(
             target,
             target_label=target_sid,
@@ -4875,7 +4886,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             breakdown = pet_result.get("absorbed_breakdown", [])
             total_incoming = remaining + absorbed + flipped_heal
             if total_incoming > 0:
-                pet_log = f"{source_name} hits {pet_label} for {total_incoming} damage."
+                pet_log = f"{source_name} hits {pet_label} for {damage_phrase(total_incoming, pet_result)}."
                 if absorbed > 0:
                     pet_log = f"{pet_log} {absorb_suffix(absorbed, breakdown).strip()}"
                 pet_log = f"{pet_log}{mindgames_flip_suffix(pet_result)}"
@@ -4927,8 +4938,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             enemy_sid,
             absorbed_total,
             "Shield of Vengeance",
-            "magical",
-            "holy",
+            shield_fx["school"],
+            shield_fx["subschool"],
             mindgames_flip_damage=bool(has_effect(owner, "mindgames")),
             champion_log_template=f"Shield of Vengeance hits {participant_ref(enemy_sid)} for __DMG_0__ damage.",
             champion_immune_log=untargetable_log or f"{participant_ref(enemy_sid)} is immune to Shield of Vengeance explosion.",
@@ -5120,7 +5131,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             match.log.append(f"Wildfire Bomb {verb} Wildfire Burn on {resolved_target_label}.")
         else:
             verb = "refreshes" if refreshed else "applies"
-            match.log.append(f"{participant_ref(actor_sid)} {verb} {effect_name(dot_id)} for {tick_damage} per turn.")
+            match.log.append(f"{participant_ref(actor_sid)} {verb} {effect_name(dot_id)} for {damage_phrase(tick_damage, applied_dot)} per turn.")
 
     def append_extra_logs(actor_sid: str, target_sid: str, result: Dict[str, Any]) -> None:
         for entry in result.get("extra_logs", []) or []:

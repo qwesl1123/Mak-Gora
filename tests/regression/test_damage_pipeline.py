@@ -23,7 +23,7 @@ from harness import (
     resolver,
     submit_turn,
 )
-from games.duel.engine.combat_log import participant_ref
+from games.duel.engine.combat_log import damage_text, participant_ref
 
 from games.duel.engine.damage_types import (
     SUBSCHOOL_RESISTANCE_STAT_BY_SUBSCHOOL,
@@ -477,7 +477,7 @@ def scenario_dragonwrath_duplicate_log_is_viewer_relative() -> bool:
     assert "(you)" not in warrior_duplicate_line, "The opponent's Dragonwrath duplicate line must not contain (you)"
 
     item_fx_markup = "[[fx:fx_dragonwrath]]Dragonwrath, Tarecgosa's Rest[[/fx]]"
-    duplicate_damage_text = "duplicates Mind Flay! Roll d4 = 1. Deals 6 damage."
+    duplicate_damage_text = "duplicates Mind Flay! Roll d4 = 1. Deals 6 Shadow damage."
     for duplicate_line in (priest_duplicate_line, warrior_duplicate_line):
         assert item_fx_markup in duplicate_line, "Dragonwrath duplicate snapshots should preserve item FX markup"
         assert duplicate_damage_text in duplicate_line, (
@@ -520,6 +520,7 @@ def scenario_passive_damage_event_preserves_multihit_instances_for_formatting_an
             {
                 "incoming": 60,
                 "school": "magic",
+                "subschool": "shadow",
                 "log_template": "Passive multi-hit! Hit 1: Deals __DMG_0__ damage. Hit 2: Deals __DMG_1__ damage. Hit 3: Deals __DMG_2__ damage.",
                 "damage_instances": [10, 20, 30],
             }
@@ -531,12 +532,12 @@ def scenario_passive_damage_event_preserves_multihit_instances_for_formatting_an
     finally:
         resolver.trigger_on_hit_passives = original_trigger
 
-    passive_line = next((line for line in match.log if line.startswith("Passive multi-hit!")), None)
+    passive_line = next((damage_text(line)[0] for line in match.log if line.startswith("Passive multi-hit!")), None)
     assert passive_line is not None, "passive multi-hit damage event should be logged"
     assert "__DMG_" not in passive_line, "all passive multi-hit damage placeholders should be replaced"
-    assert "Hit 1: Deals 10 damage." in passive_line, "first passive damage instance should stay separate"
-    assert "Hit 2: Deals 20 damage." in passive_line, "second passive damage instance should stay separate"
-    assert "Hit 3: Deals 30 damage." in passive_line, "third passive damage instance should stay separate"
+    assert "Hit 1: Deals 10 Shadow damage." in passive_line, "first passive damage instance should stay separate"
+    assert "Hit 2: Deals 20 Shadow damage." in passive_line, "second passive damage instance should stay separate"
+    assert "Hit 3: Deals 30 Shadow damage." in passive_line, "third passive damage instance should stay separate"
     assert passive_line.count("absorbed by Power Word: Shield") == 2, "absorbs should be reported against the affected instances"
 
     single_match = make_match("warrior", "priest", seed=124)
@@ -552,8 +553,8 @@ def scenario_passive_damage_event_preserves_multihit_instances_for_formatting_an
     finally:
         resolver.trigger_on_hit_passives = original_trigger
 
-    single_line = next((line for line in single_match.log if line.startswith("Single passive deals")), None)
-    assert single_line == "Single passive deals 17 damage.", "single-instance passive damage events should still format correctly"
+    single_line = next((damage_text(line)[0] for line in single_match.log if line.startswith("Single passive deals")), None)
+    assert single_line == "Single passive deals 17 Physical damage.", "single-instance passive damage events should still format correctly"
     return True
 
 
@@ -881,7 +882,7 @@ def scenario_damage_derived_player_healing_routes_through_shared_helper() -> boo
         logged_amounts = [
             (int(m.group(1)), int(m.group(2)))
             for line in flip_lines
-            for m in [re.search(rf"Mindgames flips (\d+) damage into healing; {re.escape(participant_ref(flip_priest_sid))} restores (\d+) HP\.", line)]
+            for m in [re.search(rf"Mindgames flips (\d+) Physical damage into healing; {re.escape(participant_ref(flip_priest_sid))} restores (\d+) HP\.", line)]
             if m
         ]
         assert [nominal for nominal, _ in logged_amounts] == [requested for _, requested, _ in calls], "Flip log wording should keep reporting exactly the nominal amounts the helper received"
@@ -1138,8 +1139,8 @@ def scenario_mindgames_converted_damage_is_not_credited_as_damage_done() -> bool
     only Mindgames: one converted event must never appear as both damage and
     healing.
     """
-    def flip_pattern(sid):
-        return rf"Mindgames flips (\d+) damage into healing; {re.escape(participant_ref(sid))} restores (\d+) HP\."
+    def flip_pattern(sid, school):
+        return rf"Mindgames flips (\d+) {school} damage into healing; {re.escape(participant_ref(sid))} restores (\d+) HP\."
 
     # Fully converted direct hit: the mindgamed warlock's Drain Life flips into
     # healing for the priest caster, who is missing exactly 3 HP.
@@ -1153,7 +1154,7 @@ def scenario_mindgames_converted_damage_is_not_credited_as_damage_done() -> bool
     warlock_hp_before = warlock.res.hp
     submit_turn(flip, "drain_life", "mindgames")
     flip_line = next(line for line in _turn_lines(flip, 1) if "damage into healing" in line)
-    flip_match_obj = re.search(flip_pattern(priest_sid), flip_line)
+    flip_match_obj = re.search(flip_pattern(priest_sid, "Shadow"), flip_line)
     nominal = int(flip_match_obj.group(1))
     logged_actual = int(flip_match_obj.group(2))
     assert nominal > 3, "Setup: the nominal conversion must exceed the 3-HP deficit"
@@ -1177,7 +1178,7 @@ def scenario_mindgames_converted_damage_is_not_credited_as_damage_done() -> bool
     nominal_total = sum(
         int(m.group(1))
         for line in _turn_lines(full, 1)
-        for m in [re.search(flip_pattern(full_priest_sid), line)]
+        for m in [re.search(flip_pattern(full_priest_sid, "Physical"), line)]
         if m
     )
     assert nominal_total > 0, "Setup: the seeded Dragon Roar must land and convert"
@@ -1226,7 +1227,7 @@ def scenario_thunderfury_lightning_uses_damage_pipeline() -> bool:
             continue
 
         assert "absorbed by Power Word: Shield" in lightning_line, "Lightning should route through absorb-aware apply_damage path"
-        parsed = re.search(r"Deals (\d+) magic damage\. \((\d+) absorbed by Power Word: Shield\)", lightning_line)
+        parsed = re.search(r"Deals (\d+) Nature damage\. \((\d+) absorbed by Power Word: Shield\)", damage_text(lightning_line)[0])
         assert parsed is not None, "Lightning log should include both incoming damage and absorb suffix"
         incoming = int(parsed.group(1))
         absorbed = int(parsed.group(2))
@@ -1253,7 +1254,7 @@ def scenario_thunderfury_lightning_uses_damage_pipeline() -> bool:
                 for line in proc_match.log
                 if "blasts the target with lightning from Thunderfury" in line
             )
-            damage_match = re.search(r"Deals (\d+) magic damage\.", proc_line)
+            damage_match = re.search(r"Deals (\d+) Nature damage\.", damage_text(proc_line)[0])
             assert damage_match is not None, "Queued Thunderfury log should expose final resolved damage"
             return int(damage_match.group(1))
 
@@ -1324,7 +1325,7 @@ def scenario_mindgames_player_on_hit_healing_is_terminal() -> bool:
     assert twisted_warrior.res.hp == twisted_hp_before - requested
     assert any(
         f"Mindgames twists {requested} healing from Thunderfury, Blessed Blade of the Windseeker into Shadow damage" in line
-        and f"{participant_ref(twisted_sid)} takes {requested} damage." in line
+        and f"{participant_ref(twisted_sid)} takes {requested} Shadow damage." in line
         for line in twisted_lines
     )
     totals = twisted.combat_totals[twisted_sid]
@@ -1408,7 +1409,7 @@ def scenario_fury_of_azzinoth_respects_armor() -> bool:
         turn_lines = _turn_lines(match, 1)
         fury_lines = [line for line in turn_lines if "cast Fury of Azzinoth." in line]
         assert len(fury_lines) == 1, "Fury of Azzinoth should resolve successfully exactly once"
-        hit_results = re.findall(r"Hit (\d+): .*?Deals (\d+) damage\.", fury_lines[0])
+        hit_results = re.findall(r"Hit (\d+): .*?Deals (\d+) Physical damage\.", fury_lines[0])
         assert [hit_number for hit_number, _ in hit_results] == ["1", "2", "3", "4"], \
             "Fury of Azzinoth should log exactly four ordered hit results"
         assert "Miss!" not in fury_lines[0], "Fury's cannot_miss metadata should keep every hit from missing"
@@ -1847,6 +1848,46 @@ def scenario_phase_d_end_of_turn_stage_preserved() -> bool:
     return True
 
 
+def scenario_weapon_damage_school_resolution() -> bool:
+    for resistance in ("fire_resist", "shadow_resist"):
+        wand = make_match("mage", "warrior", {"weapon": "wand_of_fire"}, seed=9853)
+        actor, target = wand.state.values()
+        target.stats.update({"def": 0, "magic_resist": 0, resistance: 40})
+        expected = 1 if resistance == "fire_resist" else 2
+        for turn, action in enumerate(("basic_attack", "basic_attack", _DEF_PASS), 1):
+            if turn == 2:
+                # Refresh must repair a pre-existing Burn without a subschool.
+                effects.get_effect(target, "burn").pop("subschool")
+            submit_turn(wand, action, _DEF_PASS)
+            burns = [fx for fx in target.effects if fx["id"] == "burn"]
+            assert len(burns) == 1
+            burn = burns[0]
+            assert (burn["school"], burn["subschool"], burn["source_sid"]) == ("magical", "fire", actor.sid)
+            assert burn["duration"] == (2 if turn < 3 else 1)
+            assert _turn_lines(wand, turn)[-1] == f"{participant_ref(target.sid)} suffers {expected} Fire damage from Burn."
+
+        blades = make_match("mage", "warrior", {"weapon": "void_blades"}, seed=9853)
+        actor, target = blades.state.values()
+        target.stats.update({"def": 0, "magic_resist": 0, resistance: 40})
+        before = target.res.hp
+        submit_turn(blades, "basic_attack", _DEF_PASS)
+        expected = 5 if resistance == "shadow_resist" else 10
+        lines = _turn_lines(blades, 1)
+        assert lines[0].endswith("Deals 5 Physical damage.")
+        assert lines[1].endswith(f"Deals {expected} Shadow damage.")
+        assert before - target.res.hp == blades.combat_totals[actor.sid]["damage"] == 5 + expected
+
+    for weapon in ("void_blades", "wand_of_fire"):
+        match = make_match("mage", "warrior", {"weapon": weapon}, seed=9853)
+        actor, target = match.state.values()
+        target.effects.append({"id": "magic_immunity", "flags": {"immune_magic": True}})
+        submit_turn(match, "basic_attack", _DEF_PASS)
+        lines = _turn_lines(match, 1)
+        assert "Physical damage" in lines[0]
+        assert not any("Shadow damage" in line or "Fire damage" in line for line in lines)
+    return True
+
+
 def scenario_subschool_metadata_and_templates() -> bool:
     direct_expectations = {
         "fireball": "fire",
@@ -2027,6 +2068,9 @@ def scenario_true_aoe_school_subschool_propagation() -> bool:
         assert action_log_idx >= 0, "AoE action log should be present"
         assert pet1_log_idx >= 0 and pet2_log_idx >= 0, "AoE should fan out to both pets"
         assert action_log_idx < pet1_log_idx < pet2_log_idx, "AoE pet fanout should remain deterministic"
+        for index in (action_log_idx, pet1_log_idx, pet2_log_idx):
+            assert "Arcane damage" in turn_one_lines[index]
+        assert sum("Arcane damage from Arcane Storm Burn" in line for line in turn_one_lines) == 3
 
         champion_dot = next((fx for fx in warlock.effects if fx.get("id") == magical_effect_id), None)
         assert champion_dot is not None, "Champion should receive Arcane Storm DoT"

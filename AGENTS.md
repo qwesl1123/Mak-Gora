@@ -704,7 +704,7 @@ Use normalized schools consistently:
 * `physical`
 * `magical`
 
-Magical damage may have a subschool:
+Every magical damage packet must resolve to one of these subschools.
 
 * `fire`
 * `frost`
@@ -724,8 +724,8 @@ If `subschool` exists, the damage/effect should normally be magical.
 Magical subschool resistances use the centralized mapping in `damage_types.py`:
 `arcane_resist`, `fire_resist`, `frost_resist`, `holy_resist`,
 `nature_resist`, and `shadow_resist`. Only the resistance matching the
-damage subschool contributes to mitigation; generic magical damage without a
-subschool gets no specific resistance. `ignore_magic_resist` ignores both
+damage subschool contributes to mitigation. The resistance lookup tolerates
+missing metadata, but damage producers must supply a valid subschool. `ignore_magic_resist` ignores both
 general Magic Resist and the matching subschool resistance, but no other
 mitigation stage. Future resistance items must reuse this mapping, and
 gameplay code must never hardcode specific item IDs.
@@ -737,6 +737,15 @@ When adding damage, DoTs, pet attacks, or proc damage, preserve school/subschool
 * queued damage packets
 * `apply_damage()`
 * logs/tooltips where relevant
+
+Use `damage_phrase(amount, packet)` for each numeric damage component.
+Only explicitly untyped damage uses `school="none"`. Keep mixed totals
+neutral. Never infer a school from a name or log text. After participant
+and item formatting, `_combat_log_payload()` returns plain log strings plus
+`log_damage` ranges keyed by zero-based index within that payload. Each
+range is `[start, end, school]` in Unicode code points, with an exclusive
+end. Use the same path for snapshots and recovery. The renderer escapes
+the phrase and only accepts known school colors.
 
 Run subschool validation when changing school/subschool behavior.
 
