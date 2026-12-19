@@ -196,7 +196,7 @@ body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(
   gap: 4px;
   min-height: 66px;
   padding: 8px 8px 6px;
-  text-align: left;
+  text-align: center;
   text-transform: none;
   letter-spacing: 0;
   line-height: 1.15;
@@ -207,7 +207,15 @@ body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(
 }
 .controls .mg-tile:hover { transform: none; }
 .mg-name, .mg-cost, .mg-cd { font-family: var(--combat-log-font); }
-.mg-name { font-size: 1.02rem; letter-spacing: -.045em; overflow-wrap: anywhere; }
+.mg-name {
+  position: relative;
+  /* Offset the heavier top border and padding without moving the cost. */
+  top: calc(50% - 1px);
+  transform: translateY(-50%);
+  font-size: 1.02rem;
+  letter-spacing: -.045em;
+  overflow-wrap: anywhere;
+}
 .mg-cost, .mg-tile::before {
   font-size: .82rem;
   font-weight: 400;
