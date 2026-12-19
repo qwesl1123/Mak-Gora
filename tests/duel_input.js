@@ -94,8 +94,39 @@ function testPrep() {
   sent.length = 0;
 }
 
+const desktopTiles = matchMedia("(min-width: 960px)");
+
+function checkTiles(snapshot) {
+  const bar = document.getElementById("mgActionbar");
+  const desktop = desktopTiles.matches;
+  const resource = snapshot.you_resource.id;
+  const color = { mp: "rgb(85, 170, 255)", rage: "rgb(204, 34, 34)", energy: "rgb(255, 244, 104)" };
+  check(bar.scrollWidth === bar.clientWidth, "horizontal bar overflow");
+  const strip = getComputedStyle(bar.firstElementChild, "::before");
+  check(strip.height === "2px" && strip.backgroundColor === getComputedStyle(friendlyLabel.querySelector(".champion-name-class")).color,
+    "class strip");
+  for (const button of bar.children) {
+    const [name, cost] = button.children;
+    const cmd = button.dataset.cmd;
+    const expected = snapshot.ability_buttons[cmd].cost?.[resource] ?? 0;
+    check(button.offsetWidth === (desktop ? 100 : 92) && button.offsetHeight === (desktop ? 52 : 48) &&
+      button.scrollWidth === button.clientWidth,
+      cmd + " tile size");
+    check(cost.textContent === String(expected) && getComputedStyle(cost).color === color[resource] &&
+      getComputedStyle(cost).fontSize === (desktop ? "10px" : "9px"), cmd + " cost");
+    check(getComputedStyle(name).overflowWrap === "normal" && name.offsetHeight <= (desktop ? 29 : 27), cmd + " word wrapping");
+    const range = document.createRange();
+    range.selectNodeContents(name);
+    const corner = cost.getBoundingClientRect();
+    for (const line of range.getClientRects()) {
+      check(line.bottom <= corner.top + 1 || line.right <= corner.left, cmd + " cost collision");
+    }
+  }
+}
+
 function testForms() {
   start("druid");
+  checkTiles(fixture.snapshots.druid);
   const shifts = Object.keys(fixture.forms);
   const buttons = () => [...document.querySelectorAll(".mg-tile")];
   check(buttons().length === shifts.length && shifts.every(tile), "unshifted");
@@ -106,6 +137,7 @@ function testForms() {
       const old = Object.keys(fixture.options.abilities).find(id => fixture.options.abilities[id].requires_form === initial.you_form);
       tile(old).click();
       receive("duel_snapshot", next);
+      checkTiles(next);
       const expected = ["basic_attack", ...shifts.filter(id => id !== to),
         ...Object.keys(fixture.options.abilities).filter(id => fixture.options.abilities[id].requires_form === next.you_form)];
       check(!tile(old) && sendBtn.disabled && expected.every(tile) && buttons().length === expected.length, from + " to " + to);
@@ -115,7 +147,13 @@ function testForms() {
       });
     }
   }
+  receive("duel_snapshot", fixture.forms.bear);
+  const regen = tile("frenzied_regeneration");
+  check(regen.querySelector(".mg-cost").textContent === "100" &&
+    getComputedStyle(regen.firstElementChild).fontSize === (desktopTiles.matches ? "9.25px" : "8.5px"), "all current Rage and long name");
   receive("duel_snapshot", { ...fixture.forms.cat, friendly_cooldowns: { shred: 2 } });
+  check(tile("rip").dataset.proc === "class" &&
+    getComputedStyle(tile("rip")).getPropertyValue("--proc-color").trim() === "#FF7C0A", "Druid proc color");
   check(tile("shred").disabled && tile("shred").querySelector(".mg-cd").textContent === "2" &&
     tile("claw").querySelector(".mg-cost").textContent === "10", "form cooldown and energy");
   tile("tree").click();
@@ -130,6 +168,26 @@ function testForms() {
 }
 
 function testButtonStates() {
+  start("warrior");
+  receive("duel_snapshot", fixture.execute);
+  const execute = tile("execute");
+  const pulse = getComputedStyle(execute);
+  check(execute.dataset.proc === "execute" && pulse.animationName === "ready" &&
+    pulse.animationDuration === (matchMedia("(prefers-reduced-motion: reduce)").matches ? "1.2s" : "1s") &&
+    pulse.getPropertyValue("--outer-high").trim() === "rgba(255,62,42,.95)", "red Execute pulse");
+  execute.click();
+  check(execute.classList.contains("is-selected") && pulse.animationName === "ready", "selected Execute");
+  receive("duel_snapshot", { ...fixture.execute, friendly_cooldowns: { execute: 5 } });
+  const overlay = execute.querySelector(".mg-cd");
+  check(!execute.dataset.proc && execute.disabled && execute.classList.contains("is-unavailable") &&
+    pulse.animationName === "none" &&
+    overlay.textContent === "5" && overlay.offsetWidth === execute.clientWidth &&
+    overlay.offsetHeight === execute.clientHeight && getComputedStyle(overlay).fontSize === (desktopTiles.matches ? "20px" : "18px"),
+    "cooldown overrides proc");
+  start("warlock");
+  receive("duel_snapshot", fixture.circle);
+  check(getComputedStyle(tile("teleport").firstElementChild).fontSize === (desktopTiles.matches ? "9.25px" : "8.5px") &&
+    !tile("teleport").classList.contains("is-unavailable"), "usable long name");
   start("mage");
   const pyro = tile("pyroblast");
   check(!document.querySelector(".mg-tile kbd"), "no shortcut badges");
@@ -137,11 +195,11 @@ function testButtonStates() {
     "ability text uses the combat log font");
   const cost = cmd => tile(cmd).querySelector(".mg-cost");
   const dim = () => pyro.classList.contains("is-unavailable") && !pyro.dataset.proc;
-  check(dim() && !pyro.disabled && !cost("basic_attack").textContent, "missing proc and free ability");
+  check(dim() && !pyro.disabled && cost("basic_attack").textContent === "0", "missing proc and free ability");
   receive("duel_snapshot", fixture.streak);
   check(pyro.dataset.proc === "hot-streak" && !tile("fireball").dataset.proc, "only the proc glows");
-  check(cost("pyroblast").textContent === "20" &&
-    getComputedStyle(cost("pyroblast")).color === getComputedStyle(friendlyPrimaryLabel).color, "mana cost");
+  checkTiles(fixture.streak);
+  check(getComputedStyle(pyro).getPropertyValue("--proc-color").trim() === "#ffd700", "Hot Streak gold");
   check(tile("fire_blast").disabled && tile("fire_blast").classList.contains("is-unavailable") &&
     tile("fire_blast").querySelector(".mg-cd").textContent === "2", "cooling");
   pyro.click();
@@ -159,11 +217,38 @@ function testButtonStates() {
   sent.length = 0;
 }
 
+function testLayout() {
+  start("mage");
+  receive("duel_snapshot", fixture.streak);
+  const bar = document.getElementById("mgActionbar");
+  const chat = chatBox.closest(".chat-section");
+  const tracker = cooldownTracker.closest(".cooldown-section");
+  const controls = sendBtn.closest(".controls");
+  const compact = logDiv.getBoundingClientRect().left < controls.getBoundingClientRect().right;
+  check(!tracker.offsetWidth && chat.offsetWidth === logDiv.offsetWidth, "full-width chat");
+  check(controls.contains(bar) === compact && !bar.contains(sendBtn) && sendBtn.offsetWidth, "Execute placement");
+  if (compact) {
+    check(bar.getBoundingClientRect().bottom <= sendBtn.getBoundingClientRect().top, "single-column bar above Execute");
+  } else {
+    check(logDiv.nextElementSibling === bar && bar.offsetWidth === logDiv.offsetWidth &&
+      bar.scrollHeight === bar.clientHeight && bar.getBoundingClientRect().bottom <= chat.getBoundingClientRect().top,
+      "desktop bar between log and chat");
+  }
+  tile("pyroblast").click();
+  mode("text");
+  check(tracker.offsetWidth && cooldownTracker.querySelector(".cooldown-entry") &&
+    !bar.offsetWidth && cmdInput.offsetWidth, "restore text mode with cooldowns");
+  mode("buttons");
+  check(!tracker.offsetWidth && bar.offsetWidth && tile("pyroblast").classList.contains("is-selected") &&
+    document.querySelectorAll(".mg-actionbar").length === 1, "restore button layout and selection");
+}
+
 function testInput() {
   mode("buttons");
   testPrep();
   testForms();
   testButtonStates();
+  testLayout();
   start("mage", "prep");
   cmdInput.value = "/class mage";
   sendBtn.click();
@@ -176,6 +261,7 @@ function testInput() {
   for (const key of Object.keys(fixture.snapshots)) {
     if (key === "druid") continue; // Covered for each form above.
     start(key);
+    checkTiles(fixture.snapshots[key]);
     const expected = Object.entries(fixture.options.abilities).filter(([, a]) =>
       a.classes?.includes(key) && !a.tags.includes("passive"));
     check(expected.every(([cmd]) => tile(cmd)) && tile("basic_attack") &&

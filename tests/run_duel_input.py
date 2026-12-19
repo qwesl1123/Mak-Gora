@@ -22,6 +22,11 @@ if __name__ == "__main__":
         match = make_match("druid", "mage")
         match.room_id = "druid"
         submit_turn(match, command, "pass_turn")
+        druid = match.state[match.players[0]]
+        if command == "bear":
+            druid.res.rage = 100
+        if command == "cat":
+            effects.apply_effect_by_id(druid, "rip_ready")
         forms[command] = SOCKETS.snapshot_for(match, match.players[0])
     match = make_match("mage", "warrior")
     match.room_id = "mage"
@@ -31,11 +36,21 @@ if __name__ == "__main__":
     streak = SOCKETS.snapshot_for(match, mage.sid)
     mage.res.mp = 15
     short = SOCKETS.snapshot_for(match, mage.sid)
+    match = make_match("warrior", "mage")
+    match.room_id = "warrior"
+    warrior, target = (match.state[sid] for sid in match.players)
+    warrior.res.rage = 50
+    target.res.hp = 10
+    execute = SOCKETS.snapshot_for(match, warrior.sid)
+    match = make_match("warlock", "mage")
+    match.room_id = "warlock"
+    effects.apply_effect_by_id(match.state[match.players[0]], "demonic_circle")
+    circle = SOCKETS.snapshot_for(match, match.players[0])
     prep = MatchState(room_id="prep", players=["p1", "p2"])
     fixture = Path(__file__).with_name("duel_input.js").read_text(encoding="utf-8")
     data = json.dumps({
         "snapshots": snapshots, "forms": forms, "prep": SOCKETS.snapshot_for(prep, "p1"),
-        "streak": streak, "short": short,
+        "streak": streak, "short": short, "execute": execute, "circle": circle,
         "options": {"classes": CLASSES, "items": SOCKETS.ITEMS, "abilities": ABILITIES},
     })
     html = html.replace("<script>", f"<script>const fixture = {data};\n{fixture}</script><script>", 1)
