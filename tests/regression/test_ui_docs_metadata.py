@@ -9,6 +9,7 @@ import os
 import re
 import tempfile
 from pathlib import Path
+from unittest.mock import Mock
 
 import path_discovery
 
@@ -324,6 +325,32 @@ def scenario_ability_button_availability() -> bool:
     return True
 
 
+def scenario_class_presentation_snapshots() -> bool:
+    prep = MatchState(room_id="prep", players=["p1", "p2"])
+    transport = Mock()
+    with prep.turn_lock:
+        SOCKETS._deliver_match_setup_locked(transport, prep)
+    options = next(payload for (event, payload), _ in transport.emit.call_args_list if event == "duel_prep_options")
+    assert list(options["classes"]) == list(CLASSES)
+    for key, info in CLASSES.items():
+        assert options["classes"][key] == {"name": info["name"]}
+        prep.picks["p1"] = {"class_id": key}
+        own = SOCKETS.snapshot_for(prep, "p1")
+        assert own["you_class_id"] == key and own["you_class"] == info["name"] + " (YOU)"
+        assert own["you_resource"] == info["resource_display"]["primary"]
+        other = SOCKETS.snapshot_for(prep, "p2")
+        assert other["enemy_class_id"] is None and other["enemy_class"] == "Unselected"
+        assert other["you_class_id"] is None and other["enemy_resource"]["id"] == "mp"
+        match = make_match(key, "mage")
+        combat = SOCKETS.snapshot_for(match, match.players[1])
+        assert combat["enemy_class_id"] == key and combat["enemy_class"] == info["name"]
+        assert combat["enemy_resource"] == own["you_resource"]
+    prep.picks["p1"] = {"class_id": "unknown"}
+    invalid = SOCKETS.snapshot_for(prep, "p1")
+    assert invalid["you_class_id"] is None and invalid["you_class"] == "Unselected (YOU)"
+    return True
+
+
 def scenario_invalid_class_rejected() -> bool:
     match = MatchState(room_id="invalid-class", players=["p1_sid", "p2_sid"], phase="prep", seed=123)
     match.picks["p1_sid"] = {"class_id": "warlock"}
@@ -527,33 +554,9 @@ def scenario_demonic_circle_teleport_uses_exact_log_tooltip() -> bool:
     """Demonic Circle keeps the existing highlighter while excluding Teleport."""
     duel_html_text = _detect_duel_html_path().read_text(encoding="utf-8")
 
-    warlock_array_match = re.search(
-        r"const warlockAbilities = \[(?P<body>.*?)\n\s*\];",
-        duel_html_text,
-        flags=re.DOTALL,
-    )
-    assert warlock_array_match, "The existing Warlock ability array should remain present"
-    warlock_array = warlock_array_match.group("body")
-    assert warlock_array.index('"Demonic Circle: Teleport"') < warlock_array.index('"Demonic Circle"'), (
-        "The full Teleport name must remain before the shorter Demonic Circle name"
-    )
-
-    warlock_loop_match = re.search(
-        r"warlockAbilities\.forEach\(\(ability\) => \{(?P<body>.*?)\n\s*\}\);",
-        duel_html_text,
-        flags=re.DOTALL,
-    )
-    assert warlock_loop_match, "The existing Warlock replacement loop should remain present"
-    warlock_loop = warlock_loop_match.group("body")
-    assert 'if (ability === "Demonic Circle") {' in warlock_loop, \
-        "Only the shorter Demonic Circle name should receive an overlap exception"
-    assert r"pattern = /\bDemonic Circle\b(?!: Teleport)/g;" in warlock_loop, \
-        "The short-name regex must explicitly exclude Demonic Circle: Teleport"
-    assert r'pattern = new RegExp(`\\b${escapeRegExp(ability)}\\b`, "g");' in warlock_loop, \
-        "All other Warlock abilities should retain the existing generic matcher"
-    assert 'output = output.replace(pattern, `<span class="log-ability-warlock">$&</span>`);' in warlock_loop, \
-        "The original Warlock color-span replacement should remain unchanged"
-
+    warlock_names = [a["name"] for a in ABILITIES.values() if "warlock" in a.get("classes", ())]
+    assert warlock_names.index("Demonic Circle: Teleport") < warlock_names.index("Demonic Circle")
+    assert r"pattern = /\bDemonic Circle\b(?!: Teleport)/g;" in duel_html_text
     demonic_circle_pattern = re.compile(r"\bDemonic Circle\b(?!: Teleport)")
     assert demonic_circle_pattern.search("Demonic Circle"), "Standalone Demonic Circle should still match"
     assert not demonic_circle_pattern.search("Demonic Circle: Teleport"), \
@@ -566,33 +569,16 @@ def scenario_demonic_circle_teleport_uses_exact_log_tooltip() -> bool:
     assert 'data-tip-ability="${name.replace(/"/g, \'&quot;\')}"' in duel_html_text, \
         "The existing stamper should keep the exact matched ability name as its tooltip key"
 
-    for forbidden_name in (
-        "logAbilityClassByName",
-        "buildLogAbilityNamePattern",
-        "tokenizeLogAbilityNames",
-        "applyLogAbilityTokensToHtml",
-    ):
-        assert forbidden_name not in duel_html_text, \
-            f"The focused fix must not add the consolidated highlighter helper {forbidden_name}"
-
     assert "function stampPetTips(html) {" in duel_html_text and "if (petTipData[name]) {" in duel_html_text, \
         "The existing pet-tooltip fallback must remain present"
     assert "line.innerHTML = stampPetTips(stampAbilityTips(highlightLogLine(msg)));" in duel_html_text, \
         "Ability and pet tooltip stamping order must remain unchanged"
     assert 'const PET_NAMES = new Set(["Frostsaber", "Emerald Serpent", "Barrens Boar", "Imp", "Mana Tide Totem", "Capacitor Totem"]);' in duel_html_text, \
         "Companion and totem tooltip fallback names must remain unchanged"
-    assert all(name in duel_html_text for name in (
-        '"Penance (Self)"',
-        '"Penance"',
-        '"Call Frostsaber"',
-        '"Call Emerald Serpent"',
-        '"Call Barrens Boar"',
-    )), "Penance and companion-call highlighting entries should remain present"
-    assert "druidAbilities.forEach((ability) => {" in duel_html_text \
-        and 'if (ability === "Wrath") {' in duel_html_text \
-        and '// Avoid partial overlap with Paladin "Avenging Wrath"' in duel_html_text \
-        and r"pattern = /(?<!Avenging\s)\bWrath\b/g;" in duel_html_text, \
-        "The existing Wrath versus Avenging Wrath protection must remain unchanged"
+    assert {"Penance", "Penance (Self)", "Call Frostsaber", "Call Emerald Serpent", "Call Barrens Boar"} <= {
+        a["name"] for a in ABILITIES.values() if a.get("classes")
+    }
+    assert r"pattern = /(?<!Avenging\s)\bWrath\b/g;" in duel_html_text
     return True
 
 

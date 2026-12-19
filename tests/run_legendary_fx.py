@@ -7,11 +7,11 @@ from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
 
-from path_discovery import detect_duel_html_path
+from duel_template import render_duel
 
 
 if __name__ == "__main__":
-    template = detect_duel_html_path().read_text(encoding="utf-8")
+    template = render_duel()
     fixture = Path(__file__).with_name("legendary_fx.js").read_text(encoding="utf-8")
     template = re.sub(r"<link\b[^>]*>|<script src=[^>]*></script>", "", template)
     template = template.replace("<script>", f"<script>{fixture}</script><script>", 1)

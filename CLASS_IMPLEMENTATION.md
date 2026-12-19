@@ -18,7 +18,8 @@ See [`AGENTS.md`](AGENTS.md) for the binding architecture contracts and the clas
 
 - **Class ID:**
 - **Display name:**
-- **Class color:**
+- **Class color (#RRGGBB):**
+- **Class description (Codex and champion tooltip):**
 - **Intended playstyle:**
 - **Strengths:**
 - **Weaknesses:**
@@ -194,16 +195,29 @@ Cover every ability and every signature mechanic.
 
 ## 11. Documentation and UI checklist
 
-- [ ] Class selection
-- [ ] Class color
-- [ ] Resource bar
+Define the canonical ID as the key in `classes.py` → `CLASSES`. Set `name`,
+`color`, `description` and `resource_display.primary` (`id`, `label`, `color`)
+alongside the stats and starting resources. Use the ID for commands, snapshots
+and references even when the display name has spaces. New classes follow
+registry order by default. Optional `doc_order` and `help_order` preserve
+existing differences in the Codex and quick help.
+
+The picker, command help, class cards, colors, tooltips and log highlighting
+use the registries. Keep ability descriptions and command cards in `duel.html`
+under `{{ class_heading("class_id") }}` using the actual registry key. Ability
+log colors follow `ABILITIES` class membership. Check special procs, pets,
+forms and dynamic resources separately when applicable.
+
+- [ ] Verify picker and typed commands submit the same ID
+- [ ] Verify champion, ability and log colors and class descriptions
+- [ ] Verify resource bars and any form changes
 - [ ] Ability buttons
 - [ ] Tooltips
 - [ ] In-game static docs (`duel.html`)
 - [ ] Mouseover / status display
 - [ ] Pet / form display
-- [ ] Snapshot serialization
-- [ ] Responsive layout (where applicable)
+- [ ] Snapshot IDs and hidden opponent choices during preparation
+- [ ] Desktop and mobile layouts in text and button modes
 
 ## 12. Unresolved questions
 

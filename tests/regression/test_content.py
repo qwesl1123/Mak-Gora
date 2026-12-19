@@ -75,6 +75,12 @@ def _formula(path, data, *, prefix="", item=False):
 
 
 def _check_class(path, key, data):
+    assert re.fullmatch(r"[a-z][a-z0-9_]*", key), f"{path}: invalid class ID"
+    assert data["name"] == data["name"].strip(), f"{path}.name: unexpected surrounding whitespace"
+    assert isinstance(data.get("description"), str) and data["description"].strip(), f"{path}.description: required"
+    assert isinstance(data.get("color"), str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", data["color"]), (
+        f"{path}.color: expected #RRGGBB"
+    )
     assert isinstance(data.get("base_stats"), dict) and data["base_stats"], f"{path}.base_stats: required"
     resources = data.get("resources")
     _resources(f"{path}.resources", resources, _RESOURCES | {"hp", "rage_max"})
@@ -85,6 +91,10 @@ def _check_class(path, key, data):
     assert isinstance(display, dict) and set(display) == {"primary"}, f"{path}.resource_display: expected one primary"
     primary = display["primary"]
     assert isinstance(primary, dict), f"{path}.resource_display.primary: expected one object"
+    for field in ("label", "color"):
+        assert isinstance(primary.get(field), str) and primary[field].strip(), (
+            f"{path}.resource_display.primary.{field}: required"
+        )
     resource = primary.get("id")
     _ref(f"{path}.resource_display.primary.id", resource, _RESOURCES)
     pools = {r for r in _RESOURCES if values["rage_max" if r == "rage" else r] > 0}
@@ -277,6 +287,8 @@ def scenario_runtime_content():
         assert records, f"{table}: empty registry"
         for key, data in records.items():
             _check_record(table, key, data)
+    names = [data.get("name") for data in CLASSES.values()]
+    assert len(set(names)) == len(names), "CLASSES.name: duplicate display name in combat logs"
     for key, handler in resolver.SPECIAL_ABILITY_HANDLERS.items():
         _ref("SPECIAL_ABILITY_HANDLERS.ability_id", key, ABILITIES)
         assert callable(handler), f"ABILITIES.{key}: special handler is not callable"
@@ -337,6 +349,8 @@ def scenario_malformed_content_diagnostics():
         else:
             raise AssertionError(f"{field}: accepted invalid declaration")
     for table, records, key, changes, field in (
+        ("CLASSES", CLASSES, "mage", {"color": "invalid"}, "color"),
+        ("CLASSES", CLASSES, "mage", {"description": " "}, "description"),
         ("CLASSES", CLASSES, "mage", {"resources": {"mp": 50, "energy": 1}}, "resources"),
         ("ABILITIES", ABILITIES, "fireball", {"cost": {"mp": True}}, "cost.mp"),
         ("ABILITIES", ABILITIES, "fireball", {"cost": {"chi": 1}}, "cost"),
