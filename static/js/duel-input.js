@@ -8,7 +8,7 @@
 
   let mode = "text", classKey = "", cooldowns = {}, buttonStates = {};
   let options = {}, catalogEntries = [];
-  let action = null, tiles = [], hotkeys = [];
+  let action = null, tiles = [];
   try { if (localStorage.getItem(STORE) === "buttons") mode = "buttons"; } catch {}
 
   const make = (tag, props, text) => {
@@ -100,7 +100,6 @@
     hideItemTip();
     bar.replaceChildren();
     tiles = [];
-    hotkeys = [];
     if (!classKey) return;
     bar.classList.toggle("mg-druid", classKey === "druid");
     bar.style.setProperty("--cls", `var(--${classKey}-color, var(--gold-dark))`);
@@ -113,10 +112,6 @@
         make("span", { className: "mg-cost" }),
         make("span", { className: "mg-cd" }),
       );
-      if (hotkeys.length < 9) {
-        hotkeys.push(tile);
-        tile.prepend(make("kbd", { className: "mg-key" }, String(hotkeys.length)));
-      }
       tile.addEventListener("click", () => select(a.cmd));
       tile.addEventListener("mouseenter", event => canHover.matches && showAbilityTip(a.name, "log-ability-" + classKey, event));
       tile.addEventListener("mouseleave", () => canHover.matches && hideItemTip());
@@ -409,7 +404,7 @@
   document.addEventListener("keydown", event => {
     if (!buttons() || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.target.closest?.("input, textarea, select")) return;
-    const tile = /^[1-9]$/.test(event.key) && hotkeys[+event.key - 1];
+    const tile = /^[1-9]$/.test(event.key) && tiles[+event.key - 1];
     if (tile) { event.preventDefault(); tile.click(); }
   });
 

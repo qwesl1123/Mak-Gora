@@ -206,7 +206,8 @@ body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(
   overflow: visible;
 }
 .controls .mg-tile:hover { transform: none; }
-.mg-name { font-size: 1.02rem; padding-right: 14px; overflow-wrap: anywhere; }
+.mg-name, .mg-cost, .mg-cd { font-family: var(--combat-log-font); }
+.mg-name { font-size: 1.02rem; letter-spacing: -.045em; overflow-wrap: anywhere; }
 .mg-cost, .mg-tile::before {
   font-size: .82rem;
   font-weight: 400;
@@ -226,19 +227,14 @@ body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(
 }
 /* The resource label's dark red needs light contrast on the stone background. */
 [data-resource="rage"] .mg-cost { text-shadow: 0 0 1px white, 0 0 3px var(--text-light); }
-.mg-key {
-  position: absolute;
-  top: 3px;
-  right: 5px;
-  font: .72rem 'Courier New', monospace;
-  color: var(--text-dark);
-}
 .mg-cd {
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
-  font: 700 2.5rem/1 'Cinzel', serif;
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1;
   color: var(--gold);
   opacity: .58;
   pointer-events: none;
@@ -293,8 +289,7 @@ body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(
 body[data-mg-bar="on"] .mg-druid:has(> :nth-child(4):last-child) {
   grid-template-columns: repeat(auto-fit, minmax(min(45%, 130px), 1fr));
 }
-.mg-druid .mg-name { padding-right: 0; font-size: .95rem; }
-.mg-druid .mg-key { top: auto; bottom: 5px; left: 5px; right: auto; }
+.mg-druid .mg-name { font-size: .95rem; }
 .mg-druid .mg-cost, .mg-druid .mg-tile::before { font-size: .76rem; }
 
 @media (max-width: 600px) {
@@ -318,16 +313,14 @@ body[data-mg-bar="on"] .mg-druid:has(> :nth-child(4):last-child) {
   }
   .controls .mg-tile { min-height: 46px; padding: 5px 5px 4px; }
   .mg-name {
-    padding-right: 0;
     font-size: 12px;
     display: -webkit-box;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
   .mg-cost, .mg-actionbar .mg-tile::before { font-size: 10.5px; }
   .mg-cost { right: 5px; bottom: 4px; }
-  .mg-key { display: none; }
   .mg-cd { font-size: 1.9rem; }
   .mg-status { font-size: 12px; }
 }

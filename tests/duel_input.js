@@ -132,6 +132,9 @@ function testForms() {
 function testButtonStates() {
   start("mage");
   const pyro = tile("pyroblast");
+  check(!document.querySelector(".mg-tile kbd"), "no shortcut badges");
+  check([...pyro.children].every(el => getComputedStyle(el).fontFamily === getComputedStyle(logDiv).fontFamily),
+    "ability text uses the combat log font");
   const cost = cmd => tile(cmd).querySelector(".mg-cost");
   const dim = () => pyro.classList.contains("is-unavailable") && !pyro.dataset.proc;
   check(dim() && !pyro.disabled && !cost("basic_attack").textContent, "missing proc and free ability");
