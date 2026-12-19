@@ -3,7 +3,9 @@ import json
 from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
+from unittest.mock import patch
 
+from duel_template import render_duel
 from harness import ABILITIES, CLASSES, SOCKETS, MatchState, effects, make_match, submit_turn
 from path_discovery import detect_duel_html_path
 
@@ -11,7 +13,13 @@ from path_discovery import detect_duel_html_path
 if __name__ == "__main__":
     template = detect_duel_html_path()
     static = next(root / "static" for root in template.parents if (root / "static/js/duel-input.js").is_file())
-    html = re.sub(r'<link\b[^>]*>|<script src=[^>]*></script>', "", template.read_text(encoding="utf-8"))
+    # Presentation only. No extra combat class or abilities enter the snapshots.
+    multiword = {**CLASSES["mage"], "name": "Death Knight", "color": "#123456", "description": "Fixture description."}
+    multiword.pop("doc_order")
+    with patch.dict(CLASSES, death_knight=multiword):
+        page_html = render_duel()
+        options = {key: {"name": data["name"]} for key, data in CLASSES.items()}
+    html = re.sub(r'<link\b[^>]*>|<script src=[^>]*></script>', "", page_html)
     snapshots = {}
     for key in CLASSES:
         match = make_match(key, "mage")
@@ -51,7 +59,7 @@ if __name__ == "__main__":
     data = json.dumps({
         "snapshots": snapshots, "forms": forms, "prep": SOCKETS.snapshot_for(prep, "p1"),
         "streak": streak, "short": short, "execute": execute, "circle": circle,
-        "options": {"classes": CLASSES, "items": SOCKETS.ITEMS, "abilities": ABILITIES},
+        "options": {"classes": options, "items": SOCKETS.ITEMS, "abilities": ABILITIES},
     })
     html = html.replace("<script>", f"<script>const fixture = {data};\n{fixture}</script><script>", 1)
     for name in ("duel-mobile", "duel-input"):

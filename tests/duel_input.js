@@ -17,6 +17,54 @@ function tile(cmd) { return document.querySelector('[data-cmd="' + cmd + '"]'); 
 function check(ok, label) { if (!ok) throw Error(label); }
 function reply(request, status, extra = {}) { request.ack({ ...request.data, status, ...extra }); }
 
+function testClassPresentation() {
+  receive("duel_role", "P1", "prep");
+  receive("duel_prep_options", fixture.options);
+  receive("duel_snapshot", fixture.prep);
+  check(friendlyLabel.textContent === "Adventurer(you)" && enemyLabel.textContent === "Adventurer" &&
+    !enemyLabel.querySelector(".champion-name-class"), "unselected and hidden classes");
+  friendlyLabel.click();
+  const choice = document.querySelector('[data-pick="death_knight"]');
+  check(choice.textContent === "Death Knight", "multiword option");
+  const color = getComputedStyle(choice).color;
+  choice.click();
+  cmdInput.value = "/class Death Knight";
+  sendBtn.click();
+  check(sent.length === 2 && sent.every(r => r.data.class_id === "death_knight"), "class submission by ID");
+  sent.length = 0;
+
+  // Reuse an existing ability grid under a multiword heading for this fixture.
+  const heading = document.querySelector('.doc-subtitle[data-class-id="mage"]');
+  heading.dataset.classId = "death_knight";
+  heading.textContent = "Death Knight";
+  const snap = extra => receive("duel_snapshot", { ...fixture.snapshots.mage, ...extra });
+  receive("duel_role", "P1", "mage");
+  receive("duel_prep_options", fixture.options);
+  snap({ you_class_id: "death_knight", you_class: "Death Knight (YOU)" });
+  const label = friendlyLabel.querySelector(".champion-name-class.death_knight");
+  check(label.textContent === "Death Knight" && getComputedStyle(label).color === color &&
+    getComputedStyle(tile("fireball"), "::before").backgroundColor === color, "multiword class styling");
+  if (matchMedia("(max-width: 600px)").matches) label.click();
+  else label.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  check(cmpTipName.textContent === "Death Knight" && cmpTipDesc.textContent === "Fixture description." &&
+    getComputedStyle(cmpTipName).color === color, "multiword tooltip");
+  championTips.hide();
+  appendLine("Death Knight(you) Demonic Circle: Teleport Divine Storm Wrath Avenging Wrath");
+  const line = logDiv.lastElementChild;
+  check(line.querySelector(".log-class-death_knight").textContent === "Death Knight" &&
+    line.querySelector(".log-ability-warlock").dataset.tipAbility === "Demonic Circle: Teleport" &&
+    line.querySelector(".log-ability-paladin").dataset.tipAbility === "Divine Storm" &&
+    line.querySelectorAll(".log-ability-druid").length === 1 &&
+    line.querySelectorAll(".log-ability-paladin").length === 2, "log names and exact ability tooltips");
+  heading.dataset.classId = "mage";
+  heading.textContent = "Mage";
+  snap({ you_class_id: "unknown", you_class: "Mage (YOU)" });
+  check(!friendlyLabel.querySelector(".champion-name-class") && !tile("fireball"), "unknown ID stays neutral");
+  snap({ you_class_id: undefined });
+  check(friendlyLabel.querySelector(".mage") && tile("fireball"), "legacy snapshot");
+  receive("disconnect");
+}
+
 function testPrep() {
   const picker = document.getElementById("mgPicker");
   const option = id => picker.querySelector('[data-pick="' + id + '"]');
@@ -50,7 +98,7 @@ function testPrep() {
   option("mage").click();
   check(!picker.open && sent.length === 1 && sent[0].data.class_id === "mage" &&
     !friendlyLabel.textContent.includes("Mage"), "wait for server class");
-  const mage = { you_class: "Mage (YOU)" };
+  const mage = { you_class_id: "mage", you_class: "Mage (YOU)" };
   friendlyWeapon.click();
   check(picker.open && option("glock_19"), "weapons before class confirmation");
   snap(mage);
@@ -100,6 +148,8 @@ function checkTiles(snapshot) {
   const bar = document.getElementById("mgActionbar");
   const desktop = desktopTiles.matches;
   const resource = snapshot.you_resource.id;
+  check(friendlyPrimaryLabel.textContent === snapshot.you_resource.label &&
+    friendlyPrimaryBar.classList.contains(resource === "mp" ? "mana" : resource), "resource " + resource);
   const color = { mp: "rgb(85, 170, 255)", rage: "rgb(204, 34, 34)", energy: "rgb(255, 244, 104)" };
   check(bar.scrollWidth === bar.clientWidth, "horizontal bar overflow");
   const strip = getComputedStyle(bar.firstElementChild, "::before");
@@ -245,6 +295,7 @@ function testLayout() {
 
 function testInput() {
   mode("buttons");
+  testClassPresentation();
   testPrep();
   testForms();
   testButtonStates();

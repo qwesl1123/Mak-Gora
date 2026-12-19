@@ -744,6 +744,12 @@ Run subschool validation when changing school/subschool behavior.
 
 When adding or changing an item, ability, pet, effect, or command, update `duel.html` if the player-facing docs or UI should expose it.
 
+Define class names, colors, descriptions and primary resource display in
+`classes.py` under `CLASSES`. Use canonical registry keys in snapshots and
+`class_heading()` in the manually authored ability docs. Keep opponent class
+IDs behind the same visibility check as their labels and resources. Let the
+duel template generate generic class presentation from the registry.
+
 For visual/frontend changes:
 
 * follow existing CSS and tooltip patterns
