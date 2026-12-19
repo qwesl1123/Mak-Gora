@@ -1848,6 +1848,27 @@ def scenario_phase_d_end_of_turn_stage_preserved() -> bool:
     return True
 
 
+def scenario_death_backlash_absorption_log() -> bool:
+    for shield in (0, 6, 15, 20):
+        match = make_match("priest", "warrior", seed=1)
+        priest, enemy = match.state.values()
+        if shield:
+            effects.add_absorb(priest, shield, source_name="Power Word: Shield", effect_id="power_word_shield")
+        before = priest.res.hp
+        submit_turn(match, "death", _DEF_PASS)
+        absorbed = min(shield, 15)
+        assert before - priest.res.hp == 15 - absorbed
+        assert effects.absorb_total(priest) == shield - absorbed
+        assert match.combat_totals[priest.sid]["damage"] == 15
+        suffix = f" ({absorbed} absorbed by Power Word: Shield)" if absorbed else ""
+        view = SOCKETS.snapshot_for(match, enemy.sid)
+        line = f"Priest suffers 15 Shadow damage from the backlash of Shadow Word: Death.{suffix}"
+        assert line in view["log"]
+        index = view["log"].index(line)
+        assert view["log_damage"][index] == [(15, 31, "shadow")]
+    return True
+
+
 def scenario_weapon_damage_school_resolution() -> bool:
     for resistance in ("fire_resist", "shadow_resist"):
         wand = make_match("mage", "warrior", {"weapon": "wand_of_fire"}, seed=9853)

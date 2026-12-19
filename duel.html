@@ -1266,6 +1266,10 @@
       }
       {% endfor %}
 
+      .log-absorb span {
+        color: inherit;
+      }
+
       .log-ability-azzinoth {
         color: #1EFF00;
         font-weight: 700;
@@ -4366,7 +4370,9 @@
           return applyFxTokensToHtml(`<span class="logLineExecute">${renderTextWithFxTags(textWithoutFx)}</span>`, fxTokens);
         }
 
-        let output = escapeHtml(textWithoutFx);
+        // Keep shield tooltips, but let absorption notes inherit the line color.
+        let output = escapeHtml(textWithoutFx).replace(/\b\d+ absorbed by [^.)\n]+/g,
+          '<span class="log-absorb">$&</span>');
         output = output.replace(classPattern, name =>
           `<span class="log-class-${classIdsByName.get(name)}">${name}</span>`);
         for (const [pattern, id] of abilityPatterns) {

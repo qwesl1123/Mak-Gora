@@ -312,6 +312,18 @@ function testDamageColors() {
       const rgb = hex.slice(1).match(/../g).map(value => parseInt(value, 16)).join(", ");
       check(getComputedStyle(spans[0]).color === "rgb(" + rgb + ")", "damage color " + school);
     }
+    for (const note of ["(15 absorbed by Power Word: Shield)", "(4 absorbed by Ice Barrier, 2 absorbed by Dark Pact)", "6 absorbed by Ice Barrier."]) {
+      const line = "Priest suffers 15 Shadow damage from the backlash of Shadow Word: Death. " + note;
+      appendLine(line, "logLineTurn", [[15, 31, "shadow"]]);
+      const row = logDiv.lastElementChild;
+      const damage = row.querySelector(".log-damage");
+      const shields = row.querySelectorAll(".log-absorb [data-tip-ability]");
+      check(row.textContent === line && damage.textContent === "15 Shadow damage" &&
+        getComputedStyle(damage).color === "rgb(128, 128, 255)" &&
+        shields.length === note.split("absorbed by").length - 1 &&
+        [...shields].every(shield => getComputedStyle(shield).color === getComputedStyle(row).color),
+        "absorption color and tooltips " + note);
+    }
     appendLine("<img> 10 Fire damage", "logLineTurn", [[0, 5, "fire"], [6, 20, 'fire)"><img>']]);
     const row = logDiv.lastElementChild;
     check(!row.querySelector("img") && row.textContent === "<img> 10 Fire damage" &&

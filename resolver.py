@@ -602,6 +602,7 @@ def _resolve_actor_post_damage_reactions_stage(
     actor: PlayerState,
     target: PlayerState,
     apply_damage: Callable[..., Dict[str, Any]],
+    absorb_suffix: Callable[[int, list[Dict[str, Any]] | None], str],
     resolve_player_produced_healing: Callable[..., PlayerHealingApplicationResult],
     grant_resource: Callable[[PlayerState, str, int], int],
     combat_totals: Dict[str, Dict[str, int]],
@@ -641,7 +642,11 @@ def _resolve_actor_post_damage_reactions_stage(
                 allow_redirect=False,
                 source_kind=DAMAGE_SOURCE_SELF,
             )
-            log.append(f"{participant_ref(actor_sid)} suffers {damage_phrase(backlash, backlash_result)} from the backlash of Shadow Word: Death.")
+            log.append(
+                f"{participant_ref(actor_sid)} suffers {damage_phrase(backlash, backlash_result)} "
+                f"from the backlash of Shadow Word: Death."
+                f"{absorb_suffix(backlash_result['absorbed'], backlash_result['absorbed_breakdown'])}"
+            )
 
     lifesteal = float(ability.get("heal_from_damage", 0) or 0)
     if dealt > 0 and lifesteal > 0 and actor.res:
@@ -5258,6 +5263,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             actor=match.state[actor_sid],
             target=match.state[target_sid],
             apply_damage=apply_damage,
+            absorb_suffix=absorb_suffix,
             resolve_player_produced_healing=resolve_current_player_produced_healing,
             grant_resource=grant_resource,
             combat_totals=match.combat_totals,
