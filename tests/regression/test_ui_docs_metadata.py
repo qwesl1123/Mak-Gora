@@ -175,16 +175,16 @@ def scenario_warlock_imp_log_coloring_mapping_present() -> bool:
     return True
 
 
-def scenario_hunter_proc_log_stays_at_top_of_turn() -> bool:
+def scenario_hunter_proc_log_follows_actions() -> bool:
     match = make_match("warrior", "hunter", seed=123)
 
     submit_turn(match, _DEF_PASS, "wildfire_bomb")
 
     latest_turn = match.log[match.log.index("Turn 1") + 1:]
-    assert latest_turn[0] == f"{participant_ref(match.players[1])} has Arcane Surge!", "Hunter proc reminder should be the first line of the turn even when the Hunter acts second"
+    proc_idx = latest_turn.index(f"{participant_ref(match.players[1])} has Arcane Surge!")
     warrior_action_idx = next(i for i, line in enumerate(latest_turn) if "uses their bare hands to cast Pass Turn" in line)
     hunter_action_idx = next(i for i, line in enumerate(latest_turn) if "uses their bare hands to cast Wildfire Bomb" in line)
-    assert 0 < warrior_action_idx < hunter_action_idx, "Proc reminder should appear before both players' action lines"
+    assert 0 == warrior_action_idx < hunter_action_idx < proc_idx, "Proc reminder should follow both actions"
     return True
 
 
@@ -203,9 +203,8 @@ def scenario_proc_and_has_reminders_stay_in_expected_order() -> bool:
     proc_idx = next((i for i, line in enumerate(latest_turn) if "has Arcane Surge!" in line), -1)
     brace_idx = next((i for i, line in enumerate(latest_turn) if "Barrens Boar braces to intercept attacks." in line), -1)
     hunter_action_idx = next((i for i, line in enumerate(latest_turn) if "uses their bare hands to cast Wildfire Bomb." in line), -1)
-    assert proc_idx == 0, "Proc reminder should stay at the top of the turn"
-    assert brace_idx > proc_idx, "Pre-action pet brace log should remain below proc reminders"
-    assert hunter_action_idx > brace_idx, "Action logs should remain below pre-action reminder/proc logs"
+    pass_idx = next(i for i, line in enumerate(latest_turn) if "cast Pass Turn." in line)
+    assert 0 == brace_idx < hunter_action_idx < pass_idx < proc_idx, "Pre-action protection precedes casts and their procs"
 
     execute_match = make_match("warrior", "priest", seed=123)
     warrior_sid, priest_sid = execute_match.players

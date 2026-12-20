@@ -1895,7 +1895,8 @@ def scenario_weapon_damage_school_resolution() -> bool:
         expected = 5 if resistance == "shadow_resist" else 10
         lines = _turn_lines(blades, 1)
         assert lines[0].endswith("Deals 5 Physical damage.")
-        assert lines[1].endswith(f"Deals {expected} Shadow damage.")
+        assert "cast Pass Turn." in lines[1]
+        assert lines[2].endswith(f"Deals {expected} Shadow damage.")
         assert before - target.res.hp == blades.combat_totals[actor.sid]["damage"] == 5 + expected
 
     for weapon in ("void_blades", "wand_of_fire"):

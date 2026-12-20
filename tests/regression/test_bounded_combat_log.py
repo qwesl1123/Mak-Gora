@@ -17,8 +17,10 @@ from harness import (
     MatchState,
     SOCKETS,
     _detect_duel_html_path,
+    _turn_lines,
     effects,
     make_match,
+    resolver,
     submit_turn,
 )
 from games.duel.engine import periodic_items
@@ -241,6 +243,112 @@ def scenario_bounded_combat_log_short_duel_is_unchanged() -> bool:
     return True
 
 
+def _both_player_orders(first, second):
+    """Keep role references stable while exchanging P1 and P2."""
+    for index, (left, right) in enumerate(((first, second), (second, first))):
+        match = make_match(left[0], right[0], seed=123, players=("arena-A", "arena-B"))
+        actors = [match.state[sid] for sid in match.players]
+        yield match, (left[1], right[1]), actors[index], actors[1 - index]
+
+
+def scenario_control_and_protection_log_priority() -> bool:
+    for ability, name in (("blink", "Blink"), ("fireball", "Fireball"), ("iceblock", "Ice Block")):
+        for match, actions, rogue, mage in _both_player_orders(("rogue", "cheap_shot"), ("mage", ability)):
+            submit_turn(match, *actions)
+            cast, response = match.log[1:3]
+            assert cast.startswith(f"{participant_ref(rogue.sid)} uses their bare hands to cast Cheap Shot.")
+            assert rogue.cooldowns == {"cheap_shot": [2]} and mage.res.mp == 80
+            if ability == "iceblock":
+                assert cast.endswith("Target is immune!") and "cast Ice Block." in response
+                assert effects.get_effect(mage, "iceblock")["duration"] == 2
+            else:
+                assert cast.endswith("Target stunned.")
+                assert response == f"{participant_ref(mage.sid)} tries to use {name} but is stunned and cannot act."
+                assert not mage.cooldowns and not mage.effects
+
+    for ability, name, outcome, duration in (
+        ("blink", "Blink", "Target blinks away — Miss.", 1),
+        ("iceblock", "Ice Block", "Immune!", 2),
+    ):
+        for match, actions, caster, defender in _both_player_orders(("mage", "fireball"), ("mage", ability)):
+            submit_turn(match, *actions)
+            assert match.log[1].startswith(f"{participant_ref(defender.sid)} uses their bare hands to cast {name}.")
+            assert match.log[2].startswith(f"{participant_ref(caster.sid)} uses their bare hands to cast Fireball.")
+            assert match.log[2].endswith(outcome)
+            assert caster.res.mp == 72 and defender.res.hp == defender.res.hp_max
+            assert effects.get_effect(defender, ability)["duration"] == duration
+    return True
+
+
+def scenario_equal_priority_log_order() -> bool:
+    for first, second in (
+        (("mage", "ring_of_ice"), ("paladin", "hammer_of_justice")),
+        (("mage", "blink"), ("mage", "iceblock")),
+        (("mage", "fireball"), ("mage", "fire_blast")),
+        (("mage", "fireball"), ("paladin", "holy_light")),
+    ):
+        for match, actions, mage, other in _both_player_orders(first, second):
+            submit_turn(match, *actions)
+            for sid, line in zip(match.players, match.log[1:3], strict=True):
+                assert line.startswith(f"{participant_ref(sid)} uses their bare hands to cast ")
+            if first[1] == "ring_of_ice":
+                assert effects.get_effect(mage, "stunned")["duration"] == 1
+                assert effects.get_effect(other, "ring_of_ice_freeze")["duration"] == 1
+            if second[1] == "fire_blast":
+                assert match.log[3] == f"{participant_ref(other.sid)} Has HOT STREAK!"
+    return True
+
+
+def scenario_multihit_log_priority_and_recovery() -> bool:
+    duels = _both_player_orders(("mage", "arcane_barrage"), ("paladin", "shield_of_vengeance"))
+    for match, actions, mage, paladin in duels:
+        match.log = BoundedCombatLog(["Earlier"] * 35, capacity=35)
+        rng = resolver.rng_for(match.seed, match.turn)
+        with patch.object(resolver, "rng_for", return_value=rng):
+            submit_turn(match, *actions)
+        assert rng.random() == 0.18748790947156002  # Next draw after the original seeded shield and hit rolls.
+        assert (mage.res.hp, mage.res.mp, paladin.res.hp, paladin.res.mp) == (78, 67, 90, 64)
+        assert (match.combat_totals[mage.sid]["damage"], match.combat_totals[paladin.sid]["damage"]) == (10, 12)
+        for viewer in match.players:
+            snapshot = SOCKETS.snapshot_for(match, viewer)
+            recovered = SOCKETS._combat_log_payload(match, viewer, after=35)
+            lines = recovered["log"]
+            assert (snapshot["log_start"], recovered["log_start"], recovered["log_length"]) == (11, 36, 40)
+            assert snapshot["log"][-5:] == lines
+            assert lines[1].startswith(("Paladin(you)" if viewer == paladin.sid else "Paladin") + " uses ")
+            assert "grants 12 absorb." in lines[1] and "cast Arcane Barrage." in lines[2]
+            assert lines[3] == "Shield of Vengeance explodes!" and lines[4].endswith("12 Holy damage.")
+            offset = recovered["log_start"] - snapshot["log_start"]
+            assert recovered["log_damage"] == {i - offset: spans for i, spans in snapshot["log_damage"].items()}
+            assert [lines[2][a:b] for a, b, school in recovered["log_damage"][2] if school == "arcane"] == [
+                "9 Arcane", "7 Arcane", "6 Arcane",
+            ]
+    return True
+
+
+def scenario_secondary_log_priority_and_pet_ticks() -> bool:
+    for match, actions, hunter, warlock in _both_player_orders(("hunter", "wildfire_bomb"), ("warlock", "drain_life")):
+        _add_pet(warlock, "imp")
+        hunter.stats["acc"] = warlock.stats["acc"] = 999
+        submit_turn(match, *actions)
+        lines = _turn_lines(match, 1)
+        if match.players[0] == hunter.sid:
+            bomb, burn, drain, surge, healing = lines[:5]
+        else:
+            drain, bomb, burn, healing, surge = lines[:5]
+        assert "cast Wildfire Bomb." in bomb and "cast Drain Life." in drain
+        assert burn == f"Wildfire Bomb applies Wildfire Burn on {participant_ref(warlock.sid)}."
+        assert surge == f"{participant_ref(hunter.sid)} has Arcane Surge!"
+        assert healing == f"{participant_ref(warlock.sid)} drains 12 life."
+        assert lines[5:] == [
+            f"{participant_ref(warlock.sid)}'s Imp casts Firebolt for 3 Fire damage.",
+            f"{participant_ref(warlock.sid)} suffers 7 Fire damage from Wildfire Burn.",
+        ]
+        assert effects.get_effect(warlock, "wildfire_burn")["duration"] == 1
+        assert effects.get_effect(hunter, "arcane_surge")["duration"] == 2
+    return True
+
+
 def scenario_bounded_combat_log_new_match_cursor_reset() -> bool:
     html = _detect_duel_html_path().read_text(encoding="utf-8")
     handler = html.split('socket.on("duel_role",', 1)[1].split("      });", 1)[0]
@@ -332,11 +440,12 @@ def scenario_shared_prefix_mirror_terminal_recovery() -> bool:
             snapshot = SOCKETS.snapshot_for(match, sid)
             assert (snapshot["log_start"], snapshot["log_retained_start"], snapshot["log_length"]) == (17, 12, 46)
             assert snapshot["log"][-11:] == [
-                "Turn 1", f"{a} has Arcane Surge!", f"{b} has Arcane Surge!",
+                "Turn 1",
                 f"{a} uses their bare hands to cast Wildfire Bomb. Roll d8 = 7. Deals 13 Fire damage.",
                 f"Wildfire Bomb applies Wildfire Burn on {b}.",
                 f"{b} uses their bare hands to cast Wildfire Bomb. Roll d8 = 7. Deals 13 Fire damage.",
                 f"Wildfire Bomb applies Wildfire Burn on {a}.",
+                f"{a} has Arcane Surge!", f"{b} has Arcane Surge!",
                 f"{a} suffers 8 Fire damage from Wildfire Burn.",
                 f"{b} suffers 8 Fire damage from Wildfire Burn.",
                 "Post-Combat Summary|T:1|FD:21|FH:0|FPH:0|FDPT:21.0|ED:21|EH:0|EPH:0|EDPT:21.0",
@@ -463,7 +572,8 @@ def scenario_combat_log_legendary_proc_and_periodic_labels() -> bool:
     for sid, a, b in ((first, "Warrior(you)", "Warrior"), (second, "Warrior", "Warrior(you)")):
         lines = SOCKETS.snapshot_for(match, sid)["log"]
         assert lines[1] == f"{a} uses {weapon} to cast Basic Attack. Roll d4 = 4. Deals 6 Physical damage."
-        assert lines[2] == f"{a} blasts the target with lightning from {weapon}. Roll d3 = 2. Deals 10 Nature damage."
+        assert lines[2] == f"{b} uses their bare hands to cast Pass Turn. Passes the turn."
+        assert lines[3] == f"{a} blasts the target with lightning from {weapon}. Roll d3 = 2. Deals 10 Nature damage."
         assert lines[4] == f"{a}'s Scourgelord Chestplate devours 11 HP and empowers their next attack!"
         assert lines[-2:] == [f"Vial of Shadows hits {a} for 8 Shadow damage.",
                               f"Vial of Shadows hits {b} for 9 Shadow damage."]
