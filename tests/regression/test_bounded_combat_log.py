@@ -403,7 +403,7 @@ def scenario_multihit_log_priority_and_recovery() -> bool:
             assert lines[3] == "Shield of Vengeance explodes!" and lines[4].endswith("12 Holy damage.")
             offset = recovered["log_start"] - snapshot["log_start"]
             assert recovered["log_damage"] == {i - offset: spans for i, spans in snapshot["log_damage"].items()}
-            assert [lines[2][a:b] for a, b, school in recovered["log_damage"][2] if school == "arcane"] == [
+            assert [lines[2][a:b] for a, b, school, *_ in recovered["log_damage"][2] if school == "arcane"] == [
                 "9 Arcane", "7 Arcane", "6 Arcane",
             ]
     return True
@@ -566,6 +566,34 @@ def scenario_damage_log_metadata_and_recovery() -> bool:
                 ("7 Physical", "physical"), ("22 Shadow", "shadow"),
                 ("7 Physical", "physical"), ("10", "none"),
             ], parts
+    return True
+
+
+def scenario_critical_damage_components() -> bool:
+    match = make_match("mage", "priest", seed=10)
+    match.state[match.players[0]].stats["crit"] = 50
+    submit_turn(match, "arcane_barrage", "shield")
+    for viewer in match.players:
+        snapshot = SOCKETS.snapshot_for(match, viewer)
+        recovery = SOCKETS._combat_log_payload(match, viewer, after=1)
+        line = snapshot["log"][2]
+        assert recovery["log"][1] == line and line.count("8 absorbed by Power Word: Shield") == 2
+        spans = snapshot["log_damage"][2]
+        assert spans == recovery["log_damage"][1]
+        assert [(line[a:b], school, flag) for a, b, school, *flag in spans] == [
+            ("8 Arcane", "arcane", []), ("8 Arcane", "arcane", [True]), ("5 Arcane", "arcane", []),
+        ]
+
+    match = make_match("druid", "warlock", seed=1)
+    druid, warlock = (match.state[sid] for sid in match.players)
+    druid.stats["crit"] = 100
+    submit_turn(match, "bear", "pass_turn")
+    _add_pet(warlock, "imp1")
+    druid.res.rage = 100
+    submit_turn(match, "swipe", "pass_turn")
+    payload = SOCKETS.snapshot_for(match, druid.sid)
+    assert "Swipe hits" in payload["log"][6]
+    assert [payload["log_damage"][i][0][3] for i in (4, 6)] == [True, True]
     return True
 
 

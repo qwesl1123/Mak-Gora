@@ -4,7 +4,7 @@ from pathlib import Path
 from flask import Flask
 
 from harness import _load_module
-from path_discovery import detect_duel_html_path
+from path_discovery import detect_duel_html_path, duel_static_directory
 
 
 duel_bp = _load_module("games.duel.routes", Path(__file__).resolve().parents[1] / "routes.py").duel_bp
@@ -14,4 +14,9 @@ def render_duel():
     app = Flask(__name__, template_folder=str(detect_duel_html_path().parent))
     app.register_blueprint(duel_bp)
     app.testing = True
-    return app.test_client().get("/duel").get_data(as_text=True)
+    html = app.test_client().get("/duel").get_data(as_text=True)
+    # Both offline fixtures strip external links and scripts.
+    static = duel_static_directory()
+    css = (static / "css/duel-playback.css").read_text(encoding="utf-8")
+    js = (static / "js/duel-playback.js").read_text(encoding="utf-8")
+    return html.replace("</head>", f'<style>{css}</style><script type="text/javascript">{js}</script></head>')

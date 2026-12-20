@@ -830,6 +830,21 @@ Show triggered events in player order before end-of-turn processing. Preserve
 causal exceptions such as pre-action interceptions and deferred dispels.
 Never infer priority from log text or reorder an already sequenced entry.
 
+### Combat log playback
+
+Each `log_damage` range carries the start, exclusive end and school. Only
+critical components append a fourth field, `true`, from the resolved hit.
+Offsets count Unicode code points after viewer and equipment formatting.
+Keep the damage suffix outside the colored range. Never infer critical
+hits from the amount, adjacent log text or another hit in the cast.
+
+Only animate the contiguous new suffix of a live resolved turn. Advance the
+cursor as each row is rendered into the batch. Keep one batch and one timer
+in `duel-playback.js`. Finish accepted rows before a newer turn or reset.
+Keep initial snapshots and recovery immediate, and keep the terminal summary,
+outcome and banner behind the final combat rows. Exercise both input modes
+with `python tests/run_duel_input.py` and open the printed URL in a browser.
+
 ### Match-scoped combat log delivery
 
 `duel_role` sends the role and room ID as separate arguments. Reset the cursor,

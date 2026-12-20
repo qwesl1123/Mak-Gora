@@ -1,0 +1,96 @@
+/* Only live rows acquire log-playing. Keep the number's layout box fixed. */
+.combat-log { overflow-x: hidden; overflow-wrap: anywhere; }
+.log-playing .log-word, .log-playing.logLineTurnHeader { animation: stream .19s ease-out both; }
+@keyframes stream{from{opacity:0;filter:blur(2px)}to{opacity:1;filter:none}}
+
+.log-hit, .log-roll { white-space: nowrap; }
+.log-heal { color: #4dff4d; font-weight: 700; text-shadow: 0 0 1px white, 0 0 .5em currentColor; }
+.log-playing .log-heal { animation: impact .42s ease-out; }
+@keyframes impact{from{text-shadow:0 0 4px white,0 0 13px currentColor,0 0 19px currentColor}}
+
+.log-hit .log-damage .n { display: inline-block; transform-origin: 50% 60%; }
+.log-playing .log-damage { --peak: 1.35; animation: flash .48s ease-out; }
+.log-playing .log-damage .n { animation: pop .25s ease-out both; }
+.log-playing .log-damage.critical { animation: flash .7s ease-out; }
+.log-playing .log-damage.critical .n {
+  position: relative;
+  z-index: 1;
+  animation: slam .48s ease-out both;
+}
+.log-playing .log-damage.critical .n::before {
+  content: "";
+  position: absolute;
+  inset: -.55em -1em;
+  z-index: -1;
+  background: radial-gradient(ellipse,currentColor,transparent 68%);
+  animation: burst .4s ease-out both;
+  pointer-events: none;
+}
+@keyframes pop{0%,18%{transform:scale(var(--peak))}100%{transform:scale(1)}}
+@keyframes flash{0%,12%{text-shadow:0 0 3px white,0 0 8px currentColor,0 0 17px currentColor,0 0 24px currentColor}}
+@keyframes slam{
+  0%,13%{color:white;transform:translateY(-.13em) scale(2.3);text-shadow:0 0 2px #fff,0 0 6px var(--c),0 0 12px var(--c)}
+  34%{transform:translateY(.1em) scale(1.04,.84)}
+  54%{color:var(--c);transform:scale(1.32)}
+  100%{transform:scale(1)}
+}
+@keyframes burst{from{opacity:.72;transform:scale(.35)}to{opacity:0;transform:scale(1.7,.6)}}
+
+.log-reminder.log-class-druid { --proc: var(--druid-color); }
+.log-reminder {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  text-shadow: 0 0 8px var(--proc);
+  --edge: #ffffff22;
+  --bright: white;
+  --center: #ffffff70;
+  --line: var(--proc);
+  --light: var(--bright);
+  --glow: var(--proc);
+}
+@supports (color: color-mix(in srgb, white, black)) {
+  .log-reminder {
+    text-shadow: 0 0 8px color-mix(in srgb, var(--proc) 50%, transparent);
+    --edge: color-mix(in srgb, var(--proc) 13%, transparent);
+    --bright: color-mix(in srgb, var(--proc) 55%, white);
+    --center: color-mix(in srgb, var(--bright) 44%, transparent);
+  }
+}
+.log-reminder.logLineProc {
+  --edge: #ffab0022;
+  --center: #ffde7670;
+  --bright: #fff9b2;
+  --line: #ff9c00;
+  --light: #fff9bb;
+  --glow: #ffaa00;
+  text-shadow: 0 0 8px #ff940080;
+}
+.log-playing.log-reminder::before, .log-playing.log-reminder::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+.log-playing.log-reminder::before {
+  inset: 0;
+  background: linear-gradient(105deg,transparent 37%,var(--edge) 44%,var(--center) 50%,var(--edge) 56%,transparent 63%) 100% 0/300% 100% no-repeat;
+  animation: sweep .75s ease-in-out both;
+}
+.log-playing.log-reminder::after {
+  inset: auto 0 0;
+  height: 1px;
+  background: linear-gradient(90deg,transparent,var(--line),var(--light),var(--line),transparent);
+  box-shadow: 0 0 6px var(--glow);
+  animation: glint .85s ease-out both;
+}
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  .log-playing.log-reminder {
+    background: linear-gradient(105deg,var(--proc) 40%,var(--bright) 47%,white 50%,var(--bright) 53%,var(--proc) 60%) 100% 0/300% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: sweep .75s ease-in-out both;
+  }
+}
+@keyframes sweep{from{background-position:100% 0}to{background-position:0 0}}
+@keyframes glint{0%{opacity:.5;transform:scaleX(.07)}40%{opacity:1;transform:scaleX(1)}100%{opacity:0;transform:scaleX(.95)}}

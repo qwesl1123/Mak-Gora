@@ -1148,42 +1148,49 @@
       }
 
       .logLineProc {
-        color: var(--gold);
+        --proc: var(--gold);
+        color: var(--proc);
         font-weight: 700;
         text-shadow: 0 0 12px rgba(255, 215, 0, 0.8);
       }
 
       .logLineAmbush {
-        color: var(--rogue-color);
+        --proc: var(--rogue-color);
+        color: var(--proc);
         font-weight: 700;
         text-shadow: 0 0 12px rgba(255, 244, 104, 0.95);
       }
 
       .logLinePaladinProc {
-        color: var(--paladin-color);
+        --proc: var(--paladin-color);
+        color: var(--proc);
         font-weight: 700;
         text-shadow: 0 0 12px rgba(244, 140, 186, 0.95);
       }
 
       .logLineHunterProc {
-        color: var(--hunter-color);
+        --proc: var(--hunter-color);
+        color: var(--proc);
         font-weight: 700;
         text-shadow: 0 0 12px rgba(170, 211, 114, 0.95);
       }
       .logLineShamanProc {
-        color: var(--shaman-color);
+        --proc: var(--shaman-color);
+        color: var(--proc);
         font-weight: 700;
         text-shadow: 0 0 12px rgba(0, 112, 221, 0.95);
       }
 
       .logLineExecute {
-        color: var(--debuff-red);
+        --proc: var(--debuff-red);
+        color: var(--proc);
         font-weight: 700;
         text-shadow: 0 0 12px rgba(255, 68, 68, 0.85);
       }
 
       .logLinePriestGlow {
-        color: var(--priest-color);
+        --proc: var(--priest-color);
+        color: var(--proc);
         font-weight: 700;
         text-shadow: 0 0 12px rgba(255, 255, 255, 0.95);
       }
@@ -1271,7 +1278,7 @@
         text-shadow: 0 0 1px white, 0 0 0.5em currentColor;
       }
 
-      .log-damage .n {
+      .log-damage .n, .log-heal .n {
         font-family: 'Cinzel', Georgia, serif;
         font-weight: 700;
         font-size: 1.05em;
@@ -2022,6 +2029,7 @@
     </style>
     <link rel="stylesheet" href="{{ versioned_static('css/duel-mobile.css') }}" />
     <link rel="stylesheet" href="{{ versioned_static('css/duel-input.css') }}" />
+    <link rel="stylesheet" href="{{ versioned_static('css/duel-playback.css') }}" />
   </head>
 
   <body>
@@ -3339,6 +3347,7 @@
     </div>
 
     <script src="https://cdn.socket.io/4.6.1/socket.io.min.js"></script>
+    <script src="{{ versioned_static('js/duel-playback.js') }}"></script>
     <script>
       const logDiv = document.getElementById("log");
       const cmdInput = document.getElementById("commandInput");
@@ -4348,44 +4357,11 @@
             </div>
           `;
         }
-        if (textWithoutFx.includes("HOT STREAK") || textWithoutFx.includes("Can Use Execute")) {
-          return applyFxTokensToHtml(renderTextWithFxTags(textWithoutFx), fxTokens);
-        }
-        if (textWithoutFx.includes("Has Rip!") || textWithoutFx.includes("Has Starfire!")) {
-          return applyFxTokensToHtml(`<span class="log-class-druid">${renderTextWithFxTags(textWithoutFx)}</span>`, fxTokens);
-        }
-        if (textWithoutFx.includes("Has Ambush!")) {
-          return applyFxTokensToHtml(`<span class="log-class-rogue">${renderTextWithFxTags(textWithoutFx)}</span>`, fxTokens);
-        }
-        if (textWithoutFx.includes("Has Final Verdict Empowered!")) {
-          return applyFxTokensToHtml(`<span class="log-class-paladin logLinePaladinProc">${renderTextWithFxTags(textWithoutFx)}</span>`, fxTokens);
-        }
-        if (
-          textWithoutFx.includes("has Arcane Surge!")
-          || textWithoutFx.includes("has Raptor Strike!")
-        ) {
-          return applyFxTokensToHtml(`<span class="log-class-hunter logLineHunterProc">${renderTextWithFxTags(textWithoutFx)}</span>`, fxTokens);
-        }
-        if (
-          textWithoutFx.includes("has Flame Dance!")
-          || textWithoutFx.includes("has Lava Surge!")
-          || textWithoutFx.includes("can use Astral Shift!")
-        ) {
-          return applyFxTokensToHtml(`<span class="log-class-shaman logLineShamanProc">${renderTextWithFxTags(textWithoutFx)}</span>`, fxTokens);
-        }
-        if (
-          textWithoutFx.includes("Has Shadowy Insight!")
-          || textWithoutFx.includes("Mind Blast is empowered!")
-        ) {
-          return applyFxTokensToHtml(`<span class="logLinePriestGlow">${renderTextWithFxTags(textWithoutFx)}</span>`, fxTokens);
-        }
-        if (textWithoutFx.includes("Shadow Word: Death Damage will be Doubled!")) {
-          return applyFxTokensToHtml(`<span class="logLineExecute">${renderTextWithFxTags(textWithoutFx)}</span>`, fxTokens);
-        }
-
         // Keep shield tooltips, but let absorption notes inherit the line color.
-        let output = escapeHtml(textWithoutFx).replace(/\b\d+ absorbed by [^.)\n]+/g,
-          '<span class="log-absorb">$&</span>');
+        let output = escapeHtml(textWithoutFx)
+          .replace(/\(?\b\d+ absorbed by [^.)\n]+[.)]?/g, '<span class="log-absorb">$&</span>')
+          .replace(/\b(restores|heals|recovers|healing|for|and) (\d+) HP\b/gi,
+            '$1 <span class="log-heal"><span class="n">$2</span> HP</span>');
         output = output.replace(classPattern, name =>
           `<span class="log-class-${classIdsByName.get(name)}">${name}</span>`);
         for (const [pattern, id] of abilityPatterns) {
@@ -4496,59 +4472,37 @@
         const spans = [];
         for (const range of ranges) {
           if (!Array.isArray(range)) continue;
-          const [start, end, school] = range;
+          const [start, end, school, critical] = range;
           if (!damageSchools.has(school) || !Number.isInteger(start) || !Number.isInteger(end)
               || start < cursor || end <= start || end > chars.length) continue;
           const phrase = escapeHtml(chars.slice(start, end).join(""))
             .replace(/^\d+/, '<span class="n">$&</span>');
           text += chars.slice(cursor, start).join("") + "\ue002" + spans.length + "\ue003";
-          spans.push('<span class="log-damage" style="color:var(--school-' + school + ')">' + phrase + '</span>');
+          const kind = critical === true ? "log-damage critical" : "log-damage";
+          spans.push('<span class="' + kind + '" style="--c:var(--school-' + school + ');color:var(--c)">' + phrase + '</span>');
           cursor = end;
         }
         return highlightLogLine(text + chars.slice(cursor).join(""))
           .replace(/\ue002(\d+)\ue003/g, (token, index) => spans[index] ?? token);
       }
 
-      function appendLine(msg, cls = "", ranges) {
+      const reminders = [
+        ["logLineProc", "Has HOT STREAK!"],
+        ["logLineAmbush", "Has Ambush!"],
+        ["logLinePaladinProc", "Has Final Verdict Empowered!"],
+        ["logLineHunterProc", "has Arcane Surge!", "has Raptor Strike!"],
+        ["logLineShamanProc", "has Flame Dance!", "has Lava Surge!", "can use Astral Shift!"],
+        ["logLineExecute", "Can Use Execute!", "Shadow Word: Death Damage will be Doubled!"],
+        ["logLinePriestGlow", "Has Shadowy Insight!", "Mind Blast is empowered!"],
+        ["log-class-druid", "Has Rip!", "Has Starfire!"],
+      ];
+
+      function appendLine(msg, cls = "", ranges, batch = null) {
         const line = document.createElement("div");
-        const classes = ['log-line'];
-        if (cls) {
-          classes.push(cls);
-        }
-        if (msg.includes("HOT STREAK")) {
-          classes.push("logLineProc");
-        }
-        if (msg.includes("Has Ambush!")) {
-          classes.push("logLineAmbush");
-        }
-        if (msg.includes("Has Final Verdict Empowered!")) {
-          classes.push("logLinePaladinProc");
-        }
-        if (
-          msg.includes("has Arcane Surge!")
-          || msg.includes("has Raptor Strike!")
-        ) {
-          classes.push("logLineHunterProc");
-        }
-        if (
-          msg.includes("has Flame Dance!")
-          || msg.includes("has Lava Surge!")
-          || msg.includes("can use Astral Shift!")
-        ) {
-          classes.push("logLineShamanProc");
-        }
-        if (msg.includes("Can Use Execute")) {
-          classes.push("logLineExecute");
-        }
-        if (
-          msg.includes("Has Shadowy Insight!")
-          || msg.includes("Mind Blast is empowered!")
-        ) {
-          classes.push("logLinePriestGlow");
-        }
-        if (msg.includes("Shadow Word: Death Damage will be Doubled!")) {
-          classes.push("logLineExecute");
-        }
+        const classes = ["log-line"];
+        if (cls) classes.push(cls);
+        const reminder = reminders.find(([, ...labels]) => labels.some(label => msg.endsWith(label)));
+        if (reminder) classes.push("log-reminder", reminder[0]);
         if (msg.startsWith("Turn ")) {
           classes.push("logLineTurnHeader");
         }
@@ -4556,12 +4510,30 @@
           classes.push("logLineOutcome");
         }
         line.className = classes.join(" ");
-        line.innerHTML = stampPetTips(stampAbilityTips(renderDamageLine(msg, ranges)));
+        if (reminder) line.innerHTML = renderTextWithFxTags(msg);
+        else line.innerHTML = stampPetTips(stampAbilityTips(renderDamageLine(msg, ranges)));
+        if (batch) batch.push(line);
+        else {
+          playback.finish();
+          mountLogLine(line);
+        }
+      }
+
+      function mountLogLine(line) {
         const following = nearHistoryBottom(logDiv);
         logDiv.appendChild(line);
         initLegendaryFx(line);
         finishHistoryAppend(logDiv, MAX_COMBAT_LOG_ENTRIES, following, disposeLogEntry);
       }
+
+      const playback = window.createLogPlayback?.(mountLogLine, (line, parts) => {
+        const following = nearHistoryBottom(logDiv);
+        line.append(...parts);
+        for (const part of parts) {
+          if (part.firstElementChild?.matches(".fx")) initLegendaryFx(part);
+        }
+        if (following) logDiv.scrollTop = logDiv.scrollHeight;
+      }) ?? { finish() {}, play: lines => lines.forEach(mountLogLine) };
 
       function appendChatMessage(playerClass, message, isMe) {
         const msgDiv = document.createElement("div");
@@ -4590,6 +4562,7 @@
       let logSync = null;
 
       function resetLogSync(matchId = null) {
+        playback.finish();
         currentTurn = null;
         lockBtn.disabled = true;
         duelInput?.reset();
@@ -4601,14 +4574,14 @@
         } : null;
       }
 
-      function continueLogSync() {
+      function continueLogSync(batch = null) {
         const sync = logSync;
         if (lastLogLength >= sync.latest) {
           clearTimeout(sync.timer);
           sync.timer = sync.after = null;
           sync.attempts = 0;
           if (sync.ended && !sync.bannerShown) {
-            appendLine("🏆 DUEL ENDED!", "logLineSystem");
+            appendLine("🏆 DUEL ENDED!", "logLineSystem", null, batch);
             sync.bannerShown = true;
           }
           return;
@@ -4629,7 +4602,7 @@
         socket.emit("duel_log_sync_request", { match_id: sync.matchId, after: sync.after });
       }
 
-      function receiveCombatLog(data, recovery = false) {
+      function receiveCombatLog(data, recovery = false, liveTurn = false) {
         const sync = logSync;
         if (!sync || data.match_id !== sync.matchId) return;
         if (recovery && (sync.after === null || data.after !== sync.after)) return;
@@ -4640,8 +4613,11 @@
         // Keep only the high-water mark while an older suffix is in flight.
         sync.latest = Math.max(sync.latest, latest);
         if (data.phase === "ended") sync.ended = true;
+        if (latest > lastLogLength) playback.finish();
         if (!recovery && sync.timer !== null && start > lastLogLength + 1) return;
         const before = lastLogLength;
+        const batch = liveTurn && !recovery && !document.hidden && sync.timer === null &&
+          start <= before + 1 && latest > before ? [] : null;
         if (retained > lastLogLength + 1) {
           const omitted = retained - lastLogLength - 1;
           appendLine(`Older combat log entries ${lastLogLength + 1}–${retained - 1} are no longer available (${omitted} omitted).`, "logLineSystem");
@@ -4650,7 +4626,7 @@
         if (start <= lastLogLength + 1) {
           while (lastLogLength < latest) {
             const index = lastLogLength + 1 - start;
-            appendLine(log[index], "logLineTurn", data.log_damage?.[index]);
+            appendLine(log[index], "logLineTurn", data.log_damage?.[index], batch);
             lastLogLength++;
           }
         }
@@ -4660,7 +4636,8 @@
           clearTimeout(sync.timer);
           sync.timer = sync.after = null;
         }
-        continueLogSync();
+        continueLogSync(batch);
+        if (batch) playback.play(batch);
       }
 
       socket.on("duel_log_sync_response", data => receiveCombatLog(data, true));
@@ -5189,6 +5166,8 @@
 
       socket.on("duel_snapshot", (data) => {
         if (!isCurrentSnapshot(data)) return;
+        const liveTurn = logSync.phase === "combat" && data.turn === currentTurn + 1 &&
+          (data.phase === "combat" || data.phase === "ended");
         logSync.phase = data.phase;
         currentTurn = data.turn;
         duelInput?.snapshot(data);
@@ -5252,7 +5231,7 @@
 
         renderFriendlyCooldowns(data.friendly_cooldowns, data.ability_meta);
         
-        receiveCombatLog(data);
+        receiveCombatLog(data, false, liveTurn);
 
         lockBtn.disabled = data.phase !== "prep" || data.you_locked_in;
       });

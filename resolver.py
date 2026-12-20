@@ -172,6 +172,8 @@ class ActionResult(TypedDict, total=False):
     extra_logs: List[Any]
     ability_id: str
     damage_instances: List[int]
+    critical_instances: set[int]
+    aoe_critical: bool
     # AoE-mode abilities report champion damage via these keys; aoe_raw_damage
     # is pre-pet-mitigation and is re-resolved per pet target at apply time.
     aoe_incoming_damage: int
@@ -3659,6 +3661,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         on_hit_base_damage = 0
         per_hit_damage_values: list[int] = []
         per_hit_secondary_proc_base_values: list[int] = []
+        # Index the displayed damage placeholders, skipping misses and zeroes.
+        critical_instances: set[int] = set()
+        aoe_critical = False
         aoe_damage_instances: list[int] = []
         aoe_raw_damage_instances: list[int] = []
         death_doubled = ability_id == "death" and death_damage_doubled(target)
@@ -3804,6 +3809,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             elif raw_for_hit > 0:
                 aoe_raw_damage += raw_for_hit
                 aoe_raw_damage_instances.append(raw_for_hit)
+                # A single AoE roll is shared by the champion and each pet.
+                aoe_critical = hits == 1 and did_crit
                 incoming_for_hit = resolve_incoming_damage(
                     raw_for_hit,
                     target,
@@ -3836,10 +3843,12 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 if death_doubled and reduced > 0:
                     log_parts.append(f"{prefix}Damage Doubled!")
                 if reduced > 0:
+                    if did_crit:
+                        critical_instances.add(len(per_hit_damage_values))
                     log_parts.append(f"Deals __DMG_{len(per_hit_damage_values)}__ damage.")
                 else:
                     packet = {"school": ability_school, "subschool": ability_subschool}
-                    log_parts.append(f"Deals {damage_phrase(0, packet)}.")
+                    log_parts.append(f"Deals {damage_phrase(0, packet, critical=did_crit)}.")
 
             if reduced > 0 and on_hit_base_damage == 0:
                 on_hit_base_damage = reduced
@@ -4116,6 +4125,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         return {
             "damage": outgoing_damage,
             "damage_instances": outgoing_instances,
+            "critical_instances": critical_instances,
+            "aoe_critical": aoe_critical,
             "aoe_incoming_damage": aoe_incoming_damage,
             "aoe_raw_damage": aoe_raw_damage,
             "aoe_raw_damage_instances": aoe_raw_damage_instances,
@@ -4526,9 +4537,12 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return f" ({absorbed} absorbed by Shield)"
         return f" ({', '.join(parts)})"
 
-    def format_damage_log(log_text: str, damage_breakdown: Dict[str, Any]) -> str:
+    def format_damage_log(
+        log_text: str, damage_breakdown: Dict[str, Any], critical_instances: set[int] | None = None
+    ) -> str:
         if not log_text:
             return ""
+        critical_instances = critical_instances or set()
         instances = list(damage_breakdown.get("instances", []) or [])
         absorb_notes: list[str] = []
         if not instances:
@@ -4536,7 +4550,11 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             if absorbed > 0:
                 absorb_notes.append(absorb_suffix(absorbed, damage_breakdown.get("absorbed_breakdown", [])).strip())
             if "__DMG_" in log_text:
-                log_text = re.sub(r"__DMG_[0-9]+__ damage", damage_phrase(0, damage_breakdown), log_text)
+                log_text = re.sub(
+                    r"__DMG_([0-9]+)__ damage",
+                    lambda m: damage_phrase(0, damage_breakdown, critical=int(m[1]) in critical_instances),
+                    log_text,
+                )
             if absorb_notes:
                 return f"{log_text} {' '.join(absorb_notes)}"
             return log_text
@@ -4549,7 +4567,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             total_incoming = hp_damage + absorbed
             if absorbed > 0:
                 absorb_notes.append(absorb_suffix(absorbed, instance.get("absorbed_breakdown", [])).strip())
-            replacement = damage_phrase(total_incoming, damage_breakdown)
+            replacement = damage_phrase(total_incoming, damage_breakdown, critical=idx in critical_instances)
             if token_with_damage in updated:
                 updated = updated.replace(token_with_damage, replacement, 1)
             else:
@@ -4844,6 +4862,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         champion_log_template: str | None = None,
         champion_immune_log: str | None = None,
         skip_champion: bool = False,
+        critical: bool = False,
         damage_instances: list[int] | None = None,
         max_targets: int | None = None,
         resolve_non_player_mitigation: bool = True,
@@ -4928,7 +4947,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             breakdown = pet_result.get("absorbed_breakdown", [])
             total_incoming = remaining + absorbed + flipped_heal
             if total_incoming > 0:
-                pet_log = f"{source_name} hits {pet_label} for {damage_phrase(total_incoming, pet_result)}."
+                phrase = damage_phrase(total_incoming, pet_result, critical=critical)
+                pet_log = f"{source_name} hits {pet_label} for {phrase}."
                 if absorbed > 0:
                     pet_log = f"{pet_log} {absorb_suffix(absorbed, breakdown).strip()}"
                 pet_log = f"{pet_log}{mindgames_flip_suffix(pet_result)}"
@@ -5228,7 +5248,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         result: Dict[str, Any],
         dealt_data: Dict[str, Any],
     ) -> None:
-        result_log = format_damage_log(result["log"], dealt_data)
+        result_log = format_damage_log(result["log"], dealt_data, result.get("critical_instances"))
         result_log = f"{result_log}{mindgames_flip_suffix(dealt_data)}"
         action_logs[actor_sid].append(result_log)
         if dealt_data.get("redirect_log"):
@@ -5281,6 +5301,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             result.get("subschool"),
             mindgames_flip_damage=bool(result.get("mindgames_flip_damage")),
             skip_champion=True,
+            critical=result.get("aoe_critical", False),
             damage_instances=raw_instances if isinstance(raw_instances, list) else None,
             max_targets=ability.get("max_targets"),
             source_kind=normalize_damage_source_kind(

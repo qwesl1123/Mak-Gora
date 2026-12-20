@@ -293,6 +293,99 @@ function testLayout() {
     document.querySelectorAll(".mg-actionbar").length === 1, "restore button layout and selection");
 }
 
+function testPlayback(input) {
+  start("mage");
+  mode(input);
+  const row = () => logDiv.lastElementChild;
+  const log = ["Turn 1", "Mage(you) Has HOT STREAK!"];
+  const note = "(4 absorbed by Power Word: Shield, 2 absorbed by Ice Barrier)";
+  const cast = "Mage(you) casts Arcane Barrage. Roll d6 = 3. Critical hit! 8 Arcane damage. 8 Arcane damage. " + note;
+  const first = cast.indexOf("8 Arcane"), second = cast.lastIndexOf("8 Arcane");
+  const snap = (turn, phase = "combat") => receive("duel_snapshot", {
+    ...fixture.snapshots.mage, turn, phase, log, log_start: 1, log_length: log.length,
+    log_damage: { 2: [[first, first + 8, "arcane"], [second, second + 8, "arcane", true]] },
+  });
+  const timers = new Map();
+  const schedule = window.setTimeout, cancel = window.clearTimeout;
+  window.setTimeout = (fn, ms) => {
+    if (![95, 220, 330, 350, 470, 750, 850].includes(ms)) return schedule(fn, ms);
+    timers.set(fn, ms);
+    return fn;
+  };
+  window.clearTimeout = id => { if (!timers.delete(id)) cancel(id); };
+  function tick(delay, expected) {
+    const [fn, ms] = timers.entries().next().value || [];
+    check(timers.size === 1 && ms === delay, "expected playback delay " + delay + ", got " + ms);
+    timers.delete(fn);
+    fn();
+    if (expected) check(row().textContent.endsWith(expected), "expected " + expected + ", got " + row().textContent);
+  }
+  try {
+    log.push(cast, "Restores 21 HP.");
+    snap(1);
+    const header = row();
+    snap(1);
+    check(row() === header && header.textContent === "Turn 1" && lastLogLength === 4, "duplicate restarted turn");
+    check(getComputedStyle(header).animationDuration === "0.19s", "stream duration");
+    passBtn.click();
+    if (input === "buttons") sendBtn.click();
+    check(sent.at(-1).event === "duel_action" && sent.at(-1).data.turn === 1, "playback blocked input");
+    tick(330, log[1]);
+    const proc = row();
+    check(!proc.querySelector(".log-word") && getComputedStyle(proc, "::before").animationDuration === "0.75s" &&
+      getComputedStyle(proc, "::after").animationDuration === "0.85s", "instant reminder and glint");
+    tick(750, "Mage(you)");
+    tick(95, "casts");
+    tick(95, "Arcane Barrage.");
+    tick(220, "Roll d6 = 3.");
+    check(getComputedStyle(row().querySelector(".log-roll")).whiteSpace === "nowrap", "roll wrapped");
+    tick(220, "Critical hit!");
+    tick(95, "8 Arcane damage.");
+    const hit = row().querySelector(".log-damage");
+    check(getComputedStyle(hit).animationDuration === "0.48s" &&
+      getComputedStyle(hit.querySelector(".n")).animationName === "pop", "ordinary impact");
+    tick(350, "8 Arcane damage. 8 Arcane damage.");
+    const crit = row().querySelector(".critical");
+    const number = crit.querySelector(".n");
+    check(getComputedStyle(crit).animationDuration === "0.7s" &&
+      getComputedStyle(number).animationName === "slam" &&
+      getComputedStyle(number, "::before").animationDuration === "0.4s", "per-component critical impact");
+    tick(350, note);
+    check(row().textContent === cast && row().querySelectorAll(".log-absorb [data-tip-ability]").length === 2 &&
+      row().querySelector(".log-damage") === hit && logDiv.scrollWidth <= logDiv.clientWidth,
+      "shield grouping, retained markup and width");
+    tick(470, "Restores");
+    tick(95, "21 HP.");
+    check(getComputedStyle(row().querySelector(".log-heal")).color === "rgb(77, 255, 77)", "healing emphasis");
+
+    log.push("Turn 2", "Priest casts Flash Heal.", "Restores 11 HP.");
+    snap(2);
+    tick(330, "Priest");
+    const partial = row(), stale = timers.keys().next().value;
+    log.push("Turn 3", "Final hit.", "Post-Combat Summary|T:3", "Mage(you) wins the duel.");
+    snap(3, "ended");
+    stale();
+    receive("duel_system", "Duel ended.", { match_id: "mage", log_length: log.length });
+    check(partial.textContent === log[5] && partial.nextSibling.textContent === log[6] &&
+      row().textContent === "Turn 3" && !partial.matches(".log-playing"), "overlap did not finish previous turn");
+    tick(330, "Final");
+    tick(95, "hit.");
+    tick(470, "DUEL ENDED!");
+    const banner = row();
+    snap(3, "ended");
+    check(row() === banner && banner.previousSibling.textContent === log.at(-1) &&
+      banner.previousSibling.previousSibling.querySelector(".log-summary"), "terminal order or duplicate");
+    receive("disconnect");
+    check(!timers.size && !logDiv.querySelector(".log-playing"), "disconnect left playback active");
+    receive("duel_role", "P1", "mage");
+    snap(3, "ended");
+    check(!timers.size && row().textContent.includes("DUEL ENDED!"), "reconnected history replayed");
+  } finally {
+    window.setTimeout = schedule;
+    window.clearTimeout = cancel;
+  }
+}
+
 function testDamageColors() {
   const schools = {
     none: "#FFFFFF", physical: "#FFFF00", holy: "#FFE680", fire: "#FF8000",
@@ -459,6 +552,9 @@ document.addEventListener("DOMContentLoaded", () => {
   try {
     testInput();
     testDamageColors();
+    testPlayback("text");
+    testPlayback("buttons");
+    start("druid");
     document.title = "PASS - combat input";
   } catch (error) {
     document.title = "FAIL - " + error.message;
