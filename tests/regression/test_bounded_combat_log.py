@@ -243,10 +243,11 @@ def scenario_bounded_combat_log_short_duel_is_unchanged() -> bool:
     return True
 
 
-def _both_player_orders(first, second):
+def _both_player_orders(first, second, *, seed=123, first_items=None):
     """Keep role references stable while exchanging P1 and P2."""
     for index, (left, right) in enumerate(((first, second), (second, first))):
-        match = make_match(left[0], right[0], seed=123, players=("arena-A", "arena-B"))
+        items = (first_items, None) if index == 0 else (None, first_items)
+        match = make_match(left[0], right[0], *items, seed=seed, players=("arena-A", "arena-B"))
         actors = [match.state[sid] for sid in match.players]
         yield match, (left[1], right[1]), actors[index], actors[1 - index]
 
@@ -266,6 +267,16 @@ def scenario_control_and_protection_log_priority() -> bool:
                 assert response == f"{participant_ref(mage.sid)} tries to use {name} but is stunned and cannot act."
                 assert not mage.cooldowns and not mage.effects
 
+    # Blink already active from the previous turn can avoid incoming control.
+    for match, actions, rogue, mage in _both_player_orders(("rogue", "cheap_shot"), ("mage", "fireball")):
+        setup = ("pass_turn", "blink") if match.players[0] == rogue.sid else ("blink", "pass_turn")
+        submit_turn(match, *setup)
+        submit_turn(match, *actions)
+        control, attack = _turn_lines(match, 2)
+        assert "cast Cheap Shot. Target blinks away — Miss." in control
+        assert "cast Fireball." in attack and rogue.res.hp < rogue.res.hp_max
+        assert not effects.get_effect(mage, "blink")
+
     for ability, name, outcome, duration in (
         ("blink", "Blink", "Target blinks away — Miss.", 1),
         ("iceblock", "Ice Block", "Immune!", 2),
@@ -280,6 +291,77 @@ def scenario_control_and_protection_log_priority() -> bool:
     return True
 
 
+def scenario_forced_miss_log_priority() -> bool:
+    for opponent, name in ((("mage", "fireball"), "Fireball"), (("warrior", "dragon_roar"), "Dragon Roar")):
+        for match, actions, druid, attacker in _both_player_orders(("druid", "typhoon"), opponent):
+            effects.apply_form(druid, "moonkin_form")
+            attacker.stats["acc"] = 999
+            attacker.res.rage = attacker.res.rage_max
+            submit_turn(match, *actions)
+            cast, miss = _turn_lines(match, 1)
+            assert cast == f"{participant_ref(druid.sid)} uses their bare hands to cast Typhoon. Blasts enemy away."
+            assert miss.startswith(f"{participant_ref(attacker.sid)} uses their bare hands to cast {name}.")
+            assert miss.endswith("Miss!") and druid.res.hp == druid.res.hp_max
+            assert effects.get_effect(attacker, "typhoon_disoriented")["duration"] == 1
+
+    # Earth Shock is an on-hit rider. Both committed attacks land in player
+    # order and the forced miss applies to the following turn.
+    for match, actions, shaman, mage in _both_player_orders(("shaman", "earth_shock"), ("mage", "fireball")):
+        shaman.stats["acc"] = mage.stats["acc"] = 999
+        submit_turn(match, *actions)
+        for sid, line in zip(match.players, _turn_lines(match, 1)[-2:], strict=True):
+            assert line.startswith(f"{participant_ref(sid)} uses ") and "Deals " in line
+        assert effects.get_effect(mage, "earth_shock")["duration"] == 1
+        hp = shaman.res.hp
+        submit_turn(match, *("pass_turn" if action == "earth_shock" else action for action in actions))
+        assert any("cast Fireball." in line and line.endswith("Miss!") for line in _turn_lines(match, 2))
+        assert shaman.res.hp == hp and not effects.get_effect(mage, "earth_shock")
+    return True
+
+
+def scenario_proc_reminders_before_actions_and_damage() -> bool:
+    duels = _both_player_orders(
+        ("mage", "fire_blast"), ("hunter", "wildfire_bomb"), seed=5, first_items={"weapon": "thunderfury"},
+    )
+    for match, actions, mage, hunter in duels:
+        mage.stats["acc"] = hunter.stats["acc"] = 999
+        submit_turn(match, *actions)
+        reminders = {
+            mage.sid: f"{participant_ref(mage.sid)} Has HOT STREAK!",
+            hunter.sid: f"{participant_ref(hunter.sid)} has Arcane Surge!",
+        }
+        assert match.log[:3] == ["Turn 1", *(reminders[sid] for sid in match.players)]
+        for sid in match.players:
+            view = SOCKETS.snapshot_for(match, sid)
+            lines = view["log"]
+            assert lines == SOCKETS._combat_log_payload(match, sid, after=0)["log"]
+            if match.players[0] == mage.sid:
+                blast, bomb, burn = lines[3:6]
+            else:
+                bomb, burn, blast = lines[3:6]
+            assert "cast Fire Blast." in blast and "cast Wildfire Bomb." in bomb
+            assert "Wildfire Bomb applies Wildfire Burn" in burn
+            assert "blasts the target with lightning" in lines[6] and "Nature damage." in lines[6]
+            assert "from Wildfire Burn." in lines[7]
+            assert view["log_damage"][6][0][2] == "nature"
+
+    for match, actions, hunter, shaman in _both_player_orders(("hunter", "wildfire_bomb"), ("shaman", "pass_turn")):
+        shaman.res.hp = 30
+        submit_turn(match, *actions)
+        assert match.log[1:3] == [
+            f"{participant_ref(hunter.sid)} has Arcane Surge!",
+            f"{participant_ref(shaman.sid)} can use Astral Shift!",
+        ]
+
+    for match, actions, mage, hunter in _both_player_orders(("mage", "fire_blast"), ("hunter", "call_boar"), seed=5):
+        hunter.hunter_pet_memory["barrens_boar"] = {"hp": 30, "rage": 10}
+        submit_turn(match, *actions)
+        assert match.log[1] == f"{participant_ref(mage.sid)} Has HOT STREAK!"
+        assert "Barrens Boar braces" in match.log[2]
+        assert any("intercepts Fire Blast" in line for line in match.log[3:])
+    return True
+
+
 def scenario_equal_priority_log_order() -> bool:
     for first, second in (
         (("mage", "ring_of_ice"), ("paladin", "hammer_of_justice")),
@@ -289,13 +371,14 @@ def scenario_equal_priority_log_order() -> bool:
     ):
         for match, actions, mage, other in _both_player_orders(first, second):
             submit_turn(match, *actions)
-            for sid, line in zip(match.players, match.log[1:3], strict=True):
+            start = 2 if second[1] == "fire_blast" else 1
+            for sid, line in zip(match.players, match.log[start:start + 2], strict=True):
                 assert line.startswith(f"{participant_ref(sid)} uses their bare hands to cast ")
             if first[1] == "ring_of_ice":
                 assert effects.get_effect(mage, "stunned")["duration"] == 1
                 assert effects.get_effect(other, "ring_of_ice_freeze")["duration"] == 1
             if second[1] == "fire_blast":
-                assert match.log[3] == f"{participant_ref(other.sid)} Has HOT STREAK!"
+                assert match.log[1] == f"{participant_ref(other.sid)} Has HOT STREAK!"
     return True
 
 
@@ -333,9 +416,9 @@ def scenario_secondary_log_priority_and_pet_ticks() -> bool:
         submit_turn(match, *actions)
         lines = _turn_lines(match, 1)
         if match.players[0] == hunter.sid:
-            bomb, burn, drain, surge, healing = lines[:5]
+            surge, bomb, burn, drain, healing = lines[:5]
         else:
-            drain, bomb, burn, healing, surge = lines[:5]
+            surge, drain, bomb, burn, healing = lines[:5]
         assert "cast Wildfire Bomb." in bomb and "cast Drain Life." in drain
         assert burn == f"Wildfire Bomb applies Wildfire Burn on {participant_ref(warlock.sid)}."
         assert surge == f"{participant_ref(hunter.sid)} has Arcane Surge!"
@@ -440,12 +523,11 @@ def scenario_shared_prefix_mirror_terminal_recovery() -> bool:
             snapshot = SOCKETS.snapshot_for(match, sid)
             assert (snapshot["log_start"], snapshot["log_retained_start"], snapshot["log_length"]) == (17, 12, 46)
             assert snapshot["log"][-11:] == [
-                "Turn 1",
+                "Turn 1", f"{a} has Arcane Surge!", f"{b} has Arcane Surge!",
                 f"{a} uses their bare hands to cast Wildfire Bomb. Roll d8 = 7. Deals 13 Fire damage.",
                 f"Wildfire Bomb applies Wildfire Burn on {b}.",
                 f"{b} uses their bare hands to cast Wildfire Bomb. Roll d8 = 7. Deals 13 Fire damage.",
                 f"Wildfire Bomb applies Wildfire Burn on {a}.",
-                f"{a} has Arcane Surge!", f"{b} has Arcane Surge!",
                 f"{a} suffers 8 Fire damage from Wildfire Burn.",
                 f"{b} suffers 8 Fire damage from Wildfire Burn.",
                 "Post-Combat Summary|T:1|FD:21|FH:0|FPH:0|FDPT:21.0|ED:21|EH:0|EPH:0|EDPT:21.0",

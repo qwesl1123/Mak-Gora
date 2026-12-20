@@ -858,6 +858,7 @@ def _resolve_effect_application_stage(
     ability_id: str,
     ability: Dict[str, Any],
     log_parts: list[str],
+    pre_action_logs: list[str],
     match: MatchState,
     rng: Any,
     set_cooldown: Callable[[PlayerState, str, Dict[str, Any]], None],
@@ -944,7 +945,9 @@ def _resolve_effect_application_stage(
                 else:
                     log_parts.append(f"summons {template.get('name', summon_pet_id.title())}.")
         if summoned_pet is not None and not refreshed:
-            trigger_pre_action_special(actor, summoned_pet, actor_sid, match, rng, consume_action=True)
+            trigger_pre_action_special(
+                actor, summoned_pet, actor_sid, match, rng, consume_action=True, deferred_logs=pre_action_logs,
+            )
         remove_effect(actor, summon_pet_id)
         if set_cooldown_on_summon:
             set_cooldown(actor, ability_id, ability)
@@ -2208,10 +2211,15 @@ def crowd_control_miss_active(target: PlayerState | PetState, entry: Dict[str, A
 
 def _action_log_priority(ability: Mapping[str, Any]) -> int:
     """Rank the submitted cast for display, including attempts denied before resolution."""
-    if ability.get("priority_control") or any(
-        is_crowd_control_effect_entry(entry) for entry in ability.get("target_effects") or ()
-    ):
+    target_effects = ability.get("target_effects") or ()
+    if ability.get("priority_control") or any(is_crowd_control_effect_entry(entry) for entry in target_effects):
         return 1
+    # Immediate forced misses precede attacks. On-hit riders cannot affect
+    # already committed attacks, so leave target_effects_on_hit out of this rank.
+    for entry in target_effects:
+        effect = build_effect(entry.get("id"), overrides=entry.get("overrides"))
+        if (effect.get("flags") or {}).get("forced_miss"):
+            return 2
     if ability.get("priority_defensive") or ability.get("absorb") or ability.get("grant_absorb_from_sacrifice"):
         return 2
     # The defense tag alone also covers heals, summons and form changes.
@@ -2519,6 +2527,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         submitted_actions={sids[0]: a1, sids[1]: a2},
     )
     match.log.append(f"Turn {match.turn + 1}")
+    pre_action_logs: list[str] = []
     astral_shift_ability = ABILITIES.get("astral_shift", {})
     for sid in (sids[0], sids[1]):
         ps = match.state[sid]
@@ -2534,7 +2543,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             continue
         can_pay, _ = can_pay_costs(ps, astral_shift_ability.get("cost", {}))
         if can_pay:
-            match.log.append(f"{participant_ref(sid)} can use Astral Shift!")
+            pre_action_logs.append(f"{participant_ref(sid)} can use Astral Shift!")
 
     def break_on_damage_effect_name(effect: Dict[str, Any]) -> str:
         source_ability_name = effect.get("source_ability_name")
@@ -2696,6 +2705,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             ability_id=ability_id,
             ability=ability,
             log_parts=log_parts,
+            pre_action_logs=pre_action_logs,
             match=match,
             rng=r,
             set_cooldown=set_cooldown,
@@ -5029,7 +5039,11 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
     source_name_1 = ABILITIES.get(result1.get("ability_id", ""), {}).get("name", "attack")
     source_name_2 = ABILITIES.get(result2.get("ability_id", ""), {}).get("name", "attack")
-    # A pre-action interception must precede the hit it redirects.
+    # Only proc reminders belong directly under the header, in player order.
+    # Pre-action interceptions still precede the hits they redirect.
+    match.log.extend(result1.get("pre_logs", []))
+    match.log.extend(result2.get("pre_logs", []))
+    match.log.extend(pre_action_logs)
     match.log.extend(turn_ctx.deferred_pet_pre_action_logs)
     dealt1_data = (
         {"hp_damage": 0, "absorbed": 0, "absorbed_breakdown": [], "instances": [], "mindgames_healing": 0, "mindgames_healing_gained": 0}
@@ -5219,7 +5233,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         action_logs[actor_sid].append(result_log)
         if dealt_data.get("redirect_log"):
             action_logs[actor_sid].append(str(dealt_data.get("redirect_log")))
-        secondary_logs[actor_sid].extend(result.get("pre_logs", []))
         append_extra_logs(actor_sid, target_sid, result)
         apply_direct_damage_dot(
             actor_sid,

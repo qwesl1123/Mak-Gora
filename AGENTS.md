@@ -822,8 +822,10 @@ position. Never serialize the internal log directly.
 Keep resolution, queued damage, attached DoT rolls and RNG in their existing
 order. Before appending to the bounded log, stably order completed action
 lines by submitted ability and effect metadata, including denied attempts.
-Show crowd control first, then Blink and protection, then ordinary actions
-including heals. Keep redirects and direct DoT applications with their casts.
+Place proc reminders directly under the turn header in player order.
+Show crowd control first, then Blink, protection and immediate forced misses,
+then ordinary actions including heals. On-hit forced misses leave committed
+attacks in player order. Keep redirects and direct DoT applications with their casts.
 Show triggered events in player order before end-of-turn processing. Preserve
 causal exceptions such as pre-action interceptions and deferred dispels.
 Never infer priority from log text or reorder an already sequenced entry.
