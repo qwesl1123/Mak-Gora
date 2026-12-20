@@ -958,7 +958,7 @@ def scenario_stealth_break_log_order_after_actions() -> bool:
     stealth_break_idx = next(i for i, line in enumerate(latest_turn) if "stealth broken by Dragon Roar." in line)
     bleed_tick_idx = next(i for i, line in enumerate(latest_turn) if "Dragon Roar Bleed" in line and "suffers" in line)
 
-    assert roar_idx < vanish_idx < stealth_break_idx < bleed_tick_idx, "Stealth-break log should appear after action logs and before bleed tick logs"
+    assert vanish_idx < roar_idx < stealth_break_idx < bleed_tick_idx, "Vanish precedes Roar, its stealth break and the bleed tick"
     return True
 
 
