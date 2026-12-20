@@ -358,15 +358,28 @@ function testPlayback(input) {
     tick(95, "21 HP.");
     check(getComputedStyle(row().querySelector(".log-heal")).color === "rgb(77, 255, 77)", "healing emphasis");
 
-    log.push("Turn 2", "Priest casts Flash Heal.", "Restores 11 HP.");
+    log.push("Turn 2", "Warlock drains 8 HP.", "Shaman(you) gains 10 mana from Mana Tide Totem.",
+      "Priest casts Flash Heal.", "Restores 11 HP.");
     snap(2);
-    tick(330, "Priest");
+    tick(330, "Warlock");
+    tick(95, "drains");
+    tick(95, "8 HP.");
+    const drain = row().querySelector(".log-hit .log-heal");
+    check(drain.textContent === "8 HP" && getComputedStyle(drain).animationName === "impact" &&
+      getComputedStyle(drain).color === "rgb(77, 255, 77)", "Drain Life healing unit");
+    tick(470, "Shaman(you)");
+    tick(95, "gains 10 mana");
+    tick(95, "from");
+    tick(95, "Mana Tide Totem.");
+    check(row().textContent === log[6] && row().lastElementChild.textContent === "Mana Tide Totem.",
+      "Mana Tide Totem grouping");
+    tick(470, "Priest");
     const partial = row(), stale = timers.keys().next().value;
     log.push("Turn 3", "Final hit.", "Post-Combat Summary|T:3", "Mage(you) wins the duel.");
     snap(3, "ended");
     stale();
     receive("duel_system", "Duel ended.", { match_id: "mage", log_length: log.length });
-    check(partial.textContent === log[5] && partial.nextSibling.textContent === log[6] &&
+    check(partial.textContent === log[7] && partial.nextSibling.textContent === log[8] &&
       row().textContent === "Turn 3" && !partial.matches(".log-playing"), "overlap did not finish previous turn");
     tick(330, "Final");
     tick(95, "hit.");

@@ -4360,7 +4360,7 @@
         // Keep shield tooltips, but let absorption notes inherit the line color.
         let output = escapeHtml(textWithoutFx)
           .replace(/\(?\b\d+ absorbed by [^.)\n]+[.)]?/g, '<span class="log-absorb">$&</span>')
-          .replace(/\b(restores|heals|recovers|healing|for|and) (\d+) HP\b/gi,
+          .replace(/\b(restores|heals|drains|recovers|healing|for|and) (\d+) HP\b/gi,
             '$1 <span class="log-heal"><span class="n">$2</span> HP</span>');
         output = output.replace(classPattern, name =>
           `<span class="log-class-${classIdsByName.get(name)}">${name}</span>`);

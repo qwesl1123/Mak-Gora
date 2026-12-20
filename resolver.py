@@ -667,7 +667,7 @@ def _resolve_actor_post_damage_reactions_stage(
         if healing_result.get("twisted_by_mindgames"):
             log.append(str(healing_result.get("log") or ""))
         elif gained > 0:
-            log.append(f"{participant_ref(actor_sid)} drains {gained} life.")
+            log.append(f"{participant_ref(actor_sid)} drains {gained} HP.")
 
     # Damage-based resource gains resolve here, after the primary hit AND every
     # queued proc / strike-again event has actually landed, so ``dealt`` reflects

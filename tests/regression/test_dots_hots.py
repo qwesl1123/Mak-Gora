@@ -1241,7 +1241,7 @@ def scenario_mindgames_conversion_credits_caster_actual_gain_and_overheal() -> b
     warlock_hp_before = warlock.res.hp
     submit_turn(drain, "drain_life", "mindgames")
     assert any("damage into healing" in line for line in _turn_lines(drain, 1)), "Setup: the seeded Drain Life must land and flip"
-    assert not any("drains" in line and "life" in line for line in _turn_lines(drain, 1)), "Fully flipped Drain Life must produce no lifesteal log"
+    assert not any(" drains " in line for line in _turn_lines(drain, 1)), "Fully flipped Drain Life must produce no lifesteal log"
     assert warlock.res.hp == warlock_hp_before, "Zero actual damage must yield zero lifesteal healing"
     assert drain.combat_totals[warlock_sid]["healing"] == 0, "The attacker must not be credited healing for a fully flipped drain"
     assert drain.combat_totals[drain_priest_sid]["overhealing"] > 0, "The full-HP caster's conversion must be recorded entirely as overhealing"

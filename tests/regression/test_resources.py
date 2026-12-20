@@ -10,6 +10,7 @@ import re
 from harness import (
     ABILITIES,
     PET_AI,
+    SOCKETS,
     PetState,
     _turn_lines,
     effects,
@@ -434,7 +435,7 @@ def scenario_grant_player_resource_central_helper() -> bool:
     wrath_shaman.res.mp = 30
     assert effects.challenger_resource_stance_mode(wrath_shaman) == "wrath", "Setup: Wrath shaman at 30/100 mana"
     submit_turn(wrath_tide, "mana_tide_totem", _DEF_PASS)
-    assert _restored(wrath_tide, "Mana Tide Totem") == [13], "Challenger Wrath Mana Tide should restore int(10*1.30)=13"
+    assert wrath_tide.log.count(f"{participant_ref(wrath_shaman.sid)} gains 13 mana from Mana Tide Totem.") == 1
 
     # --- 2) Challenger Shaman in Might: Mana Tide restores 10 -------------
     might_tide = make_match("shaman", "rogue", p1_items={"armor": "challengers_chestplate"}, seed=6404)
@@ -442,14 +443,16 @@ def scenario_grant_player_resource_central_helper() -> bool:
     might_shaman.res.mp = might_shaman.res.mp_max
     assert effects.challenger_resource_stance_mode(might_shaman) == "might", "Setup: Might shaman above 50% mana"
     submit_turn(might_tide, "mana_tide_totem", _DEF_PASS)
-    assert _restored(might_tide, "Mana Tide Totem") == [10], "Challenger Might Mana Tide should restore the base 10"
+    assert might_tide.log.count(f"{participant_ref(might_shaman.sid)} gains 10 mana from Mana Tide Totem.") == 1
 
     # --- 3) No-Challenger Shaman: Mana Tide restores 10 ------------------
     plain_tide = make_match("shaman", "rogue", seed=6405)
     plain_shaman = plain_tide.state["p1_sid"]
     plain_shaman.res.mp = max(0, plain_shaman.res.mp - 40)
     submit_turn(plain_tide, "mana_tide_totem", _DEF_PASS)
-    assert _restored(plain_tide, "Mana Tide Totem") == [10], "Non-Challenger Mana Tide should restore the base 10"
+    for viewer, label in zip(plain_tide.players, ("Shaman(you)", "Shaman")):
+        lines = SOCKETS.snapshot_for(plain_tide, viewer)["log"]
+        assert lines.count(f"{label} gains 10 mana from Mana Tide Totem.") == 1
 
     original_hit_chance = PET_AI.hit_chance
     PET_AI.hit_chance = lambda acc, eva: 100

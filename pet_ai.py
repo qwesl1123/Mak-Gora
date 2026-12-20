@@ -487,7 +487,7 @@ def _run_mana_tide_totem_regen(
     # Wrath's low-resource bonus applies and the log reflects the capped amount.
     restored = grant_player_resource(owner, "mp", 10)
     if restored > 0:
-        match.log.append(f"{participant_ref(owner_sid)}'s Mana Tide Totem restores {restored} mana.")
+        match.log.append(f"{participant_ref(owner_sid)} gains {restored} mana from Mana Tide Totem.")
 
 
 def _run_capacitor_totem_discharge(
