@@ -47,7 +47,8 @@ def damage_text(line: str) -> tuple[str, list[tuple[int, int, str]]]:
         nonlocal removed
         school, phrase = match.groups()
         start = match.start() - removed
-        ranges.append((start, start + len(phrase), school))
+        colored = phrase.removesuffix(" damage")
+        ranges.append((start, start + len(colored), school))
         removed += len(match[0]) - len(phrase)
         return phrase
 

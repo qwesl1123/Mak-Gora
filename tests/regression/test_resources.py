@@ -282,7 +282,7 @@ def scenario_queued_proc_resource_gain_uses_actual_dealt() -> bool:
     assert duplicate_line is not None, "Deterministic Dragonwrath duplicate should fire"
     assert "__DMG_" not in duplicate_line, "Multi-hit duplicate log must render real damage numbers, not placeholders"
     plain, ranges = damage_text(duplicate_line)
-    assert [plain[start:end] for start, end, _ in ranges] == ["6 Arcane damage"] * 3
+    assert [plain[start:end] for start, end, _ in ranges] == ["6 Arcane"] * 3
     assert "Hit 1: Deals 6 Arcane damage." in plain and "Hit 3: Deals 6 Arcane damage." in plain, (
         "Duplicate multi-hit log should show each real per-hit value"
     )

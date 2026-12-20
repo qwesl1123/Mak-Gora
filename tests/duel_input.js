@@ -301,27 +301,37 @@ function testDamageColors() {
   for (const input of ["text", "buttons"]) {
     mode(input);
     for (const [school, hex] of Object.entries(schools)) {
-      const label = school === "none" ? "" : school[0].toUpperCase() + school.slice(1) + " ";
-      const phrase = "10 " + label + "damage";
-      const line = "Fireball deals " + phrase + ". <img> 10 Fire damage.";
+      const label = school === "none" ? "" : " " + school[0].toUpperCase() + school.slice(1);
+      const phrase = "10" + label;
+      const line = "Fireball deals " + phrase + " damage. <img> 10 Fire damage.";
       appendLine(line, "logLineTurn", [[15, 15 + phrase.length, school]]);
       const row = logDiv.lastElementChild;
       const spans = row.querySelectorAll(".log-damage");
       check(spans.length === 1 && spans[0].textContent === phrase && row.textContent === line &&
+        spans[0].nextSibling.nodeValue.startsWith(" damage.") &&
         !row.querySelector("img") && row.querySelector("[data-tip-ability]"), input + " " + school);
       const rgb = hex.slice(1).match(/../g).map(value => parseInt(value, 16)).join(", ");
-      check(getComputedStyle(spans[0]).color === "rgb(" + rgb + ")", "damage color " + school);
+      const damage = getComputedStyle(spans[0]);
+      const number = spans[0].querySelector(".n");
+      const digits = getComputedStyle(number);
+      check(damage.color === "rgb(" + rgb + ")" && digits.color === damage.color, "damage color " + school);
+      check(number.textContent === "10" && digits.fontFamily.startsWith("Cinzel") &&
+        Math.abs(parseFloat(digits.fontSize) / parseFloat(damage.fontSize) - 1.05) < 0.001 &&
+        digits.fontWeight === "700" && damage.fontWeight === "700" &&
+        damage.textShadow !== "none" && digits.textShadow === damage.textShadow &&
+        getComputedStyle(row).textShadow === "none", input + " damage emphasis " + school);
     }
     for (const note of ["(15 absorbed by Power Word: Shield)", "(4 absorbed by Ice Barrier, 2 absorbed by Dark Pact)", "6 absorbed by Ice Barrier."]) {
       const line = "Priest suffers 15 Shadow damage from the backlash of Shadow Word: Death. " + note;
-      appendLine(line, "logLineTurn", [[15, 31, "shadow"]]);
+      appendLine(line, "logLineTurn", [[15, 24, "shadow"]]);
       const row = logDiv.lastElementChild;
       const damage = row.querySelector(".log-damage");
       const shields = row.querySelectorAll(".log-absorb [data-tip-ability]");
-      check(row.textContent === line && damage.textContent === "15 Shadow damage" &&
+      check(row.textContent === line && damage.textContent === "15 Shadow" &&
         getComputedStyle(damage).color === "rgb(128, 128, 255)" &&
         shields.length === note.split("absorbed by").length - 1 &&
-        [...shields].every(shield => getComputedStyle(shield).color === getComputedStyle(row).color),
+        [...shields].every(shield => getComputedStyle(shield).color === getComputedStyle(row).color &&
+          getComputedStyle(shield).textShadow === "none"),
         "absorption color and tooltips " + note);
     }
     appendLine("<img> 10 Fire damage", "logLineTurn", [[0, 5, "fire"], [6, 20, 'fire)"><img>']]);

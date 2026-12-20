@@ -200,7 +200,7 @@
     const prefix = suffix.log[47] + " 🌙 Critical! ";
     suffix.log[47] = prefix + "7 Physical damage and 3 Shadow damage.";
     const start = Array.from(prefix).length;
-    suffix.log_damage = { 47: [[start, start + 17, "physical"], [start + 22, start + 37, "shadow"]] };
+    suffix.log_damage = { 47: [[start, start + 10, "physical"], [start + 22, start + 30, "shadow"]] };
     reply(0, suffix);
     const banner = logDiv.lastElementChild;
     snapshot(final);
@@ -213,8 +213,8 @@
     check(hit.querySelector("[data-tip-pet]") && hit.querySelector(".fx") && !hit.querySelector("b") &&
       hit.textContent.includes("<b>&"), "Recovery bypassed log formatting");
     const damage = hit.querySelectorAll(".log-damage");
-    check(damage.length === 2 && damage[0].textContent === "7 Physical damage" &&
-      damage[1].textContent === "3 Shadow damage" && hit.textContent.includes("Critical! ") &&
+    check(damage.length === 2 && damage[0].textContent === "7 Physical" &&
+      damage[1].textContent === "3 Shadow" && hit.textContent.includes("Critical! 7 Physical damage and 3 Shadow damage.") &&
       getComputedStyle(damage[0]).color === "rgb(255, 255, 0)" &&
       getComputedStyle(damage[1]).color === "rgb(128, 128, 255)", "Mixed damage recovery");
     hit.querySelector("[data-tip-ability]").dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));

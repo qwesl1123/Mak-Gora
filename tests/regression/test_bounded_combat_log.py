@@ -372,8 +372,8 @@ def scenario_damage_log_metadata_and_recovery() -> bool:
                 for start, end, school in ranges
             ]
             assert parts == [
-                ("7 Physical damage", "physical"), ("22 Shadow damage", "shadow"),
-                ("7 Physical damage", "physical"), ("10 damage", "none"),
+                ("7 Physical", "physical"), ("22 Shadow", "shadow"),
+                ("7 Physical", "physical"), ("10", "none"),
             ], parts
     return True
 

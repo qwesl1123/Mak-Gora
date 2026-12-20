@@ -744,8 +744,9 @@ neutral. Never infer a school from a name or log text. After participant
 and item formatting, `_combat_log_payload()` returns plain log strings plus
 `log_damage` ranges keyed by zero-based index within that payload. Each
 range is `[start, end, school]` in Unicode code points, with an exclusive
-end. Use the same path for snapshots and recovery. The renderer escapes
-the phrase and only accepts known school colors.
+end. Color only the number and school name. Leave `damage` and absorption
+notes in the default log color. Use the same path for snapshots and recovery.
+The renderer escapes the phrase and only accepts known school colors.
 
 Run subschool validation when changing school/subschool behavior.
 

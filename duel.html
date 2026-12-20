@@ -1266,6 +1266,19 @@
       }
       {% endfor %}
 
+      .log-damage {
+        font-weight: 700;
+        text-shadow: 0 0 1px white, 0 0 0.5em currentColor;
+      }
+
+      .log-damage .n {
+        font-family: 'Cinzel', Georgia, serif;
+        font-weight: 700;
+        font-size: 1.05em;
+        letter-spacing: .02em;
+        line-height: 1;
+      }
+
       .log-absorb span {
         color: inherit;
       }
@@ -4486,7 +4499,8 @@
           const [start, end, school] = range;
           if (!damageSchools.has(school) || !Number.isInteger(start) || !Number.isInteger(end)
               || start < cursor || end <= start || end > chars.length) continue;
-          const phrase = escapeHtml(chars.slice(start, end).join(""));
+          const phrase = escapeHtml(chars.slice(start, end).join(""))
+            .replace(/^\d+/, '<span class="n">$&</span>');
           text += chars.slice(cursor, start).join("") + "\ue002" + spans.length + "\ue003";
           spans.push('<span class="log-damage" style="color:var(--school-' + school + ')">' + phrase + '</span>');
           cursor = end;

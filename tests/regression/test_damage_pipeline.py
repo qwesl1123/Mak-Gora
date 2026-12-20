@@ -1865,7 +1865,7 @@ def scenario_death_backlash_absorption_log() -> bool:
         line = f"Priest suffers 15 Shadow damage from the backlash of Shadow Word: Death.{suffix}"
         assert line in view["log"]
         index = view["log"].index(line)
-        assert view["log_damage"][index] == [(15, 31, "shadow")]
+        assert view["log_damage"][index] == [(15, 24, "shadow")]
     return True
 
 
