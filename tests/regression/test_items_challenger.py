@@ -24,6 +24,7 @@ from harness import (
 )
 
 from games.duel.content.items import ITEMS
+from games.duel.engine.combat_log import damage_text
 
 from .helpers import (
     _DEF_PASS,
@@ -432,6 +433,7 @@ def scenario_challengers_chestplate_followup_fixes() -> bool:
                     "chance": 1.0,
                     "scaling": {"atk": 5.0},
                     "dice": None,
+                    "subschool": "nature",
                     "school": "magical",
                 },
             }
@@ -445,7 +447,7 @@ def scenario_challengers_chestplate_followup_fixes() -> bool:
             ABILITIES["dragon_roar"] = original_dragon_roar
         proc_value = None
         for line in proc_match.log[log_start:]:
-            match = re.search(r"blasts the target with lightning.*Deals (\d+) magic damage", line)
+            match = re.search(r"blasts the target with lightning.*Deals (\d+) Nature damage", damage_text(line)[0])
             if match:
                 proc_value = int(match.group(1))
         return proc_value
@@ -482,6 +484,7 @@ def scenario_challengers_chestplate_followup_fixes() -> bool:
                     "chance": 1.0,
                     "scaling": {"atk": 1.0},
                     "dice": None,
+                    "subschool": "nature",
                     "school": "magical",
                 },
             }
@@ -495,7 +498,7 @@ def scenario_challengers_chestplate_followup_fixes() -> bool:
             ABILITIES["mortal_strike"] = original_mortal_strike
         proc_value = None
         for line in proc_match.log[log_start:]:
-            match = re.search(r"blasts the target with lightning.*Deals (\d+) magic damage", line)
+            match = re.search(r"blasts the target with lightning.*Deals (\d+) Nature damage", damage_text(line)[0])
             if match:
                 proc_value = int(match.group(1))
         return proc_value, hunter_hp_before - hunter.res.hp, boar.hp, expected_hunter_might_proc
@@ -570,6 +573,7 @@ def scenario_challengers_chestplate_on_hit_proc_outgoing_stance() -> bool:
             "chance": 1.0,
             "scaling": {"atk": 2.0},
             "dice": None,
+            "subschool": "nature",
             "school": "magical",
         },
     }
@@ -746,7 +750,7 @@ def scenario_challengers_chestplate_wildfire_dot_outgoing_snapshot() -> bool:
             submit_turn(match, ability_id, _DEF_PASS)
 
             turn_one_log = "\n".join(_turn_lines(match, 1))
-            direct_match = re.search(r"Challenger Rupture Test\. Deals (\d+) damage", turn_one_log)
+            direct_match = re.search(r"Challenger Rupture Test\. Deals (\d+) Fire damage", turn_one_log)
             dot = next((fx for fx in warrior.effects if fx.get("id") == effect_id), None)
             assert direct_match is not None, "from_dealt_damage Challenger test direct hit should land"
             assert dot is not None, "from_dealt_damage Challenger test should apply its DoT"
@@ -818,7 +822,7 @@ def scenario_challengers_chestplate_wildfire_dot_outgoing_snapshot() -> bool:
             submit_turn(match, ability_id, counter_ability_id if incoming_after_action else _DEF_PASS)
 
             turn_one_log = "\n".join(_turn_lines(match, 1))
-            direct_match = re.search(r"Focus Ember Test\. Deals (\d+) damage", turn_one_log)
+            direct_match = re.search(r"Focus Ember Test\. Deals (\d+) Fire damage", turn_one_log)
             dot = next((fx for fx in warrior.effects if fx.get("id") == effect_id), None)
             assert direct_match is not None, "Focus independent DoT test direct hit should land"
             assert dot is not None, "Focus independent DoT test should apply its DoT"
@@ -902,8 +906,8 @@ def scenario_challengers_chestplate_wildfire_dot_outgoing_snapshot() -> bool:
         submit_turn(match, "wildfire_bomb", _DEF_PASS)
 
         turn_one_log = "\n".join(_turn_lines(match, 1))
-        direct_match = re.search(r"Wildfire Bomb\. Roll d8 = \d+\. Deals (\d+) damage", turn_one_log)
-        tick_match = re.search(r"suffers (\d+) damage from Wildfire Burn", turn_one_log)
+        direct_match = re.search(r"Wildfire Bomb\. Roll d8 = \d+\. Deals (\d+) Fire damage", turn_one_log)
+        tick_match = re.search(r"suffers (\d+) Fire damage from Wildfire Burn", turn_one_log)
         dot = next((fx for fx in warrior.effects if fx.get("id") == "wildfire_burn"), None)
         assert direct_match is not None, "Wildfire Bomb direct hit should land for Challenger DoT coverage"
         assert tick_match is not None, "Wildfire Burn should tick after the direct-damage application turn"
@@ -915,7 +919,7 @@ def scenario_challengers_chestplate_wildfire_dot_outgoing_snapshot() -> bool:
         hp_before_second_tick = warrior.res.hp
         submit_turn(match, _DEF_PASS, _DEF_PASS)
         turn_two_log = "\n".join(_turn_lines(match, 2))
-        future_tick_match = re.search(r"suffers (\d+) damage from Wildfire Burn", turn_two_log)
+        future_tick_match = re.search(r"suffers (\d+) Fire damage from Wildfire Burn", turn_two_log)
         assert future_tick_match is not None, "Wildfire Burn should tick again on the following turn"
         future_tick_damage = int(future_tick_match.group(1))
         assert future_tick_damage == expected_mitigated_tick, "Future Wildfire Burn tick should follow the stored tick damage after normal target mitigation"
@@ -1040,7 +1044,7 @@ def scenario_deaths_bargain_direct_multihit_aoe_and_dot_contract() -> bool:
         submit_turn(match, "arcane_barrage", _DEF_PASS)
         log = "\n".join(_turn_lines(match, 1))
         return (
-            [int(value) for value in re.findall(r"Deals (\d+) damage", log)],
+            [int(value) for value in re.findall(r"Deals (\d+) Arcane damage", log)],
             effects.has_effect(actor, "deaths_bargain"),
             log.count("Death's Bargain empowers the attack!"),
         )
@@ -1116,7 +1120,7 @@ def scenario_deaths_bargain_direct_multihit_aoe_and_dot_contract() -> bool:
         submit_turn(match, "wildfire_bomb", _DEF_PASS)
         turn_one = "\n".join(_turn_lines(match, 1))
         direct_match = re.search(
-            r"Wildfire Bomb\..*?Roll d8 = \d+\. Deals (\d+) damage",
+            r"Wildfire Bomb\..*?Roll d8 = \d+\. Deals (\d+) Fire damage",
             turn_one,
         )
         dot = effects.get_effect(target, "wildfire_burn")
@@ -1125,7 +1129,7 @@ def scenario_deaths_bargain_direct_multihit_aoe_and_dot_contract() -> bool:
         submit_turn(match, _DEF_PASS, _DEF_PASS)
         turn_two = "\n".join(_turn_lines(match, 2))
         future_tick = re.search(
-            r"suffers (\d+) damage from Wildfire Burn",
+            r"suffers (\d+) Fire damage from Wildfire Burn",
             turn_two,
         )
         assert future_tick is not None
@@ -1352,7 +1356,7 @@ def scenario_deaths_bargain_excluded_damage_sources() -> bool:
             if "'s Imp casts Firebolt for" in line
         )
         return (
-            int(re.search(r"for (\d+) damage", pet_line).group(1)),
+            int(re.search(r"for (\d+) Fire damage", damage_text(pet_line)[0]).group(1)),
             effects.has_effect(actor, "deaths_bargain"),
         )
 

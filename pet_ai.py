@@ -1,6 +1,6 @@
 from typing import Callable
 
-from .combat_log import participant_ref
+from .combat_log import damage_phrase, participant_ref
 from ..content.pets import PETS
 from .damage_types import DAMAGE_SOURCE_PET
 from .dice import roll
@@ -183,7 +183,7 @@ def _resolve_pet_damage_and_log(
     breakdown = dealt.get("absorbed_breakdown", [])
     total_incoming = remaining + absorbed
     if total_incoming > 0:
-        line = _pet_log(owner_sid, pet, action_text, f"for {total_incoming} damage.")
+        line = _pet_log(owner_sid, pet, action_text, f"for {damage_phrase(total_incoming, dealt)}.")
         if absorbed > 0:
             line = f"{line} {absorb_suffix(absorbed, breakdown).strip()}"
         match.log.append(line)

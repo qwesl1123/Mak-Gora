@@ -281,7 +281,7 @@ def test_pet_damage_path_carries_pet_damage_source_kind() -> None:
 
     def _capture_apply_damage(*args: Any, **kwargs: Any) -> Dict[str, Any]:
         captured.append(dict(kwargs))
-        return {"hp_damage": 1, "absorbed": 0, "absorbed_breakdown": []}
+        return {"school": kwargs["school"], "subschool": kwargs["subschool"], "hp_damage": 1, "absorbed": 0, "absorbed_breakdown": []}
 
     result = PET_AI._resolve_pet_damage_and_log(
         owner=owner,

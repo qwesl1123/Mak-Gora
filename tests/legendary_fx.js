@@ -197,6 +197,10 @@
     const suffix = range("b", 1, 50);
     suffix.log.splice(-3, 3, "Victory Rush Imp <b>& [[fx:fx_thunderfury]]" + orangeItems[0] + "[[/fx]]",
       "Post-Combat Summary|T:2|FD:17", "Warrior wins the duel.");
+    const prefix = suffix.log[47] + " 🌙 Critical! ";
+    suffix.log[47] = prefix + "7 Physical damage and 3 Shadow damage.";
+    const start = Array.from(prefix).length;
+    suffix.log_damage = { 47: [[start, start + 10, "physical"], [start + 22, start + 30, "shadow"]] };
     reply(0, suffix);
     const banner = logDiv.lastElementChild;
     snapshot(final);
@@ -208,6 +212,11 @@
     const hit = logDiv.children[496];
     check(hit.querySelector("[data-tip-pet]") && hit.querySelector(".fx") && !hit.querySelector("b") &&
       hit.textContent.includes("<b>&"), "Recovery bypassed log formatting");
+    const damage = hit.querySelectorAll(".log-damage");
+    check(damage.length === 2 && damage[0].textContent === "7 Physical" &&
+      damage[1].textContent === "3 Shadow" && hit.textContent.includes("Critical! 7 Physical damage and 3 Shadow damage.") &&
+      getComputedStyle(damage[0]).color === "rgb(255, 255, 0)" &&
+      getComputedStyle(damage[1]).color === "rgb(128, 128, 255)", "Mixed damage recovery");
     hit.querySelector("[data-tip-ability]").dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
     check(tipDesc.textContent.includes("Heals for Attack (1.3x) and d8 power"), "Stale Victory Rush tooltip");
 

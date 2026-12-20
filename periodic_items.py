@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Callable, Dict, Mapping, Sequence
 
-from .combat_log import participant_ref
+from .combat_log import damage_phrase, participant_ref
 from .damage_types import DAMAGE_SOURCE_PERIODIC_ITEM
 from .dice import roll
 from .effects import (
@@ -391,7 +391,6 @@ def periodic_global_damage(
         context.match.log.append(f"{participant_ref(owner.sid)} triggers {item_name}.")
 
     total_hp_damage = 0
-    damage_label = subschool.title() if subschool else school.title()
     immunity_school = "physical" if school == "physical" else "magic"
     for target_owner_sid, target, is_player_target in target_snapshot:
         immune_before_application = is_damage_immune(target, immunity_school)
@@ -427,7 +426,7 @@ def periodic_global_damage(
         total_hp_damage += hp_damage
         context.match.log.append(
             f"{item_name} hits {target_label} for "
-            f"{hp_damage + absorbed + converted_healing} {damage_label} damage."
+            f"{damage_phrase(hp_damage + absorbed + converted_healing, target_damage)}."
             f"{_periodic_absorb_suffix(target_damage)}"
             f"{context.mindgames_flip_suffix(target_damage)}"
         )

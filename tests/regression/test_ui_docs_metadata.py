@@ -490,12 +490,32 @@ def scenario_balance_metadata_updates_and_shadowstrike_rename() -> bool:
     return True
 
 
+def scenario_damage_school_documentation() -> bool:
+    html = _detect_duel_html_path().read_text(encoding="utf-8")
+    for key, ability in ABILITIES.items():
+        if not (resolver.ability_has_direct_damage(ability) or ability.get("dot")
+                or "attack" in ability.get("tags", ()) or key == "shield_of_vengeance"):
+            continue
+        school = ability.get("subschool") or ability.get("school") or ability["damage_type"]
+        heading = f"<h4>{ability['name']}</h4>"
+        if key == "fury_of_azzinoth":
+            heading = '<h4 class="doc-item-name">Twin Blades of Azzinoth</h4>'
+        card = html.partition(heading)[2].partition("</div>")[0]
+        assert f"{school.title()} damage" in card, f"Missing damage school in {key} documentation"
+    for text in ("Burn deals 2 Fire damage", "Void Blade triggers extra Shadow damage",
+                 "d3 Nature damage", "duplicate offensive spells with their original damage school"):
+        assert html.count(text) == 2, f"Expected Codex and equipment tooltip: {text}"
+    assert "Wildfire Burn for [Attack (0.5x) + d4] Fire damage per turn" in html
+    assert "4-turn physical bleed, dealing [Attack (0.4x) + d2] Physical damage" in html
+    return True
+
+
 def scenario_duel_html_agony_docs_updated() -> bool:
     duel_html_text = _detect_duel_html_path().read_text(encoding="utf-8")
     assert "<h4>Agony</h4>" in duel_html_text, "Agony docs header should be present"
     assert '<p><span class="stat">Cost: 20 Mana</span> | <span class="stat">Cooldown: 20</span></p>' in duel_html_text, "Agony docs cost/cooldown should be updated"
     assert '<p><span class="stat">Command: <span class="kbd">agony</span></span></p>' in duel_html_text, "Agony docs command should be present"
-    assert "Inflicts Agony for 10 turns. Deals increasing magical DoT damage from 1 up to 10. Not dispellable and not stackable. Agony ignores Magic Resist and Damage Reductions." in duel_html_text, "Agony docs description should match the requested wording exactly"
+    assert "Inflicts Agony for 10 turns. Deals increasing Shadow damage from 1 up to 10 per turn. Not dispellable and not stackable. Agony ignores Magic Resist and Damage Reductions." in duel_html_text, "Agony docs description should match the requested wording exactly"
 
     overpower_start = duel_html_text.index("<h4>Overpower</h4>")
     overpower_card = duel_html_text[
@@ -571,7 +591,7 @@ def scenario_demonic_circle_teleport_uses_exact_log_tooltip() -> bool:
 
     assert "function stampPetTips(html) {" in duel_html_text and "if (petTipData[name]) {" in duel_html_text, \
         "The existing pet-tooltip fallback must remain present"
-    assert "line.innerHTML = stampPetTips(stampAbilityTips(highlightLogLine(msg)));" in duel_html_text, \
+    assert "line.innerHTML = stampPetTips(stampAbilityTips(renderDamageLine(msg, ranges)));" in duel_html_text, \
         "Ability and pet tooltip stamping order must remain unchanged"
     assert 'const PET_NAMES = new Set(["Frostsaber", "Emerald Serpent", "Barrens Boar", "Imp", "Mana Tide Totem", "Capacitor Totem"]);' in duel_html_text, \
         "Companion and totem tooltip fallback names must remain unchanged"
@@ -656,9 +676,9 @@ def scenario_effect_panel_payload_normalization() -> bool:
     assert "Fire Burn" in magical_debuffs, "Wand of Fire burn should render as Fire Burn in magical debuffs"
     assert "Hammer of Justice" in magical_debuffs, "Shared stunned runtime effects should safely fallback into debuff buckets"
     entries_by_name = {entry.get("name"): entry for entry in all_entries}
-    assert entries_by_name["Rending Roar"].get("description") == "Bleed inflicted by Dragon Roar.", "Rending Roar description should match source text"
+    assert entries_by_name["Rending Roar"].get("description") == "Dragon Roar bleed deals Physical damage each turn.", "Rending Roar description should match source text"
     assert entries_by_name["Mind Assault"].get("description") == "Mind Blast empowered.", "Mind Assault description should match source text"
-    assert entries_by_name["Fire Burn"].get("description") == "Damage over time every turn.", "Fire Burn description should match source text"
+    assert entries_by_name["Fire Burn"].get("description") == "Deals Fire damage each turn.", "Fire Burn description should match source text"
     assert entries_by_name["Ambush"].get("description") == "Able to cast Ambush (if not on cooldown).", "Ambush description should match source text"
     assert entries_by_name["Crusader's Might"].get("description") == "Next offensive ability deals 20% more damage.", "Crusader's Might should expose its exact active-effect mouseover description"
     assert all("duration" not in str(entry.get("description") or "").lower() for entry in all_entries), "Descriptions should not duplicate duration wording"

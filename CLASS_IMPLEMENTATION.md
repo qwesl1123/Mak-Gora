@@ -91,7 +91,9 @@ Repeat this block for **every** ability:
 - **Cost:**
 - **Cooldown:**
 - **School:**
-- **Subschool:**
+- **Subschool:** Required for every magical damage component (Arcane, Fire, Frost, Holy, Nature or Shadow). Keep the magical parent. Physical packets have no subschool. Identify any intentionally untyped damage explicitly.
+- **Damage propagation:** Specify the source or inheritance of each component through application, refresh, ticks, redirects, AoE, pets, procs, reflections and conversions. Verify the final packets and matching resistance.
+- **Damage descriptions and logs:** Name each component's school in the Codex, descriptions and tooltips. Use the shared damage formatter with resolved metadata for each amount, including multihits. Color only the amount and school. Leave the word `damage` in the default log color. Keep mixed totals neutral and untyped amounts white. Check plain text, school colors, escaping, participant labels and recovery.
 - **Scaling:**
 - **Dice:**
 - **Hit behavior:**

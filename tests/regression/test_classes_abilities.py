@@ -24,7 +24,7 @@ from harness import (
     resolver,
     submit_turn,
 )
-from games.duel.engine.combat_log import participant_ref
+from games.duel.engine.combat_log import damage_text, participant_ref
 from games.duel.engine import periodic_items
 
 from .helpers import (
@@ -198,6 +198,8 @@ def scenario_player_produced_healing_entity_result_contract() -> bool:
             }
         )
         return {
+            "school": kwargs["school"],
+            "subschool": kwargs["subschool"],
             "hp_damage": 6,
             "absorbed": 4,
             "absorbed_breakdown": [
@@ -219,7 +221,7 @@ def scenario_player_produced_healing_entity_result_contract() -> bool:
     assert twisted["twisted_by_mindgames"] is True
     assert twisted["twisted_hp_damage"] == 6 and twisted["twisted_absorbed"] == 4
     assert twisted["twisted_absorbed_breakdown"] == [{"name": "Test Shield", "amount": 4}]
-    assert "takes 6 damage. 4 absorbed by Test Shield." in twisted["log"]
+    assert "takes 6 Shadow damage. 4 absorbed by Test Shield." in damage_text(twisted["log"])[0]
     assert captured and captured[0]["source"] is paladin and captured[0]["target"] is paladin
     assert captured[0]["target_label"] == paladin_sid
     assert captured[0]["incoming"] == 10
@@ -237,6 +239,8 @@ def scenario_player_produced_healing_entity_result_contract() -> bool:
         10,
         source_name="Kill Command",
         apply_damage=lambda *_args, **_kwargs: {
+            "school": _kwargs["school"],
+            "subschool": _kwargs["subschool"],
             "hp_damage": 0,
             "absorbed": 0,
             "absorbed_breakdown": [],
@@ -292,7 +296,7 @@ def scenario_mindgames_kill_command_entity_conversion() -> bool:
     assert twisted_totals["damage"] == control.combat_totals[hunter_sid]["damage"], "Twisted pet healing must not add ordinary Hunter damage credit"
     assert any(
         f"Mindgames twists {requested} healing from Kill Command into Shadow damage" in line
-        and f"{participant_ref(twisted_sid)}'s Frostsaber ({twisted_saber.id}) takes {requested} damage." in line
+        and f"{participant_ref(twisted_sid)}'s Frostsaber ({twisted_saber.id}) takes {requested} Shadow damage." in line
         for line in _turn_lines(twisted, 2)
     )
     assert not any("damage into healing" in line for line in _turn_lines(twisted, 2))
@@ -308,7 +312,7 @@ def scenario_mindgames_kill_command_entity_conversion() -> bool:
     immune_hp = immune_saber.hp
     submit_turn(immune, "kill_command", _DEF_PASS)
     assert immune_saber.hp == immune_hp
-    assert any("Frostsaber" in line and "is immune and takes 0 damage" in line for line in _turn_lines(immune, 2))
+    assert any("Frostsaber" in line and "is immune and takes 0 Shadow damage" in line for line in _turn_lines(immune, 2))
 
     lethal = make_match("hunter", "warrior", seed=9105)
     lethal_sid, _ = lethal.players
@@ -353,7 +357,7 @@ def scenario_mindgames_direct_healing_pipeline_and_terminal_conversion() -> bool
     assert requested_match is not None
     requested = int(requested_match.group(1))
     assert hp_before - paladin.res.hp == requested - 5
-    assert f"takes {requested - 5} damage. 5 absorbed by Test Shield." in twist_line
+    assert f"takes {requested - 5} Shadow damage. 5 absorbed by Test Shield." in twist_line
     assert absorbed.combat_totals[paladin_sid]["healing"] == 0
     assert absorbed.combat_totals[paladin_sid]["overhealing"] == 0
     assert absorbed.combat_totals[paladin_sid]["damage"] == 0
@@ -373,7 +377,7 @@ def scenario_mindgames_direct_healing_pipeline_and_terminal_conversion() -> bool
     assert immune.combat_totals[immune_sid]["damage"] == 0
     assert any(
         "healing from Holy Light into Shadow damage" in line
-        and "is immune and takes 0 damage" in line
+        and "is immune and takes 0 Shadow damage" in line
         for line in _turn_lines(immune, 1)
     )
 
@@ -421,7 +425,7 @@ def scenario_mindgames_direct_healing_pipeline_and_terminal_conversion() -> bool
     assert sum("healing from Healthstone into Shadow damage" in line for line in shield_lines) == 1
     assert sum(line == "Shield of Vengeance explodes!" for line in shield_lines) == 1
     assert sum(
-        "Shield of Vengeance hits" in line and "Mindgames flips 5 damage into healing" in line
+        "Shield of Vengeance hits" in line and "Mindgames flips 5 Holy damage into healing" in line
         for line in shield_lines
     ) == 1
     assert not any(
@@ -995,7 +999,7 @@ def scenario_mindgames_shield_of_vengeance_converts_each_entity() -> bool:
     nominal_total = sum(
         int(value)
         for line in flip_lines
-        for value in re.findall(r"Mindgames flips (\d+) damage into healing", line)
+        for value in re.findall(r"Mindgames flips (\d+) Holy damage into healing", line)
     )
     assert priest_gained == 18 and pet_gained == 18, "SoV should independently heal the enemy champion and pet for the resolved explosion packet"
     assert effects.absorb_total(priest) == absorb_before, "A Mindgames-converted SoV packet must not consume the champion's absorb"
@@ -1358,7 +1362,7 @@ def scenario_mindgames_ordinary_aoe_converts_each_entity() -> bool:
         (int(nominal), str(label), int(gained))
         for line in flip_lines
         for nominal, label, gained in re.findall(
-            r"Mindgames flips (\d+) damage into healing; (.+?) restores (\d+) HP\.",
+            r"Mindgames flips (\d+) Physical damage into healing; (.+?) restores (\d+) HP\.",
             line,
         )
     ]
@@ -1453,7 +1457,7 @@ def scenario_mindgames_aoe_snapshot_survives_immune_champion() -> bool:
     assert flip_line is not None, \
         "The converted pet packet must log the actual numbered pet"
     nominal = int(
-        re.search(r"Mindgames flips (\d+) damage", flip_line).group(1)
+        re.search(r"Mindgames flips (\d+) Physical damage", flip_line).group(1)
     )
     assert match.combat_totals[hunter_sid]["damage"] == 0, \
         "The immune champion and converted pet packet must credit zero Hunter damage"
@@ -1868,7 +1872,7 @@ def scenario_hunter_rework_phase1_phase2_regression() -> bool:
         warrior.stats["magic_resist"] = 0
         submit_turn(wildfire_match, "wildfire_bomb", _DEF_PASS)
         wildfire_turn = _turn_lines(wildfire_match, 1)
-        assert any("cast Wildfire Bomb" in line and "Roll d8 = 5." in line and "Deals 13 damage." in line for line in wildfire_turn), "Wildfire Bomb direct damage should resolve as Attack 0.7x + d8"
+        assert any("cast Wildfire Bomb" in line and "Roll d8 = 5." in line and "Deals 13 Fire damage." in line for line in wildfire_turn), "Wildfire Bomb direct damage should resolve as Attack 0.7x + d8"
         burn = next((fx for fx in warrior.effects if fx.get("id") == "wildfire_burn"), None)
         assert burn is not None and int(burn.get("tick_damage", 0) or 0) == 9, "Wildfire Burn tick should still use Attack 0.5x + d4"
         assert wildfire_match.state[wildfire_match.players[0]].cooldowns.get("wildfire_bomb") == [7], "Wildfire Bomb should enter an 8-turn cooldown, ticked to 7 after turn end"
@@ -1882,7 +1886,7 @@ def scenario_hunter_rework_phase1_phase2_regression() -> bool:
         normal_warrior.stats["magic_resist"] = 0
         submit_turn(normal_match, "arcane_shot", _DEF_PASS)
         normal_turn = _turn_lines(normal_match, 1)
-        assert any("cast Arcane Shot" in line and "Roll d6 = 4." in line and "Deals 10 damage." in line for line in normal_turn), "Arcane Shot should be castable without Charged Quiver/old proc and use Attack 0.5x + d6"
+        assert any("cast Arcane Shot" in line and "Roll d6 = 4." in line and "Deals 10 Arcane damage." in line for line in normal_turn), "Arcane Shot should be castable without Charged Quiver/old proc and use Attack 0.5x + d6"
         assert normal_hunter.cooldowns.get("arcane_shot") == [2], "Arcane Shot should enter a 3-turn cooldown, ticked to 2 after turn end"
 
         empowered_match = make_match("hunter", "warrior", seed=9103)
@@ -1893,7 +1897,7 @@ def scenario_hunter_rework_phase1_phase2_regression() -> bool:
         effects.apply_effect_by_id(empowered_hunter, "arcane_surge", overrides={"duration": 3})
         submit_turn(empowered_match, "arcane_shot", _DEF_PASS)
         empowered_turn = _turn_lines(empowered_match, 1)
-        assert any("cast Arcane Shot" in line and "Roll d8 = 5." in line and "Empowered by Arcane Surge!" in line and "Deals 17 damage." in line for line in empowered_turn), "Arcane Surge should empower Arcane Shot to Attack 1.0x + d8"
+        assert any("cast Arcane Shot" in line and "Roll d8 = 5." in line and "Empowered by Arcane Surge!" in line and "Deals 17 Arcane damage." in line for line in empowered_turn), "Arcane Surge should empower Arcane Shot to Attack 1.0x + d8"
         assert _log_count(empowered_turn, "Empowered by Arcane Surge!") == 1, "An empowered Arcane Shot should name Arcane Surge exactly once"
         assert not _has_effect(empowered_hunter, "arcane_surge"), "Arcane Surge should be consumed on Arcane Shot use"
 
@@ -1940,7 +1944,7 @@ def scenario_hunter_rework_phase1_phase2_regression() -> bool:
     assert "Cooldown: 8" in duel_html_text and "[Attack (0.7x) + d8] Fire damage" in duel_html_text, "Hunter docs should list Wildfire Bomb's new cooldown and formula"
     assert "Castable whenever off cooldown" in duel_html_text and "[Attack (1.0x) + d8] Arcane damage" in duel_html_text, "Hunter docs should document Arcane Shot normal/empowered behavior"
     assert "Requires the proc from casting Wildfire Bomb" not in duel_html_text and "Charged Quiver" not in duel_html_text, "Hunter docs should remove old Charged Quiver/Arcane Shot proc wording"
-    assert "[Attack (0.4x) + d6] physical damage" in duel_html_text and "[Attack (1.1x) + d6] physical damage" in duel_html_text, "Hunter docs should list Aimed Shot and Raptor Strike nerfed formulas"
+    assert "[Attack (0.4x) + d6] Physical damage" in duel_html_text and "[Attack (1.1x) + d6] Physical damage" in duel_html_text, "Hunter docs should list Aimed Shot and Raptor Strike nerfed formulas"
     return True
 
 
@@ -2569,7 +2573,7 @@ def scenario_shaman_lava_lash_empowered_damage_and_consume() -> bool:
     roll_line = next((line for line in empowered_turn if "Roll d6 =" in line), "")
     dealt_line = next((line for line in empowered_turn if "Deals " in line and "damage" in line), "")
     roll_match = re.search(r"Roll d6 = (\d+)", roll_line)
-    dealt_match = re.search(r"Deals (\d+) damage", dealt_line)
+    dealt_match = re.search(r"Deals (\d+) Fire damage", dealt_line)
     assert roll_match and dealt_match, "Empowered Lava Lash logs should include both d6 roll and dealt damage"
     roll_value = int(roll_match.group(1))
     dealt_value = int(dealt_match.group(1))
@@ -2596,7 +2600,7 @@ def scenario_shaman_lava_lash_empowered_damage_and_consume() -> bool:
     roll_line = next((line for line in flame_dance_turn if "Roll d4 =" in line), "")
     dealt_line = next((line for line in flame_dance_turn if "Deals " in line and "damage" in line), "")
     roll_match = re.search(r"Roll d4 = (\d+)", roll_line)
-    dealt_match = re.search(r"Deals (\d+) damage", dealt_line)
+    dealt_match = re.search(r"Deals (\d+) Fire damage", dealt_line)
     assert roll_match and dealt_match, "Flame Dance empowered logs should include both d4 roll and dealt damage"
     roll_value = int(roll_match.group(1))
     dealt_value = int(dealt_match.group(1))
@@ -2934,7 +2938,7 @@ def scenario_shaman_lightning_bolt_damage_and_shock_resets() -> bool:
     roll_line = next((line for line in turn_lines if "Roll d4 =" in line), "")
     dealt_line = next((line for line in turn_lines if "Deals " in line and "damage" in line), "")
     roll_match = re.search(r"Roll d4 = (\d+)", roll_line)
-    dealt_match = re.search(r"Deals (\d+) damage", dealt_line)
+    dealt_match = re.search(r"Deals (\d+) Nature damage", dealt_line)
     assert roll_match and dealt_match, "Lightning Bolt logs should include both d4 roll and dealt damage"
     assert int(dealt_match.group(1)) == int(shaman.stats["int"] * 0.3 + int(roll_match.group(1))), "Lightning Bolt damage should be [Intellect * 0.3 + d4]"
 
@@ -3033,7 +3037,7 @@ def scenario_paladin_divine_storm_behavior_and_docs() -> bool:
     duel_html = _detect_duel_html_path().read_text()
     assert "Divine Storm" in duel_html and "divine_storm" in duel_html, "duel.html should document Divine Storm and its command"
     assert "Cost: 18 Mana" in duel_html and "Cooldown: 10" in duel_html, "duel.html should document Divine Storm cost and cooldown"
-    assert "up to 3 enemy targets total" in duel_html and "[(Attack x 0.7) + d6] Holy magic damage" in duel_html, "duel.html should document Divine Storm targeting and damage"
+    assert "up to 3 enemy targets total" in duel_html and "[(Attack x 0.7) + d6] Holy damage" in duel_html, "duel.html should document Divine Storm targeting and damage"
     assert ability["name"] == "Divine Storm" and ability["classes"] == ["paladin"]
     assert re.search(r'"Magical Attack": \[[^\]]*"Divine Storm"', duel_html), "Divine Storm docs should be categorized as a magical attack for tooltip/icon metadata"
     assert re.search(r'"AoE": \[[^\]]*"Divine Storm"', duel_html), "Divine Storm docs should be categorized as AoE for tooltip/icon metadata"
@@ -3082,14 +3086,14 @@ def scenario_shield_of_vengeance_explosion_uses_absorbed_amount_for_pets() -> bo
     imp_damage = imp_hp_before - warlock.pets["p2_imp_1"].hp
     turn_lines = _turn_lines(match, 1)
     champion_line = next(
-        (line for line in turn_lines if line == f"Shield of Vengeance hits {participant_ref(warlock_sid)} for {expected_explosion_damage} damage."),
+        (line for line in turn_lines if line == f"Shield of Vengeance hits {participant_ref(warlock_sid)} for {expected_explosion_damage} Holy damage."),
         "",
     )
     imp_line = next(
         (
             line
             for line in turn_lines
-            if line == f"Shield of Vengeance hits {participant_ref(warlock_sid)}'s Imp (imp1) for {expected_explosion_damage} damage."
+            if line == f"Shield of Vengeance hits {participant_ref(warlock_sid)}'s Imp (imp1) for {expected_explosion_damage} Holy damage."
         ),
         "",
     )
@@ -3317,7 +3321,7 @@ def scenario_paladin_empowered_by_scaling_profiles() -> bool:
         expected_verdict = int(paladin.stats["atk"] * 2.0 + 5)
         submit_turn(verdict_match, "final_verdict", _DEF_PASS)
         verdict_turn = _turn_lines(verdict_match, 1)
-        assert any(f"Deals {expected_verdict} damage." in line for line in verdict_turn), "Empowered Final Verdict should deal exactly Attack 2.0x + d8"
+        assert any(f"Deals {expected_verdict} Physical damage." in line for line in verdict_turn), "Empowered Final Verdict should deal exactly Attack 2.0x + d8"
         assert _log_count(verdict_turn, "Empowered by Divine Reckoning!") == 1, "An empowered Final Verdict should name Divine Reckoning exactly once"
         assert not _has_effect(paladin, "paladin_final_verdict_empowered"), "Final Verdict empowerment should be removed after use"
 
@@ -3331,7 +3335,7 @@ def scenario_paladin_empowered_by_scaling_profiles() -> bool:
         expected_strike = int(int(paladin.stats["atk"] * 1.0 + 4) * 1.2)
         submit_turn(strike_match, "crusader_strike", _DEF_PASS)
         strike_turn = _turn_lines(strike_match, 1)
-        assert any(f"Deals {expected_strike} damage." in line for line in strike_turn), "Crusader Strike under Avenging Wrath should deal exactly [Attack 1.0x + d6] * 1.2"
+        assert any(f"Deals {expected_strike} Physical damage." in line for line in strike_turn), "Crusader Strike under Avenging Wrath should deal exactly [Attack 1.0x + d6] * 1.2"
         assert _has_effect(paladin, "avenging_wrath"), "Avenging Wrath should not be consumed by Crusader Strike"
 
         judgment_match = make_match("paladin", "warrior", seed=8603)
@@ -3343,7 +3347,7 @@ def scenario_paladin_empowered_by_scaling_profiles() -> bool:
         expected_judgment = int(int(paladin.stats["atk"] * 1.4 + 4) * 1.2)
         submit_turn(judgment_match, "judgment", _DEF_PASS)
         judgment_turn = _turn_lines(judgment_match, 1)
-        assert any(f"Deals {expected_judgment} damage." in line for line in judgment_turn), "Judgment under Avenging Wrath should deal exactly [Attack 1.4x + d6] * 1.2"
+        assert any(f"Deals {expected_judgment} Holy damage." in line for line in judgment_turn), "Judgment under Avenging Wrath should deal exactly [Attack 1.4x + d6] * 1.2"
         assert _has_effect(paladin, "avenging_wrath"), "Avenging Wrath should not be consumed by Judgment"
 
         # Both abilities carry their own Avenging Wrath scaling override, but the
@@ -3534,7 +3538,7 @@ def scenario_mind_blast_empowered_formula_consume_and_rng_order() -> bool:
         submit_turn(match, "mind_blast", _DEF_PASS)
         turn = _turn_lines(match, 1)
         assert any(
-            "Roll d8 = 5." in line and "Empowered by Mind Flay!" in line and f"Deals {expected} damage." in line
+            "Roll d8 = 5." in line and "Empowered by Mind Flay!" in line and f"Deals {expected} Shadow damage." in line
             for line in turn
         ), "Empowered Mind Blast should deal exactly Intellect 1.3x + d8 with the Mind Flay log"
         assert not any("Roll d6 = 3." in line for line in turn), "The displayed base-roll log line should be replaced by the override roll"
@@ -3661,7 +3665,7 @@ def scenario_lava_surge_and_flame_dance_stack_on_lava_lash() -> bool:
             "Roll d6 = 4." in line
             and "Empowered by Lava Surge!" in line
             and "Empowered by Flame Dance!" in line
-            and f"Deals {expected} damage." in line
+            and f"Deals {expected} Fire damage." in line
             for line in turn
         ), "Lava Surge and Flame Dance should both empower the same Lava Lash cast"
         surge = effects.get_effect(shaman, "lava_surge")

@@ -11,6 +11,14 @@
 
     <style>
       :root {
+        --school-none:     #FFFFFF;
+        --school-physical: #FFFF00;
+        --school-holy:     #FFE680;
+        --school-fire:     #FF8000;
+        --school-nature:   #4DFF4D;
+        --school-frost:    #80FFFF;
+        --school-shadow:   #8080FF;
+        --school-arcane:   #FF80FF;
         --war-col: 400px;
         --combat-log-font: 'Courier New', monospace;
         --pet-col: 170px;
@@ -1258,6 +1266,23 @@
       }
       {% endfor %}
 
+      .log-damage {
+        font-weight: 700;
+        text-shadow: 0 0 1px white, 0 0 0.5em currentColor;
+      }
+
+      .log-damage .n {
+        font-family: 'Cinzel', Georgia, serif;
+        font-weight: 700;
+        font-size: 1.05em;
+        letter-spacing: .02em;
+        line-height: 1;
+      }
+
+      .log-absorb span {
+        color: inherit;
+      }
+
       .log-ability-azzinoth {
         color: #1EFF00;
         font-weight: 700;
@@ -2373,7 +2398,7 @@
             <h4 class="doc-item-name">Wand of Fire</h4>
             <p><span class="stat">Command: <span class="kbd">/item weapon wand_of_fire</span></span></p>
             <p><span class="stat">+6 Intellect</span></p>
-            <p><span class="stat">Passive: Burn enemy for 2 HP/turn on hit</span></p>
+            <p><span class="stat">Passive: On hit, Burn deals 2 Fire damage per turn for 3 turns</span></p>
             <p>Channels destructive flames. Burns enemies with every spell cast.</p>
           </div>
           
@@ -2389,7 +2414,7 @@
             <h4 class="doc-item-name">Steel Daggers</h4>
             <p><span class="stat">Command: <span class="kbd">/item weapon steel_daggers</span></span></p>
             <p><span class="stat">+4 Physical Attack</span></p>
-            <p><span class="stat">Passive: 25% chance to strike again for 40% damage</span></p>
+            <p><span class="stat">Passive: 25% chance to strike again for 40% of the hit as Physical damage</span></p>
             <p>Swift blades favored by rogues. Occasionally delivers a second strike.</p>
           </div>
 
@@ -2405,7 +2430,7 @@
             <h4 class="doc-item-name">Void Blades</h4>
             <p><span class="stat">Command: <span class="kbd">/item weapon void_blades</span></span></p>
             <p><span class="stat">+3 Physical Attack</span> | <span class="stat">+2 Intellect</span></p>
-            <p><span class="stat">Passive: Void Blade triggers extra magic damage (Intellect x0.4 + d4)</span></p>
+            <p><span class="stat">Passive: Void Blade triggers extra Shadow damage (Intellect x0.4 + d4)</span></p>
             <p>Blades attuned to the abyss, calling forth void energy on successful hits.</p>
           </div>
 
@@ -2413,7 +2438,7 @@
             <h4 class="doc-item-name">Thunderfury, Blessed Blade of the Windseeker</h4>
             <p><span class="stat">Command: <span class="kbd">/item weapon thunderfury</span></span></p>
             <p><span class="stat">+8 Physical Attack</span> | <span class="stat">Magic Resist: 1</span></p>
-            <p><span class="stat">Passive: 25% chance on hit to blast the enemy with lightning (Attack x0.5 + d3 magic damage)</span></p>
+            <p><span class="stat">Passive: 25% chance on hit to blast the enemy with lightning (Attack x0.5 + d3 Nature damage)</span></p>
             <p><span class="stat">Passive: 25% chance on hit to heal yourself (Attack x0.5 + d3 HP)</span></p>
             <p>A legendary blade crackling with storms that punish foes and bolster its wielder.</p>
           </div>
@@ -2422,16 +2447,16 @@
             <h4 class="doc-item-name">Dragonwrath, Tarecgosa's Rest</h4>
             <p><span class="stat">Command: <span class="kbd">/item weapon dragonwrath</span></span></p>
             <p><span class="stat">+7 Intellect</span></p>
-            <p><span class="stat">Passive: 20% chance on hit to duplicate offensive spells</span></p>
-            <p>Example: Arcane Barrage deals 3 hits, then Dragonwrath may duplicate the full spell for 3 additional hits.</p>
+            <p><span class="stat">Passive: 20% chance on hit to duplicate offensive spells with their original damage school</span></p>
+            <p>Example: Arcane Barrage deals 3 hits of Arcane damage, then Dragonwrath may duplicate the full spell for 3 additional hits.</p>
           </div>
 
           <div class="doc-item">
             <h4 class="doc-item-name">Twin Blades of Azzinoth</h4>
             <p><span class="stat">Command: <span class="kbd">/item weapon twin_blades_azzinoth</span></span></p>
             <p><span class="stat">+7 Physical Attack</span></p>
-            <p><span class="stat">Passive: 30% chance on successful damaging hit to strike again for 40% of the hit damage</span></p>
-            <p><span class="stat">Active: <span class="kbd">fury_of_azzinoth</span> — 4 strikes (Attack x0.2 + d6 each), heal for total damage dealt.</span></p>
+            <p><span class="stat">Passive: 30% chance on successful damaging hit to strike again for 40% of the hit as Physical damage</span></p>
+            <p><span class="stat">Active: <span class="kbd">fury_of_azzinoth</span> — 4 strikes (Attack x0.2 + d6 Physical damage each), heal for total damage dealt.</span></p>
           </div>
 
           <div class="doc-item">
@@ -2547,7 +2572,7 @@
             <h4>Basic Attack</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Type: Physical</span></p>
             <p><span class="stat">Command: <span class="kbd">basic_attack</span></span></p>
-            <p>Standard melee attack. Damage scales with Attack stat. Roll d4 for power.</p>
+            <p>Standard melee attack. Physical damage scales with Attack stat. Roll d4 for power.</p>
           </div>
 
         </div>
@@ -2558,35 +2583,35 @@
             <h4>Overpower</h4>
             <p><span class="stat">Cost: 0 Rage</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 0</span></p>
             <p><span class="stat">Command: <span class="kbd">overpower</span></span></p>
-            <p>Weapon strike that scales with Attack (0.4x) and d4 power. Generates Rage equal to damage dealt on HP and grants <span class="stat">Onslaught</span> (stackable up to 3, 3 turns). Onslaught increases the next rage-spending damaging ability by 4% per stack and is fully consumed on use.</p>
+            <p>Weapon strike dealing Physical damage that scales with Attack (0.4x) and d4 power. Generates Rage equal to damage dealt on HP and grants <span class="stat">Onslaught</span> (stackable up to 3, 3 turns). Onslaught increases the next rage-spending damaging ability by 4% per stack and is fully consumed on use.</p>
           </div>
 
           <div class="doc-item">
             <h4>Victory Rush</h4>
             <p><span class="stat">Cost: 0 Rage</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 20 (2 charges)</span></p>
             <p><span class="stat">Command: <span class="kbd">victory_rush</span></span></p>
-            <p>Quick strike that scales with Attack (0.5x) and d2 power. Heals for Attack (1.3x) and d8 power on hit and generates 5 Rage.</p>
+            <p>Quick strike dealing Physical damage that scales with Attack (0.5x) and d2 power. Heals for Attack (1.3x) and d8 power on hit and generates 5 Rage.</p>
           </div>
 
           <div class="doc-item">
             <h4>Rampage</h4>
             <p><span class="stat">Cost: 15 Rage</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 0</span></p>
             <p><span class="stat">Command: <span class="kbd">rampage</span></span></p>
-            <p>Rapidly strike twice. Each hit scales with Attack (0.7x) and d4 power.</p>
+            <p>Rapidly strike twice. Each hit deals Physical damage that scales with Attack (0.7x) and d4 power.</p>
           </div>
 
           <div class="doc-item">
             <h4>Mortal Strike</h4>
             <p><span class="stat">Cost: 30 Rage</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 0</span></p>
             <p><span class="stat">Command: <span class="kbd">mortal_strike</span></span></p>
-            <p>Massive blow. Scales with Attack (2.0x) and d6 power.</p>
+            <p>Massive blow. Physical damage scales with Attack (2.0x) and d6 power.</p>
           </div>
 
           <div class="doc-item">
             <h4>Execute</h4>
             <p><span class="stat">Cost: 20 Rage</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 1</span></p>
             <p><span class="stat">Command: <span class="kbd">execute</span></span></p>
-            <p>Finishing strike that can only be used when the enemy is below 20% HP. Scales with Attack (1.5x) and d6 power.</p>
+            <p>Finishing strike that can only be used when the enemy is below 20% HP. Physical damage scales with Attack (1.5x) and d6 power.</p>
           </div>
 
           <div class="doc-item">
@@ -2600,7 +2625,7 @@
             <h4>Dragon Roar</h4>
             <p><span class="stat">Cost: 10 Rage</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 25</span></p>
             <p><span class="stat">Command: <span class="kbd">dragon_roar</span></span></p>
-            <p>Roar ferociously to damage all enemies for [Attack (0.8x) + d6] damage. Dragon Roar skips the accuracy roll, but Earth Shock and Typhoon can still force a miss. On hit, it always critically strikes, ignores Armor, and applies a 4-turn physical bleed, dealing [Attack (0.4x) + d2] damage each turn. It still respects blink-like untargetability. As AoE, it can reveal stealth and destroys Imps when it deals damage.</p>
+            <p>Roar ferociously to hit all enemies for [Attack (0.8x) + d6] Physical damage. Dragon Roar skips the accuracy roll, but Earth Shock and Typhoon can still force a miss. On hit, it always critically strikes, ignores Armor, and applies a 4-turn physical bleed, dealing [Attack (0.4x) + d2] Physical damage each turn. It still respects blink-like untargetability. As AoE, it can reveal stealth and destroys Imps when it deals damage.</p>
           </div>
 
 
@@ -2608,7 +2633,7 @@
             <h4>Cleave</h4>
             <p><span class="stat">Cost: 0 Rage</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 6</span></p>
             <p><span class="stat">Command: <span class="kbd">cleave</span></span></p>
-            <p>A cleaving strike that deals [Attack (0.6x) + d4] damage aiming to hit all enemies within range. Generate the same amount of rage as total damage dealt.</p>
+            <p>A cleaving strike that deals [Attack (0.6x) + d4] Physical damage aiming to hit all enemies within range. Generate the same amount of rage as total damage dealt.</p>
           </div>
           <div class="doc-item">
             <h4>Ignore Pain</h4>
@@ -2624,28 +2649,28 @@
             <h4>Fireball</h4>
             <p><span class="stat">Cost: 10 Mana</span> | <span class="stat">Type: Fire</span> | <span class="stat">Cooldown: 0</span></p>
             <p><span class="stat">Command: <span class="kbd">fireball</span></span></p>
-            <p>Throws a fiery ball to the enemy. Damage scales with Intellect (0.4x) and d6 power. 20% chance to trigger Hot Streak.</p>
+            <p>Throws a fiery ball to the enemy. Fire damage scales with Intellect (0.4x) and d6 power. 20% chance to trigger Hot Streak.</p>
           </div>
 
           <div class="doc-item">
             <h4>Fire Blast</h4>
             <p><span class="stat">Cost: 15 Mana</span> | <span class="stat">Type: Fire</span> | <span class="stat">Cooldown: 8</span></p>
             <p><span class="stat">Command: <span class="kbd">fire_blast</span></span></p>
-            <p>Blast the enemy for Intellect (0.4x) + d4 magic damage. Always triggers Hot Streak on hit.</p>
+            <p>Blast the enemy for Intellect (0.4x) + d4 Fire damage. Always triggers Hot Streak on hit.</p>
           </div>
 
           <div class="doc-item">
             <h4>Arcane Barrage</h4>
             <p><span class="stat">Cost: 15 Mana</span> | <span class="stat">Type: Arcane</span> | <span class="stat">Cooldown: 6</span></p>
             <p><span class="stat">Command: <span class="kbd">arcane_barrage</span></span></p>
-            <p>Launches 3 bolts of arcane energy at the enemy target. Each bolt deals Intellect (0.4x) plus d6 power.</p>
+            <p>Launches 3 bolts of arcane energy at the enemy target. Each bolt deals Intellect (0.4x) plus d6 Arcane damage.</p>
           </div>
 
           <div class="doc-item">
             <h4>Pyroblast</h4>
             <p><span class="stat">Cost: 20 Mana</span> | <span class="stat">Type: Fire</span> | <span class="stat">Cooldown: 0</span></p>
             <p><span class="stat">Command: <span class="kbd">pyroblast</span></span></p>
-            <p>Devastating spell that requires Hot Streak. Scales with Intellect (2.0x) and d10 power.</p>
+            <p>Devastating spell that requires Hot Streak. Fire damage scales with Intellect (2.0x) and d10 power.</p>
             <p>Must be used within the next 2 turns.</p>
           </div>
 
@@ -2712,7 +2737,7 @@
             <h4>Eviscerate</h4>
             <p><span class="stat">Cost: 30 Energy</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 0</span></p>
             <p><span class="stat">Command: <span class="kbd">eviscerate</span></span></p>
-            <p>Heavy strike that scales with Attack (1.2x) and d10 power.</p>
+            <p>Heavy strike dealing Physical damage that scales with Attack (1.2x) and d10 power.</p>
           </div>
 
           <div class="doc-item">
@@ -2733,14 +2758,14 @@
             <h4>Shadowstrike</h4>
             <p><span class="stat">Cost: 15 Energy</span> | <span class="stat">Type: Physical</span></p>
             <p><span class="stat">Command: <span class="kbd">shadowstrike</span></span></p>
-            <p>Quick strike that scales with Attack (0.5x) and d6 power. While stealthed, it scales with Attack (1.3x) and d8 power. 20% chance to proc Ambush when not stealthed, and 100% chance when stealthed.</p>
+            <p>Quick strike dealing Physical damage that scales with Attack (0.5x) and d6 power. While stealthed, it scales with Attack (1.3x) and d8 power. 20% chance to proc Ambush when not stealthed, and 100% chance when stealthed.</p>
           </div>
 
           <div class="doc-item">
             <h4>Ambush</h4>
             <p><span class="stat">Cost: 15 Energy</span> | <span class="stat">Type: Physical</span></p>
             <p><span class="stat">Command: <span class="kbd">ambush</span></span></p>
-            <p>Powerful strike only usable after an Ambush proc. Scales with Attack (1.7x) and d6 power. Ambush expires if not used on your next turn.</p>
+            <p>Powerful strike only usable after an Ambush proc. Physical damage scales with Attack (1.7x) and d6 power. Ambush expires if not used on your next turn.</p>
           </div>
 
         </div>
@@ -2757,13 +2782,13 @@
               <h4>Maul</h4>
               <p><span class="stat">Cost: 0 Rage</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 0</span></p>
               <p><span class="stat">Command: <span class="kbd">maul</span></span></p>
-              <p>Attack (0.3x) + d4. Generates Rage equal to 3x damage dealt.</p>
+              <p>Attack (0.3x) + d4 Physical damage. Generates Rage equal to 3x damage dealt.</p>
             </div>
             <div class="doc-item">
               <h4>Swipe</h4>
               <p><span class="stat">Cost: 5 Rage</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 10</span></p>
               <p><span class="stat">Command: <span class="kbd">swipe</span></span></p>
-              <p>AOE Attack (0.5x) + d8. Can hit stealthed targets.</p>
+              <p>AOE Attack (0.5x) + d8 Physical damage. Can hit stealthed targets.</p>
             </div>
             <div class="doc-item">
               <h4>Frenzied Regeneration</h4>
@@ -2794,19 +2819,19 @@
               <h4>Claw</h4>
               <p><span class="stat">Cost: 10 Energy</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 0</span></p>
               <p><span class="stat">Command: <span class="kbd">claw</span></span></p>
-              <p>Attack (1.0x) + d4. 25% chance to enable Rip.</p>
+              <p>Attack (1.0x) + d4 Physical damage. 25% chance to enable Rip.</p>
             </div>
             <div class="doc-item">
               <h4>Shred</h4>
               <p><span class="stat">Cost: 15 Energy</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 2</span></p>
               <p><span class="stat">Command: <span class="kbd">shred</span></span></p>
-              <p>Attack (1.5x) + d4.</p>
+              <p>Attack (1.5x) + d4 Physical damage.</p>
             </div>
             <div class="doc-item">
               <h4>Rip</h4>
               <p><span class="stat">Cost: 0 Energy</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 0</span></p>
               <p><span class="stat">Command: <span class="kbd">rip</span></span></p>
-              <p>Requires Rip proc. Attack (2.0x) + d8 and restores 5 Energy.</p>
+              <p>Requires Rip proc. Deals Attack (2.0x) + d8 Physical damage and restores 5 Energy.</p>
             </div>
             <div class="doc-item">
               <h4>Maim</h4>
@@ -2832,13 +2857,13 @@
               <h4>Wrath</h4>
               <p><span class="stat">Cost: 15 Mana</span> | <span class="stat">Type: Nature</span> | <span class="stat">Cooldown: 0</span></p>
               <p><span class="stat">Command: <span class="kbd">wrath</span></span></p>
-              <p>Intellect (1.0x) + d6. 25% chance to enable Starfire.</p>
+              <p>Intellect (1.0x) + d6 Nature damage. 25% chance to enable Starfire.</p>
             </div>
             <div class="doc-item">
               <h4>Starfire</h4>
               <p><span class="stat">Cost: 20 Mana</span> | <span class="stat">Type: Arcane</span> | <span class="stat">Cooldown: 0</span></p>
               <p><span class="stat">Command: <span class="kbd">starfire</span></span></p>
-              <p>Requires Starfire proc. Intellect (2.0x) + d6.</p>
+              <p>Requires Starfire proc. Intellect (2.0x) + d6 Arcane damage.</p>
             </div>
             <div class="doc-item">
               <h4>Cyclone</h4>
@@ -2889,25 +2914,25 @@
             <h4>Agony</h4>
             <p><span class="stat">Cost: 20 Mana</span> | <span class="stat">Cooldown: 20</span></p>
             <p><span class="stat">Command: <span class="kbd">agony</span></span></p>
-            <p>Inflicts Agony for 10 turns. Deals increasing magical DoT damage from 1 up to 10. Not dispellable and not stackable. Agony ignores Magic Resist and Damage Reductions.</p>
+            <p>Inflicts Agony for 10 turns. Deals increasing Shadow damage from 1 up to 10 per turn. Not dispellable and not stackable. Agony ignores Magic Resist and Damage Reductions.</p>
           </div>
           <div class="doc-item">
             <h4>Corruption</h4>
             <p><span class="stat">Cost: 10 Mana</span> | <span class="stat">Cooldown: 8</span></p>
             <p><span class="stat">Command: <span class="kbd">corruption</span></span></p>
-            <p>Magical DoT over 8 turns. Deals [Intellect (0.2x) + d4] damage per turn and refreshes (no stacking).</p>
+            <p>Magical DoT over 8 turns. Deals [Intellect (0.2x) + d4] Shadow damage per turn and refreshes (no stacking).</p>
           </div>
           <div class="doc-item">
             <h4>Unstable Affliction</h4>
             <p><span class="stat">Cost: 20 Mana</span> | <span class="stat">Cooldown: 10</span></p>
             <p><span class="stat">Command: <span class="kbd">unstable_affliction</span></span></p>
-            <p>Magical DoT over 10 turns. Deals [Intellect (0.3x) + d6] damage per turn and refreshes (no stacking).</p>
+            <p>Magical DoT over 10 turns. Deals [Intellect (0.3x) + d6] Shadow damage per turn and refreshes (no stacking).</p>
           </div>
           <div class="doc-item">
             <h4>Drain Life</h4>
             <p><span class="stat">Cost: 5 Mana</span> | <span class="stat">Cooldown: 3</span></p>
             <p><span class="stat">Command: <span class="kbd">drain_life</span></span></p>
-            <p>Deals magical damage [(Intellect x 0.8) + d6] and heals for damage dealt.</p>
+            <p>Deals Shadow damage [(Intellect x 0.8) + d6] and heals for damage dealt.</p>
           </div>
           <div class="doc-item">
             <h4>Healthstone</h4>
@@ -2938,7 +2963,7 @@
             <p><span class="stat">Cost: 10 Mana</span> | <span class="stat">Cooldown: 3</span></p>
             <p><span class="stat">Command: <span class="kbd">summon_imp</span></span></p>
             <p><span class="stat">HP: 5</span> | <span class="stat">Mana: 10</span> | <span class="stat">Attack: 1</span> | <span class="stat">Intellect: 5</span> | <span class="stat">Defence: 5</span></p>
-            <p>Summon up to 3 Imps. Each Imp spends 3 of its own Mana to cast Firebolt at the end of the turn, dealing [Intellect (0.7x) + d4] magic (Fire) damage.</p>
+            <p>Summon up to 3 Imps. Each Imp spends 3 of its own Mana to cast Firebolt at the end of the turn, dealing [Intellect (0.7x) + d4] Fire damage.</p>
           </div>
           <div class="doc-item">
             <h4>Demonic Gateway</h4>
@@ -2966,25 +2991,25 @@
             <h4>Crusader Strike</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 0</span></p>
             <p><span class="stat">Command: <span class="kbd">crusader_strike</span></span></p>
-            <p>Deals physical damage [(Attack x 0.4) + d6] and generates 5 Mana. 30% chance to empower Final Verdict.</p>
+            <p>Deals Physical damage [(Attack x 0.4) + d6] and generates 5 Mana. 30% chance to empower Final Verdict.</p>
           </div>
           <div class="doc-item">
             <h4>Judgment</h4>
             <p><span class="stat">Cost: 5 Mana</span> | <span class="stat">Cooldown: 3</span></p>
             <p><span class="stat">Command: <span class="kbd">judgment</span></span></p>
-            <p>Judges the enemy and deals [(Attack x 1.0) + d6] magic damage.</p>
+            <p>Judges the enemy and deals [(Attack x 1.0) + d6] Holy damage.</p>
           </div>
           <div class="doc-item">
             <h4>Final Verdict</h4>
             <p><span class="stat">Cost: 10 Mana</span> | <span class="stat">Cooldown: 6</span></p>
             <p><span class="stat">Command: <span class="kbd">final_verdict</span></span></p>
-            <p>Deals physical damage [(Attack x 1.1) + d8]. If empowered, deals [(Attack x 2.0) + d8] once.</p>
+            <p>Deals Physical damage [(Attack x 1.1) + d8]. If empowered, deals [(Attack x 2.0) + d8] Physical damage once.</p>
           </div>
           <div class="doc-item">
             <h4>Divine Storm</h4>
             <p><span class="stat">Cost: 18 Mana</span> | <span class="stat">Type: Holy</span> | <span class="stat">Cooldown: 10</span></p>
             <p><span class="stat">Command: <span class="kbd">divine_storm</span></span></p>
-            <p>Unleashes a divine storm, hitting up to 3 enemy targets total (enemy champion plus enemy pets) for [(Attack x 0.7) + d6] Holy magic damage.</p>
+            <p>Unleashes a divine storm, hitting up to 3 enemy targets total (enemy champion plus enemy pets) for [(Attack x 0.7) + d6] Holy damage.</p>
           </div>
           <div class="doc-item">
             <h4>Holy Light</h4>
@@ -3008,7 +3033,7 @@
             <h4>Shield of Vengeance</h4>
             <p><span class="stat">Cost: 10 Mana</span> | <span class="stat">Cooldown: 15</span></p>
             <p><span class="stat">Command: <span class="kbd">shield_of_vengeance</span></span></p>
-            <p>Gain an absorb shield for 3 turns [(Attack x 0.8) + d6]. On expiry or full consume, explodes for absorbed total as AoE Holy magic damage. Its cooldown can be reset by Lay on Hands or Avenging Wrath.</p>
+            <p>Gain an absorb shield for 3 turns [(Attack x 0.8) + d6]. On expiry or full consume, explodes for absorbed total as AoE Holy damage. Its cooldown can be reset by Lay on Hands or Avenging Wrath.</p>
           </div>
           <div class="doc-item">
             <h4>Lay on Hands</h4>
@@ -3036,31 +3061,31 @@
             <h4>Mind Flay</h4>
             <p><span class="stat">Cost: 5 Mana</span> | <span class="stat">Cooldown: 0</span></p>
             <p><span class="stat">Command: <span class="kbd">mind_flay</span></span></p>
-            <p>Deals [Intellect (0.4x) + d4] magic damage. 40% chance to empower your next Mind Blast.</p>
+            <p>Deals [Intellect (0.4x) + d4] Shadow damage. 40% chance to empower your next Mind Blast.</p>
           </div>
           <div class="doc-item">
             <h4>Mind Blast</h4>
             <p><span class="stat">Cost: 15 Mana</span> | <span class="stat">Cooldown: 3</span></p>
             <p><span class="stat">Command: <span class="kbd">mind_blast</span></span></p>
-            <p>Deals [Intellect (0.9x) + d6] magic damage, or [Intellect (1.3x) + d8] while empowered. 40% chance to grant Shadowy Insight.</p>
+            <p>Deals [Intellect (0.9x) + d6] Shadow damage, or [Intellect (1.3x) + d8] Shadow damage while empowered. 40% chance to grant Shadowy Insight.</p>
           </div>
           <div class="doc-item">
             <h4>Vampiric Touch</h4>
             <p><span class="stat">Cost: 12 Mana</span> | <span class="stat">Cooldown: 8</span></p>
             <p><span class="stat">Command: <span class="kbd">vampiric_touch</span></span></p>
-            <p>Applies a 6-turn magical DoT for [Intellect (0.3x) + d6] damage per turn. Priest heals for 40% of tick damage dealt.</p>
+            <p>Applies a 6-turn magical DoT for [Intellect (0.3x) + d6] Shadow damage per turn. Priest heals for 40% of tick damage dealt.</p>
           </div>
           <div class="doc-item">
             <h4>Devouring Plague</h4>
             <p><span class="stat">Cost: 25 Mana</span> | <span class="stat">Cooldown: 0</span></p>
             <p><span class="stat">Command: <span class="kbd">devouring_plague</span></span></p>
-            <p>Requires Shadowy Insight. Applies a 7-turn magical DoT for [Intellect (0.4x) + d4] damage per turn and heals for 100% of tick damage dealt.</p>
+            <p>Requires Shadowy Insight. Applies a 7-turn magical DoT for [Intellect (0.4x) + d4] Shadow damage per turn and heals for 100% of tick damage dealt.</p>
           </div>
           <div class="doc-item">
             <h4>Penance</h4>
             <p><span class="stat">Cost: 12 Mana</span> | <span class="stat">Cooldown: 8 (shared)</span></p>
             <p><span class="stat">Commands: <span class="kbd">penance</span>, <span class="kbd">penance_self</span></span></p>
-            <p>3 hits per cast. Penance deals [Intellect (0.4x) + d4] magic damage per hit; Penance (Self) heals [Intellect (0.4x) + d4] per hit. If Clarity of Mind is active, consumes 1 stack total per cast to increase final damage/healing by 40%.</p>
+            <p>3 hits per cast. Penance deals [Intellect (0.4x) + d4] Holy damage per hit; Penance (Self) heals [Intellect (0.4x) + d4] per hit. If Clarity of Mind is active, consumes 1 stack total per cast to increase final damage/healing by 40%.</p>
           </div>
           <div class="doc-item">
             <h4>Flash Heal</h4>
@@ -3096,14 +3121,14 @@
             <h4>Shadow Word: Death</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 5</span></p>
             <p><span class="stat">Command: <span class="kbd">death</span></span></p>
-            <p>Deals [Intellect (1.0x) + d6] magic damage. If target HP is below 20%, damage is doubled.</p>
+            <p>Deals [Intellect (1.0x) + d6] Shadow damage. If target HP is below 20%, damage is doubled. If the target survives, you take the HP damage dealt as Shadow backlash damage.</p>
           </div>
           <div class="doc-item">
             <h4>Shadowfiend</h4>
             <p><span class="stat">Cost: 20 Mana</span> | <span class="stat">Cooldown: 50</span></p>
             <p><span class="stat">Command: <span class="kbd">shadowfiend</span></span></p>
             <p><span class="stat">HP: 20</span> | <span class="stat">Attack: 8</span> | <span class="stat">Intellect: 0</span> | <span class="stat">Defence: 8</span></p>
-            <p>Summons a Shadowfiend for 5 turns. It melees each turn for [Attack (1.0x) + d4] physical damage and restores 13 mana to the Priest when the hit lands.</p>
+            <p>Summons a Shadowfiend for 5 turns. It melees each turn for [Attack (1.0x) + d4] Physical damage and restores 13 mana to the Priest when the hit lands.</p>
           </div>
         </div>
 
@@ -3113,7 +3138,7 @@
             <h4>Wildfire Bomb</h4>
             <p><span class="stat">Cost: 10 Mana</span> | <span class="stat">Type: Fire</span> | <span class="stat">Cooldown: 8</span></p>
             <p><span class="stat">Command: <span class="kbd">wildfire_bomb</span></span></p>
-            <p>Deals [Attack (0.7x) + d8] Fire damage, applies a 2-turn Wildfire Burn, and grants <span class="stat">Arcane Surge</span> for 3 turns.</p>
+            <p>Deals [Attack (0.7x) + d8] Fire damage, applies Wildfire Burn for [Attack (0.5x) + d4] Fire damage per turn for 2 turns, and grants <span class="stat">Arcane Surge</span> for 3 turns.</p>
           </div>
           <div class="doc-item">
             <h4>Arcane Shot</h4>
@@ -3149,13 +3174,13 @@
             <h4>Aimed Shot</h4>
             <p><span class="stat">Cost: 5 Mana</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 0</span></p>
             <p><span class="stat">Command: <span class="kbd">aimed_shot</span></span></p>
-            <p>Deals [Attack (0.4x) + d6] physical damage. On hit, it has a 50% chance to restore 5 mana and a 50% chance to enable <span class="stat">Raptor Strike</span>.</p>
+            <p>Deals [Attack (0.4x) + d6] Physical damage. On hit, it has a 50% chance to restore 5 mana and a 50% chance to enable <span class="stat">Raptor Strike</span>.</p>
           </div>
           <div class="doc-item">
             <h4>Raptor Strike</h4>
             <p><span class="stat">Cost: 8 Mana</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 8</span></p>
             <p><span class="stat">Command: <span class="kbd">raptor_strike</span></span></p>
-            <p>Requires the proc from casting Aimed Shot. Proc expires if not used on the very next turn. Deals [Attack (1.1x) + d6] physical damage and forces the active pet to use its special attack this turn.</p>
+            <p>Requires the proc from casting Aimed Shot. Proc expires if not used on the very next turn. Deals [Attack (1.1x) + d6] Physical damage and forces the active pet to use its special attack this turn.</p>
           </div>
 
           <div class="doc-item">
@@ -3168,7 +3193,7 @@
             <h4>Multi-Shot</h4>
             <p><span class="stat">Cost: 4 Mana</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 7</span></p>
             <p><span class="stat">Command: <span class="kbd">multi_shot</span></span></p>
-            <p>Deals [Attack (1.3x) + d4] physical damage to the enemy champion and all enemy pets/adds.</p>
+            <p>Deals [Attack (1.3x) + d4] Physical damage to the enemy champion and all enemy pets/adds.</p>
           </div>
           <div class="doc-item">
             <h4>Companion Calls</h4>
@@ -3180,21 +3205,21 @@
             <h4>Frostsaber</h4>
             <p><span class="stat">Command: <span class="kbd">call_saber</span></span></p>
             <p><span class="stat">HP: 20</span> | <span class="stat">Energy: 30</span> | <span class="stat">Attack: 6</span> | <span class="stat">Intellect: 2</span> | <span class="stat">Defence: 3</span></p>
-            <p><span class="stat">Basic Attack:</span> [Attack (1.0x) + d4] physical damage.</p>
-            <p><span class="stat">Special — Bite:</span> Costs 20 Energy; 30% chance each pet phase, or forced by <span class="stat">Raptor Strike</span> / <span class="stat">Kill Command</span>, to deal [Attack (2.0x) + d6] physical damage.</p>
+            <p><span class="stat">Basic Attack:</span> [Attack (1.0x) + d4] Physical damage.</p>
+            <p><span class="stat">Special — Bite:</span> Costs 20 Energy; 30% chance each pet phase, or forced by <span class="stat">Raptor Strike</span> / <span class="stat">Kill Command</span>, to deal [Attack (2.0x) + d6] Physical damage.</p>
           </div>
           <div class="doc-item">
             <h4>Emerald Serpent</h4>
             <p><span class="stat">Command: <span class="kbd">call_serpent</span></span></p>
             <p><span class="stat">HP: 15</span> | <span class="stat">Mana: 40</span> | <span class="stat">Attack: 4</span> | <span class="stat">Intellect: 10</span> | <span class="stat">Defence: 3</span></p>
-            <p><span class="stat">Basic Attack:</span> [Attack (1.0x) + d4] physical damage.</p>
-            <p><span class="stat">Special — Lightning Breath:</span> Costs 15 Mana; 30% chance each pet phase, or forced by <span class="stat">Raptor Strike</span> / <span class="stat">Kill Command</span>, to deal [Intellect (1.5x) + d6] magic (Nature) damage and heal both the serpent and Hunter for 50% of actual HP damage dealt.</p>
+            <p><span class="stat">Basic Attack:</span> [Attack (1.0x) + d4] Physical damage.</p>
+            <p><span class="stat">Special — Lightning Breath:</span> Costs 15 Mana; 30% chance each pet phase, or forced by <span class="stat">Raptor Strike</span> / <span class="stat">Kill Command</span>, to deal [Intellect (1.5x) + d6] Nature damage and heal both the serpent and Hunter for 50% of actual HP damage dealt.</p>
           </div>
           <div class="doc-item">
             <h4>Barrens Boar</h4>
             <p><span class="stat">Command: <span class="kbd">call_boar</span></span></p>
             <p><span class="stat">HP: 30</span> | <span class="stat">Attack: 4</span> | <span class="stat">Intellect: 0</span> | <span class="stat">Defence: 10</span></p>
-            <p><span class="stat">Basic Attack:</span> [Attack (1.0x) + d6] physical damage and grants 5 Rage.</p>
+            <p><span class="stat">Basic Attack:</span> [Attack (1.0x) + d6] Physical damage and grants 5 Rage.</p>
             <p><span class="stat">Special — Blocking Defence:</span> Costs 5 Rage; 30% chance before actions, or forced by <span class="stat">Raptor Strike</span> / <span class="stat">Kill Command</span>, to redirect incoming single-target attacks, spells, and crowd control from the Hunter to the boar for the current turn. A newly summoned boar starts with no Rage and cannot use Blocking Defence until it has attacked.</p>
           </div>
         </div>
@@ -3229,7 +3254,7 @@
             <h4>Lava Lash</h4>
             <p><span class="stat">Cost: 5 Mana</span> | <span class="stat">Type: Fire</span> | <span class="stat">Cooldown: 0</span></p>
             <p><span class="stat">Command: <span class="kbd">lava_lash</span></span></p>
-            <p>Deals [Intellect (0.2x) + d4] Fire damage. While <span class="stat">Lava Surge</span> is active, Lava Lash is empowered to [Intellect (1.5x) + d6], then consumes Lava Surge.</p>
+            <p>Deals [Intellect (0.2x) + d4] Fire damage. While <span class="stat">Lava Surge</span> is active, Lava Lash is empowered to [Intellect (1.5x) + d6] Fire damage, then consumes Lava Surge.</p>
           </div>
           <div class="doc-item">
             <h4>Chain Lightning</h4>
@@ -3275,19 +3300,19 @@
             <h4>Astral Explosion</h4>
             <p><span class="stat">Cost: 15 Mana</span> | <span class="stat">Type: Arcane</span> | <span class="stat">Cooldown: 20</span></p>
             <p><span class="stat">Command: <span class="kbd">astral_explosion</span></span></p>
-            <p>Consumes all absorb shield and splits that total damage across enemy pets only.</p>
+            <p>Consumes all absorb shield and splits that total as Arcane damage across enemy pets only.</p>
           </div>
         </div>
 
         <h3>Combat Mechanics</h3>
         <div class="doc-content">
-          <p><strong>Damage Types:</strong> Physical damage is reduced by DEF + Armor. Magic damage is reduced by DEF + Magic Resist.</p>
+          <p><strong>Damage Types:</strong> Physical damage is reduced by DEF + Armor. Magical damage (Holy, Fire, Nature, Frost, Shadow or Arcane) is normally reduced by DEF + Magic Resist + the matching school resistance.</p>
           
           <p><strong>Critical Hits:</strong> Each class has a crit chance. Critical hits deal 150% damage.</p>
           
           <p><strong>Accuracy & Evasion:</strong> Attacks can miss based on attacker's Accuracy vs defender's Evasion. The <span class="stat">Evasion</span> cooldown specifically forces misses only against single-target physical damage abilities.</p>
           
-          <p><strong>Damage over Time (DoT):</strong> DoTs are typed by school. Burn is a magical, dispellable DoT that deals damage at the end of each turn and refreshes instead of stacking. Physical bleeds/poisons are not removed by magical dispels.</p>
+          <p><strong>Damage over Time (DoT):</strong> DoTs are typed by school. Burn is a magical, dispellable DoT that deals Fire damage at the end of each turn and refreshes instead of stacking. Physical bleeds/poisons are not removed by magical dispels.</p>
           
           <p><strong>Passive Healing:</strong> Spirit Light Sword and Staff of Immortality heal automatically at turn end.</p>
           
@@ -4358,7 +4383,9 @@
           return applyFxTokensToHtml(`<span class="logLineExecute">${renderTextWithFxTags(textWithoutFx)}</span>`, fxTokens);
         }
 
-        let output = escapeHtml(textWithoutFx);
+        // Keep shield tooltips, but let absorption notes inherit the line color.
+        let output = escapeHtml(textWithoutFx).replace(/\b\d+ absorbed by [^.)\n]+/g,
+          '<span class="log-absorb">$&</span>');
         output = output.replace(classPattern, name =>
           `<span class="log-class-${classIdsByName.get(name)}">${name}</span>`);
         for (const [pattern, id] of abilityPatterns) {
@@ -4458,7 +4485,31 @@
         disposeLegendaryFx(entry);
       }
 
-      function appendLine(msg, cls = "") {
+      const damageSchools = new Set(["none", "physical", "holy", "fire", "nature", "frost", "shadow", "arcane"]);
+
+      function renderDamageLine(msg, ranges) {
+        if (!Array.isArray(ranges) || !ranges.length) return highlightLogLine(msg);
+        // Server offsets count Unicode code points, including any leading emoji.
+        const chars = Array.from(msg);
+        let cursor = 0;
+        let text = "";
+        const spans = [];
+        for (const range of ranges) {
+          if (!Array.isArray(range)) continue;
+          const [start, end, school] = range;
+          if (!damageSchools.has(school) || !Number.isInteger(start) || !Number.isInteger(end)
+              || start < cursor || end <= start || end > chars.length) continue;
+          const phrase = escapeHtml(chars.slice(start, end).join(""))
+            .replace(/^\d+/, '<span class="n">$&</span>');
+          text += chars.slice(cursor, start).join("") + "\ue002" + spans.length + "\ue003";
+          spans.push('<span class="log-damage" style="color:var(--school-' + school + ')">' + phrase + '</span>');
+          cursor = end;
+        }
+        return highlightLogLine(text + chars.slice(cursor).join(""))
+          .replace(/\ue002(\d+)\ue003/g, (token, index) => spans[index] ?? token);
+      }
+
+      function appendLine(msg, cls = "", ranges) {
         const line = document.createElement("div");
         const classes = ['log-line'];
         if (cls) {
@@ -4505,7 +4556,7 @@
           classes.push("logLineOutcome");
         }
         line.className = classes.join(" ");
-        line.innerHTML = stampPetTips(stampAbilityTips(highlightLogLine(msg)));
+        line.innerHTML = stampPetTips(stampAbilityTips(renderDamageLine(msg, ranges)));
         const following = nearHistoryBottom(logDiv);
         logDiv.appendChild(line);
         initLegendaryFx(line);
@@ -4598,7 +4649,8 @@
         }
         if (start <= lastLogLength + 1) {
           while (lastLogLength < latest) {
-            appendLine(log[lastLogLength + 1 - start], "logLineTurn");
+            const index = lastLogLength + 1 - start;
+            appendLine(log[index], "logLineTurn", data.log_damage?.[index]);
             lastLogLength++;
           }
         }
@@ -5315,7 +5367,7 @@
           meta: "Weapon — Legendary",
           stats: "+8 Physical Attack  |  Magic Resist: 1",
           lines: [
-            { type: "passive", text: "25% chance on hit to blast the enemy with lightning (Attack x0.5 + d3 magic damage)" },
+            { type: "passive", text: "25% chance on hit to blast the enemy with lightning (Attack x0.5 + d3 Nature damage)" },
             { type: "passive", text: "25% chance on hit to heal yourself (Attack x0.5 + d3 HP)" },
           ],
           flavor: "A legendary blade crackling with storms that punish foes and bolster its wielder.",
@@ -5325,7 +5377,7 @@
           meta: "Weapon — Legendary",
           stats: "+7 Intellect",
           lines: [
-            { type: "passive", text: "20% chance on hit to duplicate offensive spells" },
+            { type: "passive", text: "20% chance on hit to duplicate offensive spells with their original damage school" },
           ],
           flavor: "The staff of Tarecgosa, bound to the will of the Blue Dragonflight. Arcane power given form.",
         },
@@ -5334,8 +5386,8 @@
           meta: "Weapon — Legendary",
           stats: "+7 Physical Attack",
           lines: [
-            { type: "active",  text: "Fury of Azzinoth — 4 strikes (Attack x0.2 + d6 each), heal for total damage dealt." },
-            { type: "passive", text: "30% chance on successful damaging hit to strike again for 40% of the hit damage" },
+            { type: "active",  text: "Fury of Azzinoth — 4 strikes (Attack x0.2 + d6 Physical damage each), heal for total damage dealt." },
+            { type: "passive", text: "30% chance on successful damaging hit to strike again for 40% of the hit as Physical damage" },
           ],
           flavor: "Demonic warglaives torn from Azzinoth himself. Fel energy courses through every strike.",
         },
@@ -5354,7 +5406,7 @@
           meta: "Weapon — Epic",
           stats: "+3 Physical Attack  |  +2 Intellect",
           lines: [
-            { type: "passive", text: "Void Blade triggers extra magic damage (Intellect x0.4 + d4)" },
+            { type: "passive", text: "Void Blade triggers extra Shadow damage (Intellect x0.4 + d4)" },
           ],
           flavor: "Blades attuned to the abyss, calling forth void energy on successful hits.",
         },
@@ -5467,7 +5519,7 @@
           meta: "Weapon — Uncommon",
           stats: "+6 Intellect",
           lines: [
-            { type: "passive", text: "Burn enemy for 2 HP/turn on hit" },
+            { type: "passive", text: "On hit, Burn deals 2 Fire damage per turn for 3 turns" },
           ],
           flavor: "Channels destructive flames. Burns enemies with every spell cast.",
         },
@@ -5483,7 +5535,7 @@
           meta: "Weapon — Uncommon",
           stats: "+4 Physical Attack",
           lines: [
-            { type: "passive", text: "25% chance to strike again for 40% damage" },
+            { type: "passive", text: "25% chance to strike again for 40% of the hit as Physical damage" },
           ],
           flavor: "Swift blades favored by rogues. Occasionally delivers a second strike.",
         },

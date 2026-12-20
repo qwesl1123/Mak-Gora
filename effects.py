@@ -200,6 +200,7 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "duration": 3,
         "category": "dot",
         "school": "magical",
+        "subschool": "fire",
         "dispellable": True,
         "tick_damage": 1,
         "tags": ["dot"],
@@ -1128,13 +1129,14 @@ _EFFECT_PANEL_DISPLAY_NAMES: Dict[str, str] = {
 }
 
 _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
-    "Rending Roar": "Bleed inflicted by Dragon Roar.",
+    "Rending Roar": "Dragon Roar bleed deals Physical damage each turn.",
     "Astral Surge": "Able to cast Starfire (if not on cooldown).",
     "Divine Reckoning": "Final Verdict empowered.",
     "Mind Assault": "Mind Blast empowered.",
     "Arcane Surge": "Arcane Shot empowered.",
     "Killing Frenzy": "Able to cast Raptor Strike (if not on cooldown).",
-    "Fire Burn": "Damage over time every turn.",
+    "Fire Burn": "Deals Fire damage each turn.",
+    "Wildfire Burn": "Deals Fire damage each turn.",
     "Ring of Ice": "Frozen and cannot act. Breaks on damage.",
     "Crusader's Might": "Next offensive ability deals 20% more damage.",
     "Hot Streak": "Able to cast Pyroblast (if not on cooldown).",
@@ -1156,15 +1158,15 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Cyclone": "Cycloned, cannot act, and cannot take damage or healing.",
     "Typhoon": "Blasted away by Typhoon, and outgoing attacks will miss.",
     "Regrowth": "Healing over time (can be dispelled).",
-    "Agony": "Damage over time every turn.",
-    "Corruption": "Damage over time every turn (can be dispelled).",
-    "Unstable Affliction": "Damage over time every turn (can be dispelled).",
+    "Agony": "Deals Shadow damage each turn.",
+    "Corruption": "Deals Shadow damage each turn (can be dispelled).",
+    "Unstable Affliction": "Deals Shadow damage each turn (can be dispelled).",
     "Dark Pact": "Absorb shield (can be dispelled).",
     "Unending Resolve": "Immune to all damage (can be dispelled).",
     "Fear": "Feared and cannot act. Breaks on damage.",
     "Hammer of Justice": "Stunned and cannot act.",
     "Divine Shield": "Immune to all damage (can be dispelled).",
-    "Shield of Vengeance": "Absorb shield that deals damage when it explodes.",
+    "Shield of Vengeance": "Absorb shield that deals Holy damage when it explodes.",
     "Avenging Wrath": "Increases outgoing damage by 20%. Also empowers Crusader Strike and Judgment.",
     "Power Word: Shield": "Absorb shield (can be dispelled).",
     "Clarity of Mind": "Next Flash Heal or Penance increased by 40%.",
@@ -1177,11 +1179,11 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Ancestral Guidance Shield": "Absorb shield (can be dispelled).",
     "Astral Shield": "Absorb shield (can be dispelled).",
     "Capacitor Totem Discharge": "Stunned and cannot act.",
-    "Vampiric Touch": "Damage over time every turn.",
-    "Devouring Plague": "Damage over time every turn.",
+    "Vampiric Touch": "Deals Shadow damage each turn.",
+    "Devouring Plague": "Deals Shadow damage each turn.",
     "Shadowy Insight": "Able to cast Devouring Plague (if not on cooldown).",
     "Pain Suppression": "Reduces all incoming damage by 40%.",
-    "Mindgames": "Flips damage into healing and healing into self-damage.",
+    "Mindgames": "Flips damage into healing and healing into Shadow damage.",
     "Psychic Scream": "Feared and cannot act.",
     "Aspect of the Turtle": "Incoming crowd control, single-target attacks, and spells will miss. Incoming damage is reduced by 30%. The Hunter cannot attack for the duration.",
     "Freezing Trap": "Frozen and cannot act. Breaks on damage.",
@@ -1911,6 +1913,7 @@ def apply_burn(
         if effect.get("id") == "burn" or effect.get("type") == "burn":
             effect["category"] = "dot"
             effect["school"] = "magical"
+            effect["subschool"] = EFFECT_TEMPLATES["burn"]["subschool"]
             effect["dispellable"] = True
             effect["tick_damage"] = max(int(effect.get("tick_damage", effect.get("value", 0)) or 0), int(value))
             effect["duration"] = max(int(effect.get("duration", 0) or 0), int(duration))
@@ -2236,7 +2239,7 @@ def trigger_on_hit_passives(
                             subschool=None,
                             log_template=(
                                 f"{participant_ref(attacker.sid)} strikes again with {effect.get('source_item', 'item')} "
-                                "for __DMG_0__ bonus damage."
+                                "for a bonus __DMG_0__ damage."
                             ),
                         )
                     )
@@ -2275,7 +2278,7 @@ def trigger_on_hit_passives(
                         subschool=passive.get("subschool"),
                         log_template=(
                             f"{participant_ref(attacker.sid)} calls upon the void with {effect.get('source_item', 'item')}. "
-                            f"Roll {dice} = {roll_power}. Deals __DMG_0__ magic damage."
+                            f"Roll {dice} = {roll_power}. Deals __DMG_0__ damage."
                         ),
                     )
                 )
@@ -2325,7 +2328,7 @@ def trigger_on_hit_passives(
                         subschool=passive.get("subschool"),
                         log_template=(
                             f"{participant_ref(attacker.sid)} blasts the target with lightning from {effect.get('source_item', 'item')}. "
-                            f"Roll {dice} = {roll_power}. Deals __DMG_0__ magic damage."
+                            f"Roll {dice} = {roll_power}. Deals __DMG_0__ damage."
                         ),
                     )
                 )

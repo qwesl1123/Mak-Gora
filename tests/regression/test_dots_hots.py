@@ -90,7 +90,7 @@ def scenario_mindgames_still_allows_direct_damage_dots() -> bool:
     assert priest.res.hp == priest.res.hp_max, "Setup: the flip target should start at full HP"
     submit_turn(dragon_match, "dragon_roar", "mindgames")
     assert _has_effect(dragon_match.state[dragon_priest], "dragon_roar_bleed"), "Dragon Roar bleed should apply even when Mindgames flips the same-turn direct damage"
-    assert any("damage into healing" in line for line in dragon_match.log), "Dragon Roar scenario should still record the Mindgames flip"
+    assert any("damage into healing" in line for line in _turn_lines(dragon_match, 1)), "Dragon Roar scenario should still record the Mindgames flip"
     # DamageApplicationResult["mindgames_healing"] carries the nominal converted
     # damage; "mindgames_healing_gained" carries actual HP restored. Direct-DoT
     # application uses the nominal value as evidence the source hit resolved,
@@ -98,8 +98,8 @@ def scenario_mindgames_still_allows_direct_damage_dots() -> bool:
     # actually gains 0 HP from the flip. The flip log reports both values.
     flip_amounts = [
         (int(m.group(1)), int(m.group(2)))
-        for line in dragon_match.log
-        for m in [re.search(rf"Mindgames flips (\d+) damage into healing; {re.escape(participant_ref(dragon_priest))} restores (\d+) HP\.", line)]
+        for line in _turn_lines(dragon_match, 1)
+        for m in [re.search(rf"Mindgames flips (\d+) Physical damage into healing; {re.escape(participant_ref(dragon_priest))} restores (\d+) HP\.", line)]
         if m
     ]
     assert flip_amounts and all(nominal > 0 for nominal, _ in flip_amounts), "Flip logs should keep reporting the positive nominal converted amount"
@@ -162,7 +162,7 @@ def scenario_periodic_item_healing_applies_after_queued_dot_damage() -> bool:
     assert cap_match.combat_totals[warrior_sid]["overhealing"] == 0
     turn_lines = _turn_lines(cap_match, 1)
     heal_idx = next(i for i, line in enumerate(turn_lines) if "heals 4 HP from Staff of Immortality." in line)
-    dot_idx = next(i for i, line in enumerate(turn_lines) if "suffers 10 damage from Burn." in line)
+    dot_idx = next(i for i, line in enumerate(turn_lines) if "suffers 10 Fire damage from Burn." in line)
     assert dot_idx < heal_idx, \
         "Queued DoT logs must precede equipped periodic-item healing logs"
 
@@ -180,7 +180,7 @@ def scenario_periodic_item_healing_applies_after_queued_dot_damage() -> bool:
 
     assert warrior.res.hp == 3, "Burn 3 from 2 HP followed by Staff 4 must leave 3 HP"
     rescue_lines = _turn_lines(rescue_match, 1)
-    rescue_dot_idx = next(i for i, line in enumerate(rescue_lines) if "suffers 3 damage from Burn." in line)
+    rescue_dot_idx = next(i for i, line in enumerate(rescue_lines) if "suffers 3 Fire damage from Burn." in line)
     rescue_heal_idx = next(i for i, line in enumerate(rescue_lines) if "heals 4 HP from Staff of Immortality." in line)
     assert rescue_dot_idx < rescue_heal_idx
     assert rescue_match.phase == "combat" and rescue_match.winner is None, \
@@ -220,7 +220,7 @@ def scenario_periodic_item_healing_applies_after_queued_dot_damage() -> bool:
         for i, line in enumerate(hot_lines)
         if "recovers 1 HP from Synthetic Temporary HoT." in line
     )
-    hot_dot_idx = next(i for i, line in enumerate(hot_lines) if "suffers 10 damage from Burn." in line)
+    hot_dot_idx = next(i for i, line in enumerate(hot_lines) if "suffers 10 Fire damage from Burn." in line)
     assert hot_idx < hot_dot_idx, \
         "Temporary HoT regeneration must retain its normal pre-DoT ordering"
     assert hot_match.combat_totals[hot_warrior_sid]["healing"] == 1
@@ -302,7 +302,7 @@ def scenario_passive_and_end_of_turn_player_healing_routes_through_shared_helper
         assert item.combat_totals[item_warrior_sid]["overhealing"] == 0
         item_lines = _turn_lines(item, 1)
         heal_idx = next(i for i, line in enumerate(item_lines) if "heals 4 HP from Staff of Immortality." in line)
-        dot_idx = next(i for i, line in enumerate(item_lines) if "suffers 10 damage from Burn." in line)
+        dot_idx = next(i for i, line in enumerate(item_lines) if "suffers 10 Fire damage from Burn." in line)
         assert dot_idx < heal_idx, "The periodic-item heal must run after the queued DoT"
 
         # Normal effect/HoT regeneration (Healing Stream): the tick routes its
@@ -348,7 +348,7 @@ def scenario_passive_and_end_of_turn_player_healing_routes_through_shared_helper
         assert tw_shaman.res.hp == tw_hp_before - tw_request, "The queued self-damage must equal the requested pre-clamp regen amount"
         assert any(
             f"Mindgames twists {tw_request} healing from Healing Stream into Shadow damage" in line
-            and f"{participant_ref(tw_shaman_sid)} takes {tw_request} damage." in line
+            and f"{participant_ref(tw_shaman_sid)} takes {tw_request} Shadow damage." in line
             for line in _turn_lines(twisted, 2)
         ), "Player-produced HoT ticks should use the canonical entity-aware Mindgames log"
         assert not any(f"recovers {tw_request} HP from Healing Stream." in line for line in _turn_lines(twisted, 2)), "No normal recovery log should appear for the twisted tick"
@@ -663,7 +663,7 @@ def scenario_mindgames_dot_precedes_player_hot_and_lifesteal() -> bool:
     dot_idx = next(
         index
         for index, line in enumerate(turn_lines)
-        if "suffers 12 damage from Devouring Plague" in line
+        if "suffers 12 Shadow damage from Devouring Plague" in line
         and "5 absorbed by Shield of Vengeance" in line
     )
     lifesteal_idx = next(
@@ -680,7 +680,7 @@ def scenario_mindgames_dot_precedes_player_hot_and_lifesteal() -> bool:
     assert dot_idx < lifesteal_idx < hot_idx < explosion_idx
     assert any(
         "Shield of Vengeance hits" in line
-        and "Mindgames flips 5 damage into healing" in line
+        and "Mindgames flips 5 Holy damage into healing" in line
         for line in turn_lines[explosion_idx + 1:]
     ), "The shield must accumulate and later explode for exactly 5 absorbed damage"
     assert not any(
@@ -1054,7 +1054,7 @@ def scenario_ancestral_knowledge_mindgames_self_damage_pipeline() -> bool:
         assert absorbed_shaman.stats["int"] == absorbed_int_before + absorbed_int_gain, "Mindgames conversion must preserve the Intellect increase"
         assert any(
             f"Mindgames twists {absorbed_request} healing from Ancestral Knowledge into Shadow damage" in line
-            and "takes 6 damage. 4 absorbed by Test Shield." in line
+            and "takes 6 Shadow damage. 4 absorbed by Test Shield." in line
             for line in absorbed_lines
         ), "Mindgames conversion must log requested healing, actual damage, and absorb breakdown"
         assert not any("HP from Ancestral Knowledge." in line or "damage into healing" in line for line in absorbed_lines), "Converted self-damage must emit neither a healing-success log nor a second Mindgames flip"
@@ -1206,7 +1206,7 @@ def scenario_mindgames_conversion_credits_caster_actual_gain_and_overheal() -> b
     nominal_total = sum(
         int(m.group(1))
         for line in _turn_lines(match, 1)
-        for m in [re.search(rf"Mindgames flips (\d+) damage into healing; {re.escape(participant_ref(priest_sid))} restores \d+ HP\.", line)]
+        for m in [re.search(rf"Mindgames flips (\d+) Physical damage into healing; {re.escape(participant_ref(priest_sid))} restores \d+ HP\.", line)]
         if m
     )
     assert nominal_total > 3, "Setup: the nominal conversion must exceed the 3-HP deficit"
@@ -1264,7 +1264,7 @@ def scenario_agony_ramp_progression_restored() -> bool:
         turn_lines = _turn_lines(match, match.turn)
         agony_line = next((line for line in turn_lines if participant_ref(warrior_sid) in line and "suffers" in line and "Agony" in line), None)
         assert agony_line is not None, "Agony should produce a per-turn visible tick log"
-        parsed = re.search(r"suffers (\d+) damage from Agony", agony_line)
+        parsed = re.search(r"suffers (\d+) Shadow damage from Agony", agony_line)
         assert parsed is not None, "Agony tick log should include numeric damage"
         observed_ticks.append(int(parsed.group(1)))
 
@@ -1298,7 +1298,7 @@ def scenario_agony_divine_shield_duel() -> bool:
         assert actual == damage, f"Turn {turn}: expected {damage} from Agony, got {actual}"
         hp = paladin.res.hp
         ticks = [line for line in _turn_lines(match, turn) if "damage from Agony" in line]
-        assert ticks == ([f"{participant_ref(paladin.sid)} suffers {damage} damage from Agony."] if damage else [])
+        assert ticks == ([f"{participant_ref(paladin.sid)} suffers {damage} Shadow damage from Agony."] if damage else [])
         assert _has_effect(paladin, "agony") == (turn < 12)
     assert match.combat_totals[warlock.sid]["damage"] == 37
     return True

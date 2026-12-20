@@ -7,7 +7,7 @@ from eventlet.semaphore import Semaphore
 from flask import request
 from flask_socketio import emit
 
-from .engine.combat_log import format_participants, participant_ref
+from .engine.combat_log import damage_text, format_participants, participant_ref
 from . import state
 from .availability import (
     LIFECYCLE_POLICY,
@@ -303,12 +303,20 @@ def _combat_log_payload(match, viewer_sid, *, after=None):
     retained_start = latest - len(log) + 1
     # One-based inclusive sequences. Empty ranges start at latest + 1.
     start = max(retained_start, latest - SNAPSHOT_LOG_ENTRY_LIMIT + 1 if after is None else after + 1)
+    lines = []
+    damage_ranges = {}
+    for line in log[start - retained_start:]:
+        plain, ranges = damage_text(format_log_line(line))
+        if ranges:
+            damage_ranges[len(lines)] = ranges
+        lines.append(plain)
     payload = {
         "match_id": match.room_id,
         "log_start": start,
         "log_retained_start": retained_start,
         "log_length": latest,
-        "log": [format_log_line(line) for line in log[start - retained_start:]],
+        "log": lines,
+        "log_damage": damage_ranges,
     }
     if after is not None:
         return {**payload, "after": after}

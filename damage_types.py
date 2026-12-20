@@ -81,6 +81,17 @@ def normalize_damage_source_kind(value: Any, default: Optional[str] = None) -> O
     return default
 
 
+def damage_school(school: str, subschool: Optional[str] = None) -> str:
+    """Validate a resolved packet and return its specific school for display."""
+    if school == "magical":
+        if not isinstance(subschool, str) or subschool not in SUBSCHOOL_RESISTANCE_STAT_BY_SUBSCHOOL:
+            raise ValueError(f"Missing or invalid magical damage subschool: {subschool!r}")
+        return subschool
+    if school in ("physical", "none") and subschool is None:
+        return school
+    raise ValueError(f"Invalid damage school: {school!r}, subschool: {subschool!r}")
+
+
 def subschool_resistance_stat(subschool: Any) -> Optional[str]:
     """Return the matching resistance stat for a normalized magical subschool."""
     if not isinstance(subschool, str):
