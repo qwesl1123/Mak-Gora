@@ -845,6 +845,14 @@ Keep initial snapshots and recovery immediate, and keep the terminal summary,
 outcome and banner behind the final combat rows. Exercise both input modes
 with `python tests/run_duel_input.py` and open the printed URL in a browser.
 
+Attach `status_cue(champion, *effect_ids)` to the log fragment that reports
+a successful status change. Only the named effects are projected in log
+order. Keep the cues for the current turn only. Snapshot `log_status` ends
+count visible Unicode code points after name expansion, excluding damage
+and item markup. Apply cues on the existing reveal steps and reconcile
+durations and unlogged expiry from the authoritative snapshot at completion.
+Initial and recovered history never replays cues.
+
 ### Match-scoped combat log delivery
 
 `duel_role` sends the role and room ID as separate arguments. Reset the cursor,

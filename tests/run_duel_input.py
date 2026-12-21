@@ -54,9 +54,32 @@ if __name__ == "__main__":
     match.room_id = "warlock"
     effects.apply_effect_by_id(match.state[match.players[0]], "demonic_circle")
     circle = SOCKETS.snapshot_for(match, match.players[0])
+    # Feed the production playback tests real viewer-formatted turns.
+    status_turns = {}
+    for name, left, right, initial, first, second in (
+        ("cheap", "rogue", "mage", None, "cheap_shot", "fireball"),
+        ("kidney", "rogue", "mage", None, "kidney_shot", "fireball"),
+        ("fear", "mage", "warrior", "feared", "fireball", "basic_attack"),
+        ("freeze", "mage", "warrior", "ring_of_ice_freeze", "fireball", "basic_attack"),
+        ("dispel", "priest", "paladin", None, "mass_dispel", "avenging_wrath"),
+        ("both", "paladin", "paladin", None, "hammer_of_justice", "hammer_of_justice"),
+        ("immune", "rogue", "mage", None, "cheap_shot", "iceblock"),
+    ):
+        match = make_match(left, right)
+        match.room_id = name
+        viewer, victim = match.players
+        if initial:
+            effects.apply_effect_by_id(match.state[victim], initial)
+        turns = status_turns[name] = [SOCKETS.snapshot_for(match, viewer)]
+        submit_turn(match, first, second)
+        turns.append(SOCKETS.snapshot_for(match, viewer))
+        if name == "kidney":
+            submit_turn(match, "pass_turn", "fireball")
+            turns.append(SOCKETS.snapshot_for(match, viewer))
     prep = MatchState(room_id="prep", players=["p1", "p2"])
     fixture = Path(__file__).with_name("duel_input.js").read_text(encoding="utf-8")
     data = json.dumps({
+        "statusTurns": status_turns,
         "snapshots": snapshots, "forms": forms, "prep": SOCKETS.snapshot_for(prep, "p1"),
         "streak": streak, "short": short, "execute": execute, "circle": circle,
         "options": {"classes": options, "items": SOCKETS.ITEMS, "abilities": ABILITIES},

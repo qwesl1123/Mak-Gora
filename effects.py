@@ -1,9 +1,11 @@
 # games/duel/engine/effects.py
 from __future__ import annotations
 
+from contextlib import contextmanager
+from copy import copy
 from typing import Any, Callable, Dict, List, Mapping, Optional, TypedDict
 
-from .combat_log import participant_ref
+from .combat_log import participant_ref, status_changes
 from .models import PetState, PlayerState
 from ..content.balance import DEFAULTS
 from ..content.classes import CLASSES
@@ -1389,6 +1391,88 @@ def build_effect_panel_payload(ps: PlayerState) -> Dict[str, List[Dict[str, Any]
     return panel
 
 
+def champion_effects(ps: PlayerState):
+    packed_effects = []
+    for effect in ps.effects:
+        effect_id = effect.get("id")
+        if not effect_id:
+            continue
+        template = effect_template(effect_id)
+        display = template.get("display")
+        if not isinstance(display, dict) or not display.get("war_council"):
+            continue
+        packed_effects.append({
+            "id": effect_id,
+            "display": {
+                "label": display.get("label"),
+                "color": display.get("color"),
+                "priority": int(display.get("priority", 0) or 0),
+            },
+        })
+    return packed_effects
+
+
+class _StatusPlayback:
+    """Project only logged changes, in presentation order, onto turn-start effects."""
+
+    def __init__(self, players):
+        self.pending = []
+        self.views = {}
+        self.last = {}
+        for sid, player in players.items():
+            view = self.views[sid] = copy(player)
+            view.effects = [dict(fx) for fx in player.effects]
+            view.res = copy(player.res)
+            view.res.absorbs = {key: dict(layer) for key, layer in player.res.absorbs.items()}
+
+    def capture(self, target, ids):
+        effects = [dict(fx) for fx in target.effects if fx.get("id") in ids]
+        absorbs = {key: dict(layer) for key, layer in target.res.absorbs.items() if key in ids}
+        self.pending.append((target.sid, ids, effects, absorbs))
+        return f"\ue004{len(self.pending) - 1}\ue005"
+
+    @staticmethod
+    def payload(view):
+        return {
+            "effects": champion_effects(view),
+            "stealthed": is_stealthed(view),
+            "panel": build_effect_panel_payload(view),
+        }
+
+    def reveal(self, index):
+        sid, ids, effects, absorbs = self.pending[index]
+        view = self.views[sid]
+        if sid not in self.last:
+            self.last[sid] = self.payload(view)
+        view.effects = [fx for fx in view.effects if fx.get("id") not in ids] + effects
+        for key in ids:
+            view.res.absorbs.pop(key, None)
+        view.res.absorbs.update(absorbs)
+        after = self.payload(view)
+        if self.last[sid] == after:
+            return sid, None
+        self.last[sid] = after
+        return sid, after
+
+
+@contextmanager
+def status_playback(match):
+    match.log.status_cues.clear()
+    token = status_changes.set(_StatusPlayback(match.state))
+    try:
+        yield
+    finally:
+        status_changes.reset(token)
+
+
+def status_cue(target, *effect_ids):
+    """Attach a champion's actual effect changes to a log fragment."""
+    changes = status_changes.get()
+    if changes is None or not isinstance(target, PlayerState) or not effect_ids:
+        return ""
+    return changes.capture(target, effect_ids)
+
+
 def build_champion_mouseover_payload(ps: PlayerState) -> Dict[str, Any]:
     """Build a live runtime champion mouseover payload from current PlayerState."""
     stat_fields = ("atk", "int", "def", "spd", "crit", "acc", "eva", "spirit")
@@ -1574,7 +1658,7 @@ def apply_effect_by_id(
         granted_new_stack = True
     if granted_new_stack and log is not None and log_message:
         prefix = f"{label} " if label else ""
-        log.append(f"{prefix}{log_message}")
+        log.append(f"{prefix}{log_message}" + status_cue(target, effect_id))
     return granted_new_stack
 
 
@@ -2135,6 +2219,8 @@ def consume_absorbs(ps: PlayerState, incoming: int) -> tuple[int, int, List[Dict
             del ps.res.absorbs[effect_id]
             if effect_id != "shield_of_vengeance":
                 remove_effect(ps, effect_id)
+            if absorbed > 0 and status_changes.get() is not None:
+                breakdown[-1]["status_cue"] = status_cue(ps, effect_id)
 
     return remaining, absorbed_total, breakdown
 
@@ -2216,6 +2302,7 @@ def trigger_on_hit_passives(
                 )
                 log_lines.append(
                     f"{participant_ref(attacker.sid)} scorches the target with {effect.get('source_item', 'item')}."
+                    + status_cue(target, "burn")
                 )
         elif passive_type == "strike_again":
             if not include_strike_again:
@@ -2389,6 +2476,7 @@ def trigger_on_hit_passives(
                 apply_effect_by_id(attacker, effect_id, overrides=overrides or None)
                 log_lines.append(
                     f"{participant_ref(attacker.sid)} feels empowered by {effect.get('source_item', 'item')}."
+                    + status_cue(attacker, effect_id)
                 )
         elif passive_type == "duplicate_offensive_spell":
             if base_damage <= 0 or not ability:
