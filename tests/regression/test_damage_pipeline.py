@@ -739,7 +739,7 @@ def scenario_drain_life_partial_absorb_heals_only_actual_hp_damage() -> bool:
     assert effects.absorb_total(warrior) == 0, "Setup: the 5-point shield should be fully consumed by the hit"
     assert healed == dealt, "Drain Life must heal from actual dealt HP damage, excluding the absorbed portion"
     assert match.combat_totals[warlock_sid]["healing"] == dealt, "Healing totals must credit the actual healed amount"
-    assert any(f"drains {dealt} life." in line for line in match.log), "Drain Life heal log should report the actual healed amount"
+    assert any(f"drains {dealt} HP." in line for line in match.log), "Drain Life heal log should report the actual healed amount"
     return True
 
 
@@ -832,7 +832,7 @@ def scenario_damage_derived_player_healing_routes_through_shared_helper() -> boo
         assert calls[0][1] == expected_request, "Requested healing should be int(actual dealt * heal_from_damage), excluding the absorbed portion"
         assert calls[0][2] == expected_request, "Setup: the 80-HP deficit should keep the full drain below the cap"
         assert drain.combat_totals[warlock_sid]["healing"] == expected_request, "Totals should credit the helper's actual gain"
-        assert any(f"drains {expected_request} life." in line for line in _turn_lines(drain, 1)), "Drain Life log wording should be unchanged"
+        assert any(f"drains {expected_request} HP." in line for line in _turn_lines(drain, 1)), "Drain Life should report HP gained"
 
         # DoT lifesteal: the helper request derives from the actual post-absorb
         # tick HP damage (12 nominal - 5 absorbed = 7), so it is only knowable
@@ -1001,7 +1001,7 @@ def scenario_mindgames_drain_life_damage_derived_healing() -> bool:
         "into Shadow damage" in line
         for line in turn_lines
     ) == 1
-    assert not any("drains" in line and "life" in line for line in turn_lines)
+    assert not any(" drains " in line for line in turn_lines)
     assert not any(
         "healing from Drain Life" in line and "damage into healing" in line
         for line in turn_lines

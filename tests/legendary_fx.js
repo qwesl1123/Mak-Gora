@@ -241,6 +241,69 @@
       "Disconnect leaked recovery state");
   }
 
+  function testLiveRecovery(hidePage) {
+    const snapshot = (turn, start, log) => receive("duel_snapshot", {
+      ...range("live", start, start + log.length - 1), phase: "combat", turn, log,
+    });
+    receive("duel_role", "P1", "live");
+    snapshot(4, 1, ["Turn 4", "Previous cast."]);
+    check(logDiv.lastChild.textContent === "Previous cast." && !logDiv.querySelector(".log-playing"),
+      "Historical turn replayed");
+    const procs = [
+      "Has Ambush!", "Has Rip!", "Has Starfire!", "Has Final Verdict Empowered!",
+      "has Arcane Surge!", "has Raptor Strike!", "has Flame Dance!", "has Lava Surge!",
+      "can use Astral Shift!", "Can Use Execute!", "Has Shadowy Insight!",
+      "Mind Blast is empowered!", "Shadow Word: Death Damage will be Doubled!",
+    ];
+    snapshot(5, 3, ["Turn 5", ...procs, "Fireball hits Imp."]);
+    for (const [index, proc] of procs.entries()) {
+      fire(delays, index ? 750 : 330);
+      const row = logDiv.lastChild;
+      check(row.matches(".log-reminder") && row.textContent === proc && !row.childElementCount &&
+        getComputedStyle(row).getPropertyValue("--proc").trim(), "Unstyled or split reminder " + proc);
+    }
+    const after = lastLogLength;
+    snapshot(6, after + 2, ["Missing prefix."]);
+    check(requests.at(-1).after === after && logDiv.lastChild.textContent === "Fireball hits Imp." &&
+      !logDiv.querySelector(".log-playing"), "Gap failed to finish the previous turn");
+    receive("duel_log_sync_response", { ...range("live", after + 1, after + 2), after,
+      log: ["Turn 6", "Missing prefix."] });
+    check(!logDiv.querySelector(".log-playing") && logDiv.lastChild.textContent === "Missing prefix.",
+      "Recovery replayed");
+    snapshot(7, lastLogLength + 1, ["Turn 7", "Hidden turn."]);
+    hidePage(true);
+    hidePage(false);
+    check(logDiv.lastChild.textContent === "Hidden turn." && !logDiv.querySelector(".log-playing"),
+      "Hidden turn resumed stale playback");
+    snapshot(8, lastLogLength + 1, ["Turn 8", "Final old row."]);
+    const stale = [...delays.values()].find(job => job.ms === 330);
+    receive("duel_role", "P2", "other");
+    const assigned = logDiv.lastChild;
+    stale.fn();
+    check(assigned === logDiv.lastChild && assigned.previousSibling.textContent === "Final old row." &&
+      !lastLogLength && !logDiv.querySelector(".log-playing"), "Stale playback after reassignment");
+
+    receive("duel_role", "P1", "live");
+    snapshot(0, 1, []);
+    logDiv.scrollTop = logDiv.scrollHeight;
+    const weapon = "[[fx:fx_thunderfury]]" + orangeItems[0] + "[[/fx]]";
+    snapshot(1, 1, ["Turn 1", "Mage(you) uses " + weapon + " against Imp. <img>"]);
+    fire(delays, 330);
+    fire(delays, 95);
+    fire(delays, 95);
+    const cast = logDiv.lastChild, fx = cast.querySelector(".fx");
+    check(watched.has(fx) && cast.textContent.endsWith(orangeItems[0]) &&
+      logDiv.scrollHeight - logDiv.scrollTop - logDiv.clientHeight <= 1, "Live FX grouping or following");
+    logDiv.scrollTop = 50;
+    fire(delays, 95);
+    fire(delays, 95);
+    check(cast.querySelector("[data-tip-pet]") && logDiv.scrollTop === 50, "Live pet tooltip or scroll");
+    receive("disconnect");
+    check(cast.querySelector(".fx") === fx && !cast.querySelector("img") &&
+      cast.textContent.endsWith("Imp. <img>") && !logDiv.querySelector(".log-playing"),
+      "Interrupted cast replaced FX, lost escaping or kept playing");
+  }
+
   async function test() {
     // Discard the unrelated initial pet alignment timeout.
     delays.clear();
@@ -347,6 +410,7 @@
     setItemLabel(friendlyWeapon, null);
     testHistory();
     testLogSync();
+    testLiveRecovery(hidePage);
   }
 
   document.addEventListener("DOMContentLoaded", async () => {

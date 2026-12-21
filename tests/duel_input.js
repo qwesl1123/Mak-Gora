@@ -293,6 +293,208 @@ function testLayout() {
     document.querySelectorAll(".mg-actionbar").length === 1, "restore button layout and selection");
 }
 
+function testStatusPlayback(timers) {
+  const send = data => receive("duel_snapshot", data);
+  function begin(name) {
+    const [initial, turn] = fixture.statusTurns[name];
+    receive("duel_role", "P1", name);
+    send(initial);
+    send(turn);
+    send(turn); // No early reconciliation on duplicates.
+    check(logDiv.lastElementChild.textContent === "Turn 1", name + " turn header");
+  }
+  function step() {
+    check(timers.size === 1, "expected a single pending reveal");
+    const fn = timers.keys().next().value;
+    timers.delete(fn);
+    fn();
+  }
+  function through(suffix, before = () => {}) {
+    while (!logDiv.lastElementChild.textContent.endsWith(suffix)) {
+      before();
+      step();
+    }
+  }
+  const status = label => check(enemyStatus.textContent === label, "expected " + label +
+    " at " + logDiv.lastElementChild.textContent + ", got " + enemyStatus.textContent);
+  const duration = () => enemyEffectsPanel.querySelector(".effect-duration")?.textContent;
+
+  begin("cheap");
+  through("Target stunned.", () => status("--"));
+  status("Stunned");
+  check(duration() === "1 turn", "transient Cheap Shot panel");
+  through("cannot act.", () => status("Stunned"));
+  status("Stunned");
+  step();
+  status("--");
+  check(!duration(), "Cheap Shot expired at boundary");
+
+  begin("kidney");
+  through("Target stunned.", () => status("--"));
+  status("Stunned");
+  check(duration() === "2 turns", "Kidney Shot application duration");
+  through("cannot act.");
+  step();
+  status("Stunned");
+  check(duration() === "1 turn", "Kidney Shot remaining duration");
+  send(fixture.statusTurns.kidney[2]);
+  through("cannot act.", () => status("Stunned"));
+  step();
+  status("--");
+
+  for (const [name, label] of [["fear", "Feared"], ["freeze", "Frozen"]]) {
+    begin(name);
+    const original = enemyEffectsPanel.querySelector(".effect-name");
+    through("breaks on damage.", () => {
+      status(label);
+      check(original?.isConnected, "denial reapplied existing " + label);
+    });
+    status("--");
+  }
+  begin("dispel");
+  through("empowered by Avenging Wrath!", () => status("--"));
+  status("Empowered");
+  check(!logDiv.lastElementChild.textContent.includes("cooldown"), "waited for full buff line");
+  through("removed by Mass Dispel!", () => status("Empowered"));
+  status("--");
+  check(!logDiv.lastElementChild.textContent.includes("Dispels"), "waited for full removal line");
+
+  begin("immune");
+  while (timers.size) {
+    check(enemyStatus.textContent !== "Stunned", "immune CC appeared");
+    step();
+  }
+  begin("both");
+  through("Enemy is stunned.", () => status("--"));
+  status("Stunned");
+  check(friendlyStatus.textContent === "--", "second stun appeared early");
+  step();
+  through("Enemy is stunned.");
+  check(friendlyStatus.textContent === "Stunned", "second stun missing");
+
+  begin("kidney");
+  through("Target");
+  const stale = timers.keys().next().value;
+  send(fixture.statusTurns.kidney[2]);
+  status("Stunned");
+  check(duration() === "1 turn", "interruption failed to settle previous turn");
+  receive("disconnect");
+  stale();
+  status("--");
+  receive("duel_role", "P1", "kidney");
+  send(fixture.statusTurns.kidney[1]);
+  check(!timers.size && duration() === "1 turn", "reconnection replayed transient status");
+  receive("duel_role", "P1", "mage");
+  status("--");
+}
+
+function testPlayback(input) {
+  start("mage");
+  mode(input);
+  const row = () => logDiv.lastElementChild;
+  const log = ["Turn 1", "Mage(you) Has HOT STREAK!"];
+  const note = "(4 absorbed by Power Word: Shield, 2 absorbed by Ice Barrier)";
+  const cast = "Mage(you) casts Arcane Barrage. Roll d6 = 3. Critical hit! 8 Arcane damage. 8 Arcane damage. " + note;
+  const first = cast.indexOf("8 Arcane"), second = cast.lastIndexOf("8 Arcane");
+  const snap = (turn, phase = "combat") => receive("duel_snapshot", {
+    ...fixture.snapshots.mage, turn, phase, log, log_start: 1, log_length: log.length,
+    log_damage: { 2: [[first, first + 8, "arcane"], [second, second + 8, "arcane", true]] },
+  });
+  const timers = new Map();
+  const schedule = window.setTimeout, cancel = window.clearTimeout;
+  window.setTimeout = (fn, ms) => {
+    if (![95, 220, 330, 350, 470, 750, 850].includes(ms)) return schedule(fn, ms);
+    timers.set(fn, ms);
+    return fn;
+  };
+  window.clearTimeout = id => { if (!timers.delete(id)) cancel(id); };
+  function tick(delay, expected) {
+    const [fn, ms] = timers.entries().next().value || [];
+    check(timers.size === 1 && ms === delay, "expected playback delay " + delay + ", got " + ms);
+    timers.delete(fn);
+    fn();
+    if (expected) check(row().textContent.endsWith(expected), "expected " + expected + ", got " + row().textContent);
+  }
+  try {
+    log.push(cast, "Restores 21 HP.");
+    snap(1);
+    const header = row();
+    snap(1);
+    check(row() === header && header.textContent === "Turn 1" && lastLogLength === 4, "duplicate restarted turn");
+    check(getComputedStyle(header).animationDuration === "0.19s", "stream duration");
+    passBtn.click();
+    if (input === "buttons") sendBtn.click();
+    check(sent.at(-1).event === "duel_action" && sent.at(-1).data.turn === 1, "playback blocked input");
+    tick(330, log[1]);
+    const proc = row();
+    check(!proc.querySelector(".log-word") && getComputedStyle(proc, "::before").animationDuration === "0.75s" &&
+      getComputedStyle(proc, "::after").animationDuration === "0.85s", "instant reminder and glint");
+    tick(750, "Mage(you)");
+    tick(95, "casts");
+    tick(95, "Arcane Barrage.");
+    tick(220, "Roll d6 = 3.");
+    check(getComputedStyle(row().querySelector(".log-roll")).whiteSpace === "nowrap", "roll wrapped");
+    tick(220, "Critical hit!");
+    tick(95, "8 Arcane damage.");
+    const hit = row().querySelector(".log-damage");
+    check(getComputedStyle(hit).animationDuration === "0.48s" &&
+      getComputedStyle(hit.querySelector(".n")).animationName === "pop", "ordinary impact");
+    tick(350, "8 Arcane damage. 8 Arcane damage.");
+    const crit = row().querySelector(".critical");
+    const number = crit.querySelector(".n");
+    check(getComputedStyle(crit).animationDuration === "0.7s" &&
+      getComputedStyle(number).animationName === "slam" &&
+      getComputedStyle(number, "::before").animationDuration === "0.4s", "per-component critical impact");
+    tick(350, note);
+    check(row().textContent === cast && row().querySelectorAll(".log-absorb [data-tip-ability]").length === 2 &&
+      row().querySelector(".log-damage") === hit && logDiv.scrollWidth <= logDiv.clientWidth,
+      "shield grouping, retained markup and width");
+    tick(470, "Restores");
+    tick(95, "21 HP.");
+    check(getComputedStyle(row().querySelector(".log-heal")).color === "rgb(77, 255, 77)", "healing emphasis");
+
+    log.push("Turn 2", "Warlock drains 8 HP.", "Shaman(you) gains 10 mana from Mana Tide Totem.",
+      "Priest casts Flash Heal.", "Restores 11 HP.");
+    snap(2);
+    tick(330, "Warlock");
+    tick(95, "drains");
+    tick(95, "8 HP.");
+    const drain = row().querySelector(".log-hit .log-heal");
+    check(drain.textContent === "8 HP" && getComputedStyle(drain).animationName === "impact" &&
+      getComputedStyle(drain).color === "rgb(77, 255, 77)", "Drain Life healing unit");
+    tick(470, "Shaman(you)");
+    tick(95, "gains 10 mana");
+    tick(95, "from");
+    tick(95, "Mana Tide Totem.");
+    check(row().textContent === log[6] && row().lastElementChild.textContent === "Mana Tide Totem.",
+      "Mana Tide Totem grouping");
+    tick(470, "Priest");
+    const partial = row(), stale = timers.keys().next().value;
+    log.push("Turn 3", "Final hit.", "Post-Combat Summary|T:3", "Mage(you) wins the duel.");
+    snap(3, "ended");
+    stale();
+    receive("duel_system", "Duel ended.", { match_id: "mage", log_length: log.length });
+    check(partial.textContent === log[7] && partial.nextSibling.textContent === log[8] &&
+      row().textContent === "Turn 3" && !partial.matches(".log-playing"), "overlap did not finish previous turn");
+    tick(330, "Final");
+    tick(95, "hit.");
+    tick(470, "DUEL ENDED!");
+    const banner = row();
+    snap(3, "ended");
+    check(row() === banner && banner.previousSibling.textContent === log.at(-1) &&
+      banner.previousSibling.previousSibling.querySelector(".log-summary"), "terminal order or duplicate");
+    receive("disconnect");
+    check(!timers.size && !logDiv.querySelector(".log-playing"), "disconnect left playback active");
+    receive("duel_role", "P1", "mage");
+    snap(3, "ended");
+    check(!timers.size && row().textContent.includes("DUEL ENDED!"), "reconnected history replayed");
+    testStatusPlayback(timers);
+  } finally {
+    window.setTimeout = schedule;
+    window.clearTimeout = cancel;
+  }
+}
+
 function testDamageColors() {
   const schools = {
     none: "#FFFFFF", physical: "#FFFF00", holy: "#FFE680", fire: "#FF8000",
@@ -459,6 +661,9 @@ document.addEventListener("DOMContentLoaded", () => {
   try {
     testInput();
     testDamageColors();
+    testPlayback("text");
+    testPlayback("buttons");
+    start("druid");
     document.title = "PASS - combat input";
   } catch (error) {
     document.title = "FAIL - " + error.message;

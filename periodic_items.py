@@ -11,6 +11,7 @@ from .damage_types import DAMAGE_SOURCE_PERIODIC_ITEM
 from .dice import roll
 from .effects import (
     apply_effect_by_id,
+    status_cue,
     apply_player_hp_sacrifice,
     damage_multiplier_from_passives,
     effect_template,
@@ -177,7 +178,9 @@ def _periodic_absorb_suffix(damage_result: Mapping[str, Any]) -> str:
             parts.append(f"{amount} absorbed by {entry.get('name') or 'Shield'}")
     if not parts:
         parts.append(f"{absorbed} absorbed by Shield")
-    return f" ({', '.join(parts)})"
+    return f" ({', '.join(parts)})" + "".join(
+        entry.get("status_cue", "") for entry in damage_result.get("absorbed_breakdown", []) or []
+    )
 
 
 def periodic_self_heal(
@@ -334,7 +337,7 @@ def periodic_self_sacrifice_empower(
         )
     context.match.log.append(
         f"{participant_ref(owner.sid)}'s {item_name} devours {actual_cost} HP "
-        "and empowers their next attack!"
+        "and empowers their next attack!" + status_cue(owner, effect_id)
     )
 
 

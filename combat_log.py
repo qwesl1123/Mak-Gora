@@ -1,4 +1,5 @@
-"""Viewer-independent participant and damage references for string combat logs."""
+"""Viewer-independent participant, damage and status references for string combat logs."""
+from contextvars import ContextVar
 import re
 from typing import Any, Mapping
 
@@ -26,30 +27,57 @@ def format_participants(line: str, labels: Mapping[str, str]) -> str:
 
 # Keep damage references intact through joins, participant expansion and item FX.
 # Only the payload builder separates the readable text from its color ranges.
-_DAMAGE = re.compile(r"\ue002([a-z]+):([0-9]+(?: [A-Z][a-z]+)? damage)\ue003")
+_DAMAGE = re.compile(r"\ue002([a-z]+)(!?):([0-9]+(?: [A-Z][a-z]+)? damage)\ue003")
+DamageRange = tuple[int, int, str] | tuple[int, int, str, bool]
 
 
-def damage_phrase(amount: int, packet: Mapping[str, Any]) -> str:
+def damage_phrase(amount: int, packet: Mapping[str, Any], *, critical: bool = False) -> str:
     """Mark a single resolved component. Untyped damage must be explicit."""
     school = damage_school(packet.get("school"), packet.get("subschool"))
     label = "" if school == "none" else f" {school.title()}"
-    return f"\ue002{school}:{amount}{label} damage\ue003"
+    return f"\ue002{school}{'!' if critical else ''}:{amount}{label} damage\ue003"
 
 
-def damage_text(line: str) -> tuple[str, list[tuple[int, int, str]]]:
-    """Return plain text and half-open Unicode code point ranges for this line."""
+def damage_text(line: str) -> tuple[str, list[DamageRange]]:
+    """Half-open code point ranges, with an optional fourth field for critical hits."""
     if "\ue002" not in line:
         return line, []
-    ranges: list[tuple[int, int, str]] = []
+    ranges: list[DamageRange] = []
     removed = 0
 
     def unpack(match):
         nonlocal removed
-        school, phrase = match.groups()
+        school, critical, phrase = match.groups()
         start = match.start() - removed
         colored = phrase.removesuffix(" damage")
-        ranges.append((start, start + len(colored), school))
+        span = (start, start + len(colored), school)
+        ranges.append((*span, True) if critical else span)
         removed += len(match[0]) - len(phrase)
         return phrase
 
     return _DAMAGE.sub(unpack, line), ranges
+
+
+# Action fragments pass through joins, damage substitution and ordering before
+# they receive a sequence. Carry only a turn-local index through those steps.
+_STATUS_MARK = re.compile(r"\ue004(\d+)\ue005")
+status_changes = ContextVar("status_changes", default=None)
+
+
+def sequence_status_changes(line, sequence, cues):
+    """Detach marks before storage and apply them in presentation order."""
+    if "\ue004" not in line or status_changes.get() is None:
+        return line
+    changes = status_changes.get()
+    removed = 0
+
+    def unpack(mark):
+        nonlocal removed
+        offset = mark.start() - removed
+        removed += len(mark[0])
+        sid, view = changes.reveal(int(mark[1]))
+        if view is not None:
+            cues.setdefault(sequence, []).append((offset, sid, view))
+        return ""
+
+    return _STATUS_MARK.sub(unpack, line)
