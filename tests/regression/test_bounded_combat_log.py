@@ -13,6 +13,8 @@ from unittest.mock import patch
 import eventlet
 
 from harness import (
+    ABILITIES,
+    CLASSES,
     BoundedCombatLog,
     MatchState,
     SOCKETS,
@@ -747,6 +749,294 @@ def scenario_status_breaks_and_partial_lines() -> bool:
     assert spent["side"] == "you" and spent["panel"]["buffs_magical"][0]["stacks"] == 1
     assert snap["log"][1][:broken["end"]].endswith("(2 absorbed by Ice Barrier)")
     assert broken["side"] == "enemy" and not broken["panel"]["buffs_magical"]
+    return True
+
+
+def _bar_cues(match, viewer, side):
+    """(visible text up to the reveal, bar values, primary resource) for the latest turn."""
+    snap = SOCKETS.snapshot_for(match, viewer)
+    return [
+        (snap["log"][index][:cue["end"]], cue["res"], cue["resource"]["id"])
+        for index, row in sorted(snap.get("log_resources", {}).items())
+        for cue in row if cue["side"] == side
+    ]
+
+
+def _check_bars(match, player, key, expected):
+    """Every viewer sees the same change on the same text, and never an early final value."""
+    for viewer in match.players:
+        side = "you" if viewer == player.sid else "enemy"
+        last = None
+        changes = []
+        for text, res, _ in _bar_cues(match, viewer, side):
+            if res[key] != last:
+                changes.append((text, res[key]))
+            last = res[key]
+        assert len(changes) == len(expected), (key, changes, expected)
+        for (text, value), (suffix, wanted) in zip(changes, expected):
+            assert text.endswith(suffix) and value == wanted, (key, text, value, suffix, wanted)
+
+
+def scenario_resource_reveal_multihit_and_shield() -> bool:
+    for match, actions, mage, warrior in _both_player_orders(("mage", "arcane_barrage"), ("warrior", "pass_turn")):
+        effects.apply_effect_by_id(warrior, "ice_barrier")
+        effects.add_absorb(warrior, 12, source_name="Ice Barrier", effect_id="ice_barrier")
+        mana, hp = mage.res.mp, warrior.res.hp
+        submit_turn(match, *actions)
+        rows = SOCKETS.snapshot_for(match, mage.sid)
+        index = next(i for i, line in enumerate(rows["log"]) if "Arcane Barrage" in line)
+        hits = [int(rows["log"][index][start:end].split()[0]) for start, end, *_ in rows["log_damage"][index]]
+        assert len(hits) == 3 and hits[0] < 12 < sum(hits[:2])
+
+        cost = ABILITIES["arcane_barrage"]["cost"]["mp"]
+        _check_bars(match, mage, "mp", [("cast Arcane Barrage.", mana - cost)])
+        cues = _bar_cues(match, mage.sid, "enemy")
+        assert [(res["hp"], res["absorb"]) for _, res, _ in cues] == [
+            (hp, 12 - hits[0]), (hp + 12 - sum(hits[:2]), 0), (hp + 12 - sum(hits), 0),
+        ]
+        # Each hit moves the bars at its own number, ahead of the absorb notes.
+        assert [text.count("Arcane damage") for text, _, _ in cues] == [1, 2, 3]
+        assert all(text.endswith("Arcane damage") for text, _, _ in cues)
+        assert cues[-1][1]["hp"] == rows["enemy"]["hp"] == warrior.res.hp
+        broken, = [cue for cue in rows["log_status"][index] if cue["side"] == "enemy"]
+        assert rows["log"][index][:broken["end"]].endswith("absorbed by Ice Barrier)")
+
+    # A grant, partial use and refresh each show their own amount.
+    match = make_match("paladin", "warrior")
+    paladin, warrior = (match.state[sid] for sid in match.players)
+    submit_turn(match, "shield_of_vengeance", "overpower")
+    left = effects.absorb_total(paladin)
+    grant = _bar_cues(match, paladin.sid, "you")[1]
+    assert grant[0].endswith(f"Shield of Vengeance grants {grant[1]['absorb']} absorb.") and left < grant[1]["absorb"]
+    _check_bars(match, paladin, "absorb", [
+        ("cast Shield of Vengeance.", 0), ("absorb.", grant[1]["absorb"]), ("Physical damage", left),
+    ])
+    # Expiry with absorb remaining is the explosion event.
+    effects.get_effect(paladin, "shield_of_vengeance")["duration"] = 1
+    hp = warrior.res.hp
+    submit_turn(match, "pass_turn", "pass_turn")
+    _check_bars(match, paladin, "absorb", [("Shield of Vengeance explodes!", 0)])
+    assert warrior.res.hp < hp
+    _check_bars(match, warrior, "hp", [("Holy damage", warrior.res.hp)])
+
+    # Unlogged expiry has no cue and belongs to the turn boundary.
+    match = make_match("mage", "warrior")
+    mage = match.state[match.players[0]]
+    effects.apply_effect_by_id(mage, "ice_barrier", overrides={"duration": 1})
+    effects.add_absorb(mage, 9, source_name="Ice Barrier", effect_id="ice_barrier")
+    submit_turn(match, "pass_turn", "pass_turn")
+    snap = SOCKETS.snapshot_for(match, mage.sid)
+    assert "log_resources" not in snap and snap["you"]["absorb"] == 0
+    return True
+
+
+def scenario_resource_reveal_healing() -> bool:
+    match = make_match("priest", "warrior")
+    priest = match.state[match.players[0]]
+    priest.res.hp = 40
+    submit_turn(match, "penance_self", "basic_attack")
+    hp = [res["hp"] for text, res, _ in _bar_cues(match, priest.sid, "you") if text.endswith(" HP")]
+    assert len(hp) == 3 and 40 < hp[0] < hp[1] < hp[2] > priest.res.hp
+    _check_bars(match, priest, "hp", [
+        ("cast Penance (Self).", 40), *((" HP", value) for value in hp), ("Physical damage", priest.res.hp),
+    ])
+
+    # Lifesteal lands on its own line, after both direct hits.
+    match = make_match("warlock", "mage")
+    warlock, mage = (match.state[sid] for sid in match.players)
+    warlock.res.hp = 40
+    submit_turn(match, "drain_life", "fireball")
+    values = [res["hp"] for _, res, _ in _bar_cues(match, warlock.sid, "you")]
+    assert values[1] < 40 and values[-1] == warlock.res.hp > values[1]
+    _check_bars(match, warlock, "hp", [
+        ("cast Drain Life.", 40), ("Fire damage", values[1]), (f"drains {values[-1] - values[1]} HP", values[-1]),
+    ])
+
+    # A DoT tick, its lifesteal and an HoT are separate end-of-turn events.
+    match = make_match("priest", "druid")
+    priest, druid = (match.state[sid] for sid in match.players)
+    priest.res.hp = druid.res.hp = 60
+    effects.apply_form(druid, "tree_form")
+    submit_turn(match, "vampiric_touch", "regrowth")
+    tick = _bar_cues(match, priest.sid, "enemy")[-2][1]["hp"]
+    assert tick < 60 and tick < druid.res.hp
+    _check_bars(match, druid, "hp", [
+        ("cast Regrowth.", 60), ("Shadow damage", tick), (f"recovers {druid.res.hp - tick} HP", druid.res.hp),
+    ])
+    _check_bars(match, priest, "hp", [("cast Vampiric Touch.", 60), (" HP", priest.res.hp)])
+
+    # Capped healing moves nothing, whatever amount was requested.
+    match = make_match("priest", "warrior")
+    submit_turn(match, "flash_heal", "pass_turn")
+    priest = match.state[match.players[0]]
+    _check_bars(match, priest, "hp", [("cast Flash Heal.", priest.res.hp_max)])
+    return True
+
+
+def scenario_resource_reveal_self_reflect_and_pet_damage() -> bool:
+    match = make_match("priest", "mage")
+    priest, mage = (match.state[sid] for sid in match.players)
+    submit_turn(match, "death", "pass_turn")
+    _check_bars(match, mage, "hp", [("Shadow damage", mage.res.hp)])
+    _check_bars(match, priest, "hp", [("suffers 14 Shadow damage", priest.res.hp)])
+
+    # Mindgames restores HP at the healing text and leaves the damage text inert.
+    match = make_match("priest", "mage")
+    priest = match.state[match.players[0]]
+    priest.res.hp = 60
+    submit_turn(match, "mindgames", "fireball")
+    _check_bars(match, priest, "hp", [("cast Mindgames.", 60), (f"restores {priest.res.hp - 60} HP", priest.res.hp)])
+    # The reverse twist damages the healer through their own cast.
+    match = make_match("priest", "priest")
+    healer = match.state[match.players[1]]
+    healer.res.hp = 60
+    submit_turn(match, "mindgames", "flash_heal")
+    assert healer.res.hp < 60
+    _check_bars(match, healer, "hp", [("cast Flash Heal.", 60), ("Shadow damage", healer.res.hp)])
+
+    # Sacrifice and the shield it buys are two changes on one line.
+    match = make_match("warlock", "warrior")
+    warlock = match.state[match.players[0]]
+    hp = warlock.res.hp
+    submit_turn(match, "dark_pact", "pass_turn")
+    paid = hp - warlock.res.hp
+    _check_bars(match, warlock, "hp", [("cast Dark Pact.", hp), (f"sacrifices {paid} HP", hp - paid)])
+    _check_bars(match, warlock, "absorb", [("cast Dark Pact.", 0), (f"gains {paid * 2} absorb", paid * 2)])
+
+    # Three imps hit in turn. Damage to pets never touches the champion bars.
+    match = make_match("warlock", "warrior")
+    warlock, warrior = (match.state[sid] for sid in match.players)
+    for number in range(3):
+        _add_pet(warlock, f"imp_{number}")
+    hp = warrior.res.hp
+    submit_turn(match, "pass_turn", "pass_turn")
+    values = [res["hp"] for _, res, _ in _bar_cues(match, warlock.sid, "enemy")]
+    assert len(values) > 1 and hp > values[0] > values[-1] == warrior.res.hp
+    _check_bars(match, warrior, "hp", [("Fire damage", value) for value in values])
+    assert not _bar_cues(match, warlock.sid, "you")
+
+    # Periodic item costs use the same path.
+    match = make_match("warrior", "mage", {"armor": "scourgelord_chestplate"})
+    warrior = match.state[match.players[0]]
+    while not _bar_cues(match, warrior.sid, "you"):
+        assert match.turn < 10
+        hp = warrior.res.hp
+        submit_turn(match, "pass_turn", "pass_turn")
+    _check_bars(match, warrior, "hp", [(f"devours {hp - warrior.res.hp} HP", warrior.res.hp)])
+    return True
+
+
+def scenario_resource_reveal_costs_gains_and_forms() -> bool:
+    match = make_match("shaman", "warrior")
+    shaman = match.state[match.players[0]]
+    shaman.res.mp = 30
+    submit_turn(match, "mana_tide_totem", "pass_turn")
+    submit_turn(match, "earth_shock", "pass_turn")
+    values = [res["mp"] for _, res, _ in _bar_cues(match, shaman.sid, "you")]
+    assert values[1] - values[0] == 10
+    _check_bars(match, shaman, "mp", [("cast Earth Shock.", values[0]), ("gains 10 mana", values[1])])
+    # Passive regeneration has no log text, so only the snapshot includes it.
+    assert SOCKETS.snapshot_for(match, shaman.sid)["you"]["mp"] == shaman.res.mp > values[1]
+
+    match = make_match("druid", "mage")
+    druid = match.state[match.players[0]]
+    druid.res.mp = 5
+    effects.apply_form(druid, "tree_form")
+    ability = ABILITIES["innervate"]
+    submit_turn(match, "innervate", "pass_turn")
+    assert not ability.get("cost", {}).get("mp")
+    _check_bars(match, druid, "mp", [("mana to full.", druid.res.mp_max)])
+
+    # Changing form changes which resource the bar shows, at the form's own text.
+    match = make_match("druid", "mage")
+    druid = match.state[match.players[0]]
+    submit_turn(match, "bear", "fireball")
+    form, hit = _bar_cues(match, druid.sid, "you")
+    assert form[0].endswith("shifts into Bear Form.") and form[2] == hit[2] == "rage"
+    # Rage from being hit is not logged. The cue still holds the earlier value.
+    assert hit[1]["rage"] == 0 < druid.res.rage
+
+    # The variable cost of this heal is spent at the cast, not at the first tick.
+    druid.res.rage, druid.res.hp = 40, 50
+    submit_turn(match, "frenzied_regeneration", "pass_turn")
+    _check_bars(match, druid, "rage", [("cast Frenzied Regeneration.", 0)])
+    _check_bars(match, druid, "hp", [("cast Frenzied Regeneration.", 50), ("recovers 10 HP", 60)])
+
+    # Denied casts spend nothing.
+    match = make_match("mage", "warrior")
+    match.state[match.players[0]].res.mp = 1
+    submit_turn(match, "pyroblast", "pass_turn")
+    assert "log_resources" not in SOCKETS.snapshot_for(match, match.players[0])
+    return True
+
+
+def scenario_resource_projection_order_and_bounds() -> bool:
+    # The engine heals before damage. The log can show the hit first, so the
+    # running value passes below zero and returns to the authoritative HP.
+    match = make_match("mage", "priest")
+    mage, priest = (match.state[sid] for sid in match.players)
+    priest.res.hp = 5
+    submit_turn(match, "fireball", "flash_heal")
+    values = [res["hp"] for _, res, _ in _bar_cues(match, mage.sid, "enemy")]
+    assert values[0] < 0 < values[-1] == priest.res.hp
+
+    match = make_match("warrior", "mage")
+    warrior = match.state[match.players[0]]
+    warrior.res.hp = warrior.res.hp_max - 2
+    with effects.status_playback(match):
+        # Engine order: lose 6, then gain 8. Presentation order is reversed.
+        warrior.res.hp -= 6
+        hurt = effects.resource_cue(warrior, hp=-6)
+        healed = effects.resource_cue(warrior, hp=effects.apply_player_healing(warrior, 8))
+        match.log.append("Restores 8 HP" + healed)
+        match.log.append("Deals 6" + hurt + hurt)  # A repeated reference applies once.
+        assert not effects.resource_cue(warrior, hp=0) and not effects.resource_cue(object(), hp=5)
+    _check_bars(match, warrior, "hp", [("8 HP", warrior.res.hp_max)])
+    assert warrior.res.hp == warrior.res.hp_max and list(match.log) == ["Restores 8 HP", "Deals 6"]
+    assert not effects.resource_cue(warrior, hp=-5), "cue outside a live turn"
+    return True
+
+
+def scenario_resource_cues_reconcile_with_snapshots() -> bool:
+    """Logged changes explain every HP loss, heal and cost. Only silent ones remain for the boundary."""
+    builds = ({}, {"weapon": "thunderfury", "armor": "scourgelord_chestplate"},
+              {"weapon": "dragonwrath", "trinket": "rage_crystal"}, {"weapon": "twin_blades_azzinoth"})
+    names = list(CLASSES)
+    turns = 0
+    for index, left in enumerate(names):
+        right = names[(index * 2 + 1) % len(names)]
+        rng = random.Random(f"bars:{left}:{right}")
+        match = make_match(left, right, rng.choice(builds), rng.choice(builds), seed=rng.getrandbits(64))
+        while match.phase == "combat" and match.turn < 30:
+            for sid, class_id in zip(match.players, (left, right)):
+                choices = [key for key, ability in ABILITIES.items() if class_id in ability.get("classes", ())]
+                rng.shuffle(choices)
+                for ability_id in [*choices, "pass_turn"]:
+                    try:
+                        resolver.submit_action(match, sid, {"ability_id": ability_id})
+                        break
+                    except resolver.IneligibleAction:
+                        continue
+            viewer = match.players[turns % 2]
+            before, sequence = SOCKETS.snapshot_for(match, viewer), match.log.sequence
+            resolver.resolve_turn(match)
+            turns += 1
+            after = SOCKETS.snapshot_for(match, viewer)
+            assert all(seq > sequence for seq in match.log.status_cues)
+            for side in ("you", "enemy"):
+                cues = _bar_cues(match, viewer, side)
+                last = cues[-1][1] if cues else before[side]
+                final = after[side]
+                assert last["hp"] == final["hp"], (left, right, match.turn, side, last, final)
+                assert last["absorb"] >= final["absorb"], "shield gain without a cue"
+                assert all(last[key] <= final[key] for key in ("mp", "energy", "rage")), "cost without a cue"
+                assert all(res["hp"] <= res["hp_max"] and res["absorb"] >= 0 and
+                           0 <= res[key] <= res[key + "_max"]
+                           for _, res, _ in cues for key in ("mp", "energy", "rage"))
+            history = SOCKETS._combat_log_payload(match, viewer, after=0)
+            assert "log_resources" not in history and "log_status" not in history
+            assert all(sid not in str(after.get("log_resources", {})) for sid in match.players)
+    assert turns > 60
     return True
 
 

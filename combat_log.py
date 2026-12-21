@@ -1,4 +1,4 @@
-"""Viewer-independent participant, damage and status references for string combat logs."""
+"""Viewer-independent participant, damage, status and resource references for string combat logs."""
 from contextvars import ContextVar
 import re
 from typing import Any, Mapping
@@ -75,9 +75,12 @@ def sequence_status_changes(line, sequence, cues):
         nonlocal removed
         offset = mark.start() - removed
         removed += len(mark[0])
-        sid, view = changes.reveal(int(mark[1]))
-        if view is not None:
-            cues.setdefault(sequence, []).append((offset, sid, view))
+        for sid, kind, view in changes.reveal(int(mark[1])):
+            row = cues.setdefault(sequence, [])
+            # Shield layers and HP changed by one packet reveal as one update.
+            if row and kind == "log_resources" and row[-1][:3] == (offset, sid, kind):
+                row.pop()
+            row.append((offset, sid, kind, view))
         return ""
 
     return _STATUS_MARK.sub(unpack, line)

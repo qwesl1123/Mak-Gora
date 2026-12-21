@@ -6,7 +6,7 @@ from tempfile import NamedTemporaryFile
 from unittest.mock import patch
 
 from duel_template import render_duel
-from harness import ABILITIES, CLASSES, SOCKETS, MatchState, effects, make_match, submit_turn
+from harness import ABILITIES, CLASSES, SOCKETS, MatchState, effects, make_match, resolver, submit_turn
 from path_discovery import detect_duel_html_path
 
 
@@ -88,10 +88,37 @@ if __name__ == "__main__":
         if name == "kidney":
             submit_turn(match, "pass_turn", "fireball")
             turns.append(SOCKETS.snapshot_for(match, viewer))
+    # Bars start from the prior snapshot and move only at the turn's own cues.
+    resource_turns = {}
+    for name, left, right, setup, *actions in (
+        ("multihit", "mage", "warrior", "shield", ("arcane_barrage", "pass_turn"), ("fireball", "pass_turn")),
+        ("drain", "warlock", "mage", 40, ("drain_life", "fireball")),
+        ("rescue", "priest", "mage", 5, ("flash_heal", "fireball")),
+        ("lethal", "priest", "mage", 3, ("pass_turn", "fireball")),
+        ("form", "druid", "mage", None, ("bear", "fireball")),
+        ("pact", "warlock", "warrior", None, ("dark_pact", "basic_attack")),
+    ):
+        # The low champion acts second, so its heal is logged after the hit.
+        rescue = name == "rescue"
+        match = make_match(*((right, left) if rescue else (left, right)))
+        match.room_id = name
+        viewer, other = reversed(match.players) if rescue else match.players
+        if setup == "shield":
+            effects.apply_effect_by_id(match.state[other], "ice_barrier")
+            effects.add_absorb(match.state[other], 12, source_name="Ice Barrier", effect_id="ice_barrier")
+        elif setup:
+            match.state[viewer].res.hp = setup
+        turns = resource_turns[name] = [SOCKETS.snapshot_for(match, viewer)]
+        for first, second in actions:
+            # submit_turn() rejects the overkill that the lethal case needs.
+            resolver.submit_action(match, viewer, {"ability_id": first})
+            resolver.submit_action(match, other, {"ability_id": second})
+            assert resolver.resolve_turn(match)
+            turns.append(SOCKETS.snapshot_for(match, viewer))
     prep = MatchState(room_id="prep", players=["p1", "p2"])
     fixture = Path(__file__).with_name("duel_input.js").read_text(encoding="utf-8")
     data = json.dumps({
-        "statusTurns": status_turns,
+        "statusTurns": status_turns, "resourceTurns": resource_turns,
         "snapshots": snapshots, "forms": forms, "prep": SOCKETS.snapshot_for(prep, "p1"),
         "streak": streak, "short": short, "execute": execute, "circle": circle,
         "options": {"classes": options, "items": SOCKETS.ITEMS, "abilities": ABILITIES},

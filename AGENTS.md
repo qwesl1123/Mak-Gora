@@ -853,6 +853,25 @@ and item markup. Apply cues on the existing reveal steps and reconcile
 durations and unlogged expiry from the authoritative snapshot at completion.
 Initial and recovered history never replays cues.
 
+Attach `resource_cue(champion, *shield_layers, hp=..., mp=...)` beside the
+number that reports an HP, resource or shield change. Pass the actual delta,
+never the requested amount. Damage, healing and cost helpers already return
+a cue as `resource_cue`. Append it to the visible damage or healing text, and
+use the cue on each `instances` entry when hits are shown separately. Hits
+spend shields with their damage text, and costs land on the cast text.
+
+Deltas are summed in presentation order from turn-start values, because the
+log may show events in a different order from the engine. Each cue applies
+once. Snapshot `log_resources` uses the same offsets as `log_status` and
+sends bounded HP, shield and resource values for the viewer's side. HP may be
+zero or below mid-turn, so only the snapshot declares a champion dead.
+
+The bars and status text share one reveal timeline. A live turn never writes
+its final bars before playback completes. Changes without a log line, such as
+passive regeneration, land with the final snapshot. Initial snapshots,
+recovery and skipped playback update the bars immediately. Pet panels are not
+part of the timeline.
+
 Champion status transitions live in `static/js/duel-status.js`. Use the
 effect's `source_sid` for external applications (including a pet owner's
 SID), and the champion for self effects. Send only the visible class ID

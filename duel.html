@@ -4538,7 +4538,10 @@
           if (part.firstElementChild?.matches(".fx")) initLegendaryFx(part);
         }
         if (following) logDiv.scrollTop = logDiv.scrollHeight;
-      }, cue => renderChampionStatus(cue, "cue")) ?? {
+      }, cue => {
+        if (cue.res) renderChampionResources(cue, "cue");
+        else renderChampionStatus(cue, "cue");
+      }) ?? {
         finish() {},
         play(lines, complete) {
           lines.forEach(({ line }) => mountLogLine(line));
@@ -4638,7 +4641,10 @@
         if (start <= lastLogLength + 1) {
           while (lastLogLength < latest) {
             const index = lastLogLength + 1 - start;
-            appendLine(log[index], "logLineTurn", data.log_damage?.[index], batch, data.log_status?.[index]);
+            // Status and bars share one cue list in reveal order.
+            const cues = batch && [...(data.log_status?.[index] ?? []), ...(data.log_resources?.[index] ?? [])]
+              .sort((a, b) => a.end - b.end);
+            appendLine(log[index], "logLineTurn", data.log_damage?.[index], batch, cues);
             lastLogLength++;
           }
         }
@@ -4650,10 +4656,10 @@
         }
         continueLogSync(batch);
         if (batch) {
-          sync.pendingStatuses = data;
+          sync.pendingChampions = data;
           playback.play(batch, skipped => {
-            renderSnapshotStatuses(sync.pendingStatuses, skipped ? "instant" : "boundary");
-            sync.pendingStatuses = null;
+            renderSnapshotChampions(sync.pendingChampions, skipped ? "instant" : "boundary");
+            sync.pendingChampions = null;
           });
         }
       }
@@ -4879,7 +4885,32 @@
         }
       }
 
-      function renderRes(res, elements, resource) {
+      const championBars = {
+        you: {
+          hpText: friendlyHpText,
+          hpBar: friendlyHpBar,
+          hpContainer: friendlyHpContainer,
+          absorbBar: friendlyAbsorbBar,
+          primaryText: friendlyPrimaryText,
+          primaryBar: friendlyPrimaryBar,
+          primaryLabel: friendlyPrimaryLabel,
+        },
+        enemy: {
+          hpText: enemyHpText,
+          hpBar: enemyHpBar,
+          hpContainer: enemyHpContainer,
+          absorbBar: enemyAbsorbBar,
+          primaryText: enemyPrimaryText,
+          primaryBar: enemyPrimaryBar,
+          primaryLabel: enemyPrimaryLabel,
+        },
+      };
+
+      function renderChampionResources({ side, res, resource }, phase) {
+        renderRes(res, championBars[side], resource || { id: "mp", label: "Mana", color: "var(--mana-blue)" }, phase);
+      }
+
+      function renderRes(res, elements, resource, phase) {
         if (!res) {
           elements.hpText.textContent = "--";
           elements.hpBar.style.width = "0%";
@@ -4896,7 +4927,9 @@
         const absorbRemaining = Math.max(0, res.absorb || 0);
         const absorbPercentOfHp = barPercent(absorbRemaining, res.hp_max);
         const emptySpace = Math.max(0, 100 - hpPercent);
-        const isDead = res.hp <= 0;
+        // HP can recover from zero or below until the end-of-turn winner check,
+        // so only the snapshot, never a cue, declares a champion dead.
+        const isDead = res.hp <= 0 && phase !== "cue";
         const hasAbsorb = absorbRemaining > 0 && !isDead;
 
         // Full-HP absorb: pin a 5px sliver at the right edge.
@@ -4919,14 +4952,18 @@
         const primaryResource = primaryResourceFrom(res, resource);
         const primaryPercent = barPercent(primaryResource.value, primaryResource.max);
 
-        // Flash the HP container when HP drops
-        const prevPct = parseFloat(elements.hpBar.style.width) || 0;
+        // Flash the HP container when HP drops. Compare exact values, since the
+        // browser rounds the stored width and unrelated cues also render here.
+        const prevPct = elements.hpPercent || 0;
+        elements.hpPercent = hpPercent;
         if (hpPercent < prevPct && elements.hpContainer && !isDead) {
           const c = elements.hpContainer;
           c.classList.remove("hit-flash");
           void c.offsetWidth; // reflow restarts the animation
           c.classList.add("hit-flash");
-          setTimeout(() => c.classList.remove("hit-flash"), 420);
+          // Consecutive hits restart the flash. An older timer must not end it.
+          clearTimeout(elements.flashTimer);
+          elements.flashTimer = setTimeout(() => c.classList.remove("hit-flash"), 420);
         }
 
         elements.hpText.textContent = hasAbsorb
@@ -4973,6 +5010,13 @@
             panel: data[side + "_effect_panel"],
           }, phase);
         }
+      }
+
+      function renderSnapshotChampions(data, phase = "instant") {
+        for (const side of ["you", "enemy"]) {
+          renderChampionResources({ side, res: data[side], resource: data[side + "_resource"] }, phase);
+        }
+        renderSnapshotStatuses(data, phase);
       }
 
       function normalizePetBadges(effects, petName) {
@@ -5203,26 +5247,6 @@
           setFriendlyItemLabel(enemyTrinket, data.enemy_items.trinket);
         }
 
-        renderRes(data.you, {
-          hpText: friendlyHpText,
-          hpBar: friendlyHpBar,
-          hpContainer: friendlyHpContainer,
-          absorbBar: friendlyAbsorbBar,
-          primaryText: friendlyPrimaryText,
-          primaryBar: friendlyPrimaryBar,
-          primaryLabel: friendlyPrimaryLabel,
-        }, data.you_resource || { id: "mp", label: "Mana", color: "var(--mana-blue)" });
-
-        renderRes(data.enemy, {
-          hpText: enemyHpText,
-          hpBar: enemyHpBar,
-          hpContainer: enemyHpContainer,
-          absorbBar: enemyAbsorbBar,
-          primaryText: enemyPrimaryText,
-          primaryBar: enemyPrimaryBar,
-          primaryLabel: enemyPrimaryLabel,
-        }, data.enemy_resource || { id: "mp", label: "Mana", color: "var(--mana-blue)" });
-
         const friendlyPetTotal = renderPetList(friendlyPets, data.you_pets);
         const enemyPetTotal = renderPetList(enemyPets, data.enemy_pets);
         updatePetPanel(friendlyPetClip, friendlyPetCount, friendlyPetTotal);
@@ -5234,8 +5258,8 @@
         const duplicate = data.log_length === lastLogLength && !liveTurn;
         receiveCombatLog(data, false, liveTurn);
         // Duplicate snapshots can refresh the final state without revealing it early.
-        if (logSync.pendingStatuses) logSync.pendingStatuses = data;
-        else renderSnapshotStatuses(data, duplicate ? "snapshot" : "instant");
+        if (logSync.pendingChampions) logSync.pendingChampions = data;
+        else renderSnapshotChampions(data, duplicate ? "snapshot" : "instant");
 
         lockBtn.disabled = data.phase !== "prep" || data.you_locked_in;
       });

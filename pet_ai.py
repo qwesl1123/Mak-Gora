@@ -15,6 +15,7 @@ from .effects import (
     is_immune_all,
     is_damage_immune,
     apply_effect_by_id,
+    resource_cue,
     status_cue,
     apply_player_healing,
     grant_player_resource,
@@ -184,7 +185,7 @@ def _resolve_pet_damage_and_log(
     breakdown = dealt.get("absorbed_breakdown", [])
     total_incoming = remaining + absorbed
     if total_incoming > 0:
-        line = _pet_log(owner_sid, pet, action_text, f"for {damage_phrase(total_incoming, dealt)}.")
+        line = _pet_log(owner_sid, pet, action_text, f"for {damage_phrase(total_incoming, dealt)}{dealt.get('resource_cue', '')}.")
         if absorbed > 0:
             line = f"{line} {absorb_suffix(absorbed, breakdown).strip()}"
         match.log.append(line)
@@ -370,7 +371,7 @@ def _run_shadowfiend_melee_mana(
         # Wrath's low-resource bonus applies and the log reflects the capped amount.
         restored = grant_player_resource(owner, "mp", 13)
         if restored > 0:
-            match.log.append(f"Shadowfiend restores {restored} mana for {participant_ref(owner_sid)}.")
+            match.log.append(f"Shadowfiend restores {restored} mana{resource_cue(owner, mp=restored)} for {participant_ref(owner_sid)}.")
     if remaining > 0:
         totals = combat_totals_entry(match.combat_totals, owner_sid)
         totals["damage"] += remaining
@@ -489,7 +490,7 @@ def _run_mana_tide_totem_regen(
     # Wrath's low-resource bonus applies and the log reflects the capped amount.
     restored = grant_player_resource(owner, "mp", 10)
     if restored > 0:
-        match.log.append(f"{participant_ref(owner_sid)} gains {restored} mana from Mana Tide Totem.")
+        match.log.append(f"{participant_ref(owner_sid)} gains {restored} mana{resource_cue(owner, mp=restored)} from Mana Tide Totem.")
 
 
 def _run_capacitor_totem_discharge(
@@ -658,7 +659,8 @@ def _run_pet_special(
             pet_gained = pet.hp - before_pet
             owner_gained = apply_player_healing(owner, heal_value)
             match.log.append(
-                f"{pet.name} restores {pet_gained} HP to itself and {owner_gained} HP to {participant_ref(owner_sid)}."
+                f"{pet.name} restores {pet_gained} HP to itself and "
+                f"{owner_gained} HP{resource_cue(owner, hp=owner_gained)} to {participant_ref(owner_sid)}."
             )
             totals = combat_totals_entry(match.combat_totals, owner_sid)
             totals["damage"] += remaining
