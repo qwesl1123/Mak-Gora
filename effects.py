@@ -602,12 +602,6 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "subschool": "shadow",
         "harmful": True,
         "flags": {"mindgames": True},
-        "display": {
-            "war_council": True,
-            "label": "Mindgames",
-            "color": "#A084E8",
-            "priority": 83,
-        },
         "resolution_layer": "damage_modification",
     },
     "shadowfiend": {
@@ -1391,7 +1385,7 @@ def build_effect_panel_payload(ps: PlayerState) -> Dict[str, List[Dict[str, Any]
     return panel
 
 
-def champion_effects(ps: PlayerState):
+def champion_effects(ps: PlayerState, class_id_for):
     packed_effects = []
     for effect in ps.effects:
         effect_id = effect.get("id")
@@ -1401,8 +1395,11 @@ def champion_effects(ps: PlayerState):
         display = template.get("display")
         if not isinstance(display, dict) or not display.get("war_council"):
             continue
+        # Self effects (including an owner's pet guard) have no external source.
         packed_effects.append({
             "id": effect_id,
+            "source_class_id": class_id_for(effect.get("source_sid") or ps.sid),
+            **({"blink_like": True} if effect_has_tag(template, "blink_like") else {}),
             "display": {
                 "label": display.get("label"),
                 "color": display.get("color"),
@@ -1418,6 +1415,7 @@ class _StatusPlayback:
     def __init__(self, players):
         self.pending = []
         self.views = {}
+        self.class_ids = {sid: player.build.class_id for sid, player in players.items()}
         self.last = {}
         for sid, player in players.items():
             view = self.views[sid] = copy(player)
@@ -1431,10 +1429,9 @@ class _StatusPlayback:
         self.pending.append((target.sid, ids, effects, absorbs))
         return f"\ue004{len(self.pending) - 1}\ue005"
 
-    @staticmethod
-    def payload(view):
+    def payload(self, view):
         return {
-            "effects": champion_effects(view),
+            "effects": champion_effects(view, self.class_ids.get),
             "stealthed": is_stealthed(view),
             "panel": build_effect_panel_payload(view),
         }

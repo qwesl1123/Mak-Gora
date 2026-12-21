@@ -274,6 +274,8 @@ def scenario_control_and_protection_log_priority() -> bool:
         submit_turn(match, *actions)
         control, attack = _turn_lines(match, 2)
         assert "cast Cheap Shot. Target blinks away — Miss." in control
+        cues = SOCKETS.snapshot_for(match, rogue.sid).get("log_status", {})
+        assert not any(cue["side"] == "enemy" for row in cues.values() for cue in row)
         assert "cast Fireball." in attack and rogue.res.hp < rogue.res.hp_max
         assert not effects.get_effect(mage, "blink")
 
@@ -637,6 +639,44 @@ def scenario_live_status_reveal_metadata() -> bool:
     return True
 
 
+def scenario_status_caster_and_panel_metadata() -> bool:
+    for owner, action, expected in (
+        ("rogue", "kidney_shot", "Stunned"), ("paladin", "hammer_of_justice", "Stunned"),
+        ("shaman", "capacitor_totem", "Stunned"), ("druid", "cyclone", "CYCLONED"),
+        ("mage", "ring_of_ice", "Frozen"), ("hunter", "freezing_trap", "Frozen"),
+        ("shaman", "frost_shock", "Frozen"), ("warlock", "fear", "Feared"),
+        ("priest", "psychic_scream", "Feared"), ("hunter", "call_boar", "Guarded"),
+    ):
+        for match, actions, caster, target in _both_player_orders((owner, action), ("warrior", "pass_turn")):
+            if action == "cyclone":
+                effects.apply_form(caster, "moonkin_form")
+            submit_turn(match, *actions)
+            if action == "call_boar":
+                caster.pending_pet_command = "special"
+                target = caster
+            if action in ("call_boar", "capacitor_totem"):
+                submit_turn(match, "pass_turn", "pass_turn")
+            for viewer in match.players:
+                snap = SOCKETS.snapshot_for(match, viewer)
+                side = "you" if target.sid == viewer else "enemy"
+                cue, = [cue for row in snap["log_status"].values() for cue in row if cue["side"] == side]
+                status, = cue["effects"]
+                assert status["display"]["label"] == expected and status["source_class_id"] == owner
+                assert all(sid not in str(status) for sid in match.players)
+                assert snap[side + "_effects"] == ([] if expected == "Guarded" else [status])
+
+    match = make_match("priest", "druid")
+    effects.apply_form(match.state[match.players[1]], "cat_form")
+    submit_turn(match, "mindgames", "pass_turn")
+    snap = SOCKETS.snapshot_for(match, match.players[0])
+    cue, = [cue for row in snap["log_status"].values() for cue in row if cue["side"] == "enemy"]
+    assert [fx["id"] for fx in cue["effects"]] == ["cat_form"]
+    debuff, = cue["panel"]["debuffs_magical"]
+    assert debuff["name"] == "Mindgames" and debuff["duration"] == 1 and debuff["description"]
+    assert not snap["enemy_effect_panel"]["debuffs_magical"]
+    return True
+
+
 def scenario_flare_after_priority_stealth() -> bool:
     for champion, ability, message in (
         ("rogue", "vanish", "vanishes into the shadows."),
@@ -661,6 +701,7 @@ def scenario_flare_after_priority_stealth() -> bool:
                     assert snap["log"][index][:cue["end"]].endswith(suffix)
                     assert cue["side"] == side and cue["stealthed"] is active
                     labels = [fx["display"]["label"] for fx in cue["effects"]]
+                    assert all(fx["source_class_id"] == champion for fx in cue["effects"])
                     assert ("Stealthed" in labels) is active
                     assert ("Cat Form" in labels) == (champion == "druid")
     return True

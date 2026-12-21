@@ -3961,6 +3961,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                         effect_id,
                         overrides={
                             **({"duration": int(entry["duration"])} if entry.get("duration") is not None else {}),
+                            "source_sid": actor.sid,
                             "source_ability_name": ability.get("name"),
                         },
                     )

@@ -18,5 +18,6 @@ def render_duel():
     # Both offline fixtures strip external links and scripts.
     static = duel_static_directory()
     css = (static / "css/duel-playback.css").read_text(encoding="utf-8")
-    js = (static / "js/duel-playback.js").read_text(encoding="utf-8")
+    js = "\n".join((static / "js" / name).read_text(encoding="utf-8")
+                   for name in ("duel-status.js", "duel-playback.js"))
     return html.replace("</head>", f'<style>{css}</style><script type="text/javascript">{js}</script></head>')

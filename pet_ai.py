@@ -523,7 +523,7 @@ def _resolve_capacitor_totem_discharge(owner, enemy, pet, owner_sid, enemy_sid, 
     apply_effect_by_id(
         enemy,
         "capacitor_totem_stun",
-        overrides={"duration": 2, "source_ability_name": "Capacitor Totem Stun"},
+        overrides={"duration": 2, "source_ability_name": "Capacitor Totem Stun", "source_sid": owner_sid},
     )
     for enemy_pet_id in sorted((enemy.pets or {}).keys()):
         enemy_pet = enemy.pets.get(enemy_pet_id)
