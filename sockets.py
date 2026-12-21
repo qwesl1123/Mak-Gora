@@ -17,6 +17,7 @@ from .engine import resolver
 from .engine.effects import (
     build_champion_mouseover_payload,
     build_effect_panel_payload,
+    champion_effects,
     current_form_id,
     effect_template,
     get_cant_act_reason,
@@ -296,7 +297,7 @@ def _combat_log_payload(match, viewer_sid, *, after=None):
                 enemy_pet_healing=enemy_totals.get("pet_healing", 0),
                 enemy_dpt=f"{enemy_dpt:.1f}",
             )
-        return apply_item_fx_markup(formatted)
+        return formatted
 
     log = match.log
     latest = log.sequence
@@ -305,8 +306,26 @@ def _combat_log_payload(match, viewer_sid, *, after=None):
     start = max(retained_start, latest - SNAPSHOT_LOG_ENTRY_LIMIT + 1 if after is None else after + 1)
     lines = []
     damage_ranges = {}
+    status_ranges = {}
     for line in log[start - retained_start:]:
-        plain, ranges = damage_text(format_log_line(line))
+        index = len(lines)
+        cues = log.status_cues.get(start + index) if after is None else None
+        if cues:
+            # Resolve names once, then count visible code points before item
+            # wrappers are added. Damage ranges still include those wrappers.
+            for offset, _, _ in reversed(cues):
+                line = line[:offset] + "\ue004" + line[offset:]
+            parts = format_log_line(line).split("\ue004")
+            end = 0
+            for part, (_, sid, view) in zip(parts[:-1], cues):
+                end += len(damage_text(part)[0])
+                status_ranges.setdefault(index, []).append({
+                    "end": end, "side": "you" if sid == you else "enemy", **view,
+                })
+            formatted = "".join(parts)
+        else:
+            formatted = format_log_line(line)
+        plain, ranges = damage_text(apply_item_fx_markup(formatted))
         if ranges:
             damage_ranges[len(lines)] = ranges
         lines.append(plain)
@@ -317,6 +336,7 @@ def _combat_log_payload(match, viewer_sid, *, after=None):
         "log_length": latest,
         "log": lines,
         "log_damage": damage_ranges,
+        **({"log_status": status_ranges} if status_ranges else {}),
     }
     if after is not None:
         return {**payload, "after": after}
@@ -491,24 +511,7 @@ def snapshot_for(match, viewer_sid):
         ps = match.state.get(sid)
         if not ps:
             return []
-        packed_effects = []
-        for effect in ps.effects:
-            effect_id = effect.get("id")
-            if not effect_id:
-                continue
-            template = effect_template(effect_id)
-            display = template.get("display")
-            if not isinstance(display, dict) or not display.get("war_council"):
-                continue
-            packed_effects.append({
-                "id": effect_id,
-                "display": {
-                    "label": display.get("label"),
-                    "color": display.get("color"),
-                    "priority": int(display.get("priority", 0) or 0),
-                },
-            })
-        return packed_effects
+        return champion_effects(ps)
 
     def effect_panel_for(sid):
         ps = match.state.get(sid)

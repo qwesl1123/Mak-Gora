@@ -1,4 +1,5 @@
-"""Viewer-independent participant and damage references for string combat logs."""
+"""Viewer-independent participant, damage and status references for string combat logs."""
+from contextvars import ContextVar
 import re
 from typing import Any, Mapping
 
@@ -55,3 +56,28 @@ def damage_text(line: str) -> tuple[str, list[DamageRange]]:
         return phrase
 
     return _DAMAGE.sub(unpack, line), ranges
+
+
+# Action fragments pass through joins, damage substitution and ordering before
+# they receive a sequence. Carry only a turn-local index through those steps.
+_STATUS_MARK = re.compile(r"\ue004(\d+)\ue005")
+status_changes = ContextVar("status_changes", default=None)
+
+
+def sequence_status_changes(line, sequence, cues):
+    """Detach marks before storage and apply them in presentation order."""
+    if "\ue004" not in line or status_changes.get() is None:
+        return line
+    changes = status_changes.get()
+    removed = 0
+
+    def unpack(mark):
+        nonlocal removed
+        offset = mark.start() - removed
+        removed += len(mark[0])
+        sid, view = changes.reveal(int(mark[1]))
+        if view is not None:
+            cues.setdefault(sequence, []).append((offset, sid, view))
+        return ""
+
+    return _STATUS_MARK.sub(unpack, line)

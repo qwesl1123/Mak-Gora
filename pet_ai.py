@@ -15,6 +15,7 @@ from .effects import (
     is_immune_all,
     is_damage_immune,
     apply_effect_by_id,
+    status_cue,
     apply_player_healing,
     grant_player_resource,
 )
@@ -217,7 +218,8 @@ def _apply_effect_special(owner, pet, owner_sid, match, special_id: str, *, defe
         return False
     overrides = _resolve_special_overrides(pet, special_data.get("effect_overrides"))
     apply_effect_by_id(owner, effect_id, overrides=overrides or None)
-    _append_pet_log(match, _pet_log(owner_sid, pet, _template_action_text(pet, special_id=special_id, fallback="acts")), deferred_logs)
+    line = _pet_log(owner_sid, pet, _template_action_text(pet, special_id=special_id, fallback="acts"))
+    _append_pet_log(match, line + status_cue(owner, effect_id), deferred_logs)
     return True
 
 
@@ -532,7 +534,7 @@ def _resolve_capacitor_totem_discharge(owner, enemy, pet, owner_sid, enemy_sid, 
             "capacitor_totem_stun",
             overrides={"duration": 2, "source_ability_name": "Capacitor Totem Stun"},
         )
-    match.log.append(f"{participant_ref(owner_sid)}'s Capacitor Totem discharges!")
+    match.log.append(f"{participant_ref(owner_sid)}'s Capacitor Totem discharges!" + status_cue(enemy, "capacitor_totem_stun"))
     pet.hp = 0
 
 

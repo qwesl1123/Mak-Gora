@@ -1,5 +1,5 @@
 // One already-sequenced live turn. The socket cursor never waits for presentation.
-function createLogPlayback(mount, extend) {
+function createLogPlayback(mount, extend, applyStatus) {
   let active = null;
 
   // The renderer has already escaped the text and stamped names, FX, hits and
@@ -44,7 +44,7 @@ function createLogPlayback(mount, extend) {
   }
 
   function* reveal(run) {
-    for (const line of run.lines) {
+    for (const { line, cues = [] } of run.lines) {
       if (run.skip || line.matches(".logLineSystem, .logLineOutcome") || line.querySelector(".log-summary")) {
         mount(line);
         continue;
@@ -52,9 +52,11 @@ function createLogPlayback(mount, extend) {
       line.classList.add("log-playing");
       if (line.matches(".log-reminder, .logLineTurnHeader")) {
         mount(line);
+        cues.forEach(applyStatus);
         yield line.matches(".log-reminder") ? 750 : 330;
         continue;
       }
+      let end = 0, nextCue = 0;
       const units = unitsFor(line);
       line.replaceChildren();
       if (!units.length) mount(line);
@@ -70,11 +72,18 @@ function createLogPlayback(mount, extend) {
         } else {
           extend(line, [space, unit]);
         }
+        // Use the same reveal step as the text, including grouped tips and hits.
+        if (nextCue < cues.length) {
+          end += Array.from(space + unit.textContent).length;
+          while (nextCue < cues.length && cues[nextCue].end <= end) applyStatus(cues[nextCue++]);
+        }
         // As in v4, the line break replaces the last component's delay.
         const delay = hit ? 350 : unit.textContent.endsWith(".") ? 220 : 95;
         yield index === units.length - 1 ? 470 : delay;
       }
     }
+    // Authoritative turn boundary, independent of the cosmetic cleanup delay.
+    run.complete();
   }
 
   function finish() {
@@ -83,12 +92,12 @@ function createLogPlayback(mount, extend) {
     active = null;
     clearTimeout(run.timer);
     run.skip = true;
-    for (const line of run.lines) line.classList.remove("log-playing");
+    for (const { line } of run.lines) line.classList.remove("log-playing");
     run.steps.next(); // Commit the rest without scheduling or starting more effects.
   }
 
-  function play(lines) {
-    const run = active = { lines, skip: false };
+  function play(lines, complete) {
+    const run = active = { lines, complete, skip: false };
     run.steps = reveal(run);
     function advance() {
       if (active !== run) return;

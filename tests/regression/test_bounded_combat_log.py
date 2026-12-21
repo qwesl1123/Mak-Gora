@@ -597,6 +597,89 @@ def scenario_critical_damage_components() -> bool:
     return True
 
 
+def scenario_live_status_reveal_metadata() -> bool:
+    for ability, turns in (("cheap_shot", 1), ("kidney_shot", 2)):
+        match = make_match("rogue", "mage")
+        submit_turn(match, ability, "fireball")
+        for viewer, side in zip(match.players, ("enemy", "you")):
+            snap = SOCKETS.snapshot_for(match, viewer)
+            cues = snap["log_status"]
+            stun, = [cue for cue in cues[1] if cue["side"] == side]
+            assert snap["log"][1][:stun["end"]].endswith("Target stunned.")
+            assert stun["effects"][0]["id"] == "stunned"
+            assert stun["panel"]["debuffs_physical"][0]["duration"] == turns
+            assert 2 not in cues and "cannot act" in snap["log"][2]
+            final = snap[side + "_effect_panel"]["debuffs_physical"]
+            assert [row["duration"] for row in final] == ([1] if turns == 2 else [])
+            history = SOCKETS._combat_log_payload(match, viewer, after=0)
+            assert history["log"] == snap["log"] and "log_status" not in history
+            assert all(sid not in str(cues) for sid in match.players)
+        submit_turn(match, "pass_turn", "fireball")
+        assert all(seq > 3 for seq in match.log.status_cues)
+
+    match = make_match("paladin", "paladin")
+    submit_turn(match, "hammer_of_justice", "hammer_of_justice")
+    for viewer, order in zip(match.players, (["enemy", "you"], ["you", "enemy"])):
+        snap = SOCKETS.snapshot_for(match, viewer)
+        assert [cue["side"] for cues in snap["log_status"].values() for cue in cues] == order
+
+    for protection, actor, action in (
+        ("iceblock", "rogue", "cheap_shot"),
+        ("aspect_of_turtle", "rogue", "kidney_shot"),
+        ("cloak_of_shadows", "warlock", "fear"),
+    ):
+        match = make_match(actor, "warrior")
+        effects.apply_effect_by_id(match.state[match.players[1]], protection)
+        submit_turn(match, action, "pass_turn")
+        snap = SOCKETS.snapshot_for(match, match.players[0])
+        assert "immune" in snap["log"][1].lower() or "Miss!" in snap["log"][1]
+        assert all(cue["side"] != "enemy" for row in snap.get("log_status", {}).values() for cue in row)
+    return True
+
+
+def scenario_status_breaks_and_partial_lines() -> bool:
+    for effect_id in ("feared", "ring_of_ice_freeze"):
+        match = make_match("mage", "warrior")
+        effects.apply_effect_by_id(match.state[match.players[1]], effect_id)
+        submit_turn(match, "fireball", "basic_attack")
+        snap = SOCKETS.snapshot_for(match, match.players[0])
+        assert "cannot act" in snap["log"][2]
+        assert list(snap["log_status"]) == [3]
+        cue, = snap["log_status"][3]
+        assert snap["log"][3][:cue["end"]].endswith("breaks on damage.")
+        assert cue["side"] == "enemy" and not cue["effects"]
+
+    match = make_match("priest", "paladin")
+    submit_turn(match, "mass_dispel", "avenging_wrath")
+    snap = SOCKETS.snapshot_for(match, match.players[0])
+    applied, removed = (row[0] for row in snap["log_status"].values())
+    assert applied["effects"][0]["id"] == "avenging_wrath" and not removed["effects"]
+    assert snap["log"][2][applied["end"]:].startswith(" Shield of Vengeance")
+    assert snap["log"][3][removed["end"]:].startswith(" Dispels")
+
+    match = make_match("shaman", "warrior")
+    submit_turn(match, "frost_shock", "pass_turn")
+    for viewer in match.players:
+        snap = SOCKETS.snapshot_for(match, viewer)
+        cue, = snap["log_status"][1]
+        assert cue["end"] == len(snap["log"][1]) > snap["log_damage"][1][0][1]
+        assert cue["effects"][0]["id"] == "frost_shock_freeze"
+
+    match = make_match("shaman", "warrior")
+    actor, target = (match.state[sid] for sid in match.players)
+    effects.apply_effect_by_id(actor, "lava_surge", overrides={"stacks": 2})
+    effects.apply_effect_by_id(target, "ice_barrier")
+    effects.add_absorb(target, 2, source_name="Ice Barrier", effect_id="ice_barrier")
+    submit_turn(match, "lava_lash", "pass_turn")
+    snap = SOCKETS.snapshot_for(match, actor.sid)
+    spent, broken = snap["log_status"][1]
+    assert snap["log"][1][:spent["end"]].endswith("Empowered by Lava Surge!")
+    assert spent["side"] == "you" and spent["panel"]["buffs_magical"][0]["stacks"] == 1
+    assert snap["log"][1][:broken["end"]].endswith("(2 absorbed by Ice Barrier)")
+    assert broken["side"] == "enemy" and not broken["panel"]["buffs_magical"]
+    return True
+
+
 def scenario_combat_log_literal_text_and_bad_references() -> bool:
     match = make_match("warrior", "mage", players=("Victo{actor}", "Warri__DMG_0__"))
     a, b = map(participant_ref, match.players)

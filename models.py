@@ -4,6 +4,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from eventlet.semaphore import Semaphore
 
+from .combat_log import sequence_status_changes
 from ..availability import RESOURCE_LIMITS
 
 # Canonical per-combatant combat-total keys. "healing"/"overhealing" account
@@ -40,6 +41,7 @@ class BoundedCombatLog(list[str]):
                 "the supplied retained history"
             )
 
+        self.status_cues = {}  # Only the latest live turn can be played.
         self.capacity = capacity
         self.sequence = historical_count
         super().__init__(supplied_entries[-capacity:])
@@ -50,7 +52,7 @@ class BoundedCombatLog(list[str]):
             super().__delitem__(slice(0, overflow))
 
     def append(self, entry: str) -> None:
-        super().append(entry)
+        super().append(sequence_status_changes(entry, self.sequence + 1, self.status_cues))
         self.sequence += 1
         self._evict_oldest()
 
@@ -58,6 +60,8 @@ class BoundedCombatLog(list[str]):
         new_entries = list(entries)
         if not new_entries:
             return
+        for index, line in enumerate(new_entries):
+            new_entries[index] = sequence_status_changes(line, self.sequence + index + 1, self.status_cues)
         super().extend(new_entries)
         self.sequence += len(new_entries)
         self._evict_oldest()

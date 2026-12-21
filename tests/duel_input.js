@@ -293,6 +293,101 @@ function testLayout() {
     document.querySelectorAll(".mg-actionbar").length === 1, "restore button layout and selection");
 }
 
+function testStatusPlayback(timers) {
+  const send = data => receive("duel_snapshot", data);
+  function begin(name) {
+    const [initial, turn] = fixture.statusTurns[name];
+    receive("duel_role", "P1", name);
+    send(initial);
+    send(turn);
+    send(turn); // No early reconciliation on duplicates.
+    check(logDiv.lastElementChild.textContent === "Turn 1", name + " turn header");
+  }
+  function step() {
+    check(timers.size === 1, "expected a single pending reveal");
+    const fn = timers.keys().next().value;
+    timers.delete(fn);
+    fn();
+  }
+  function through(suffix, before = () => {}) {
+    while (!logDiv.lastElementChild.textContent.endsWith(suffix)) {
+      before();
+      step();
+    }
+  }
+  const status = label => check(enemyStatus.textContent === label, "expected " + label +
+    " at " + logDiv.lastElementChild.textContent + ", got " + enemyStatus.textContent);
+  const duration = () => enemyEffectsPanel.querySelector(".effect-duration")?.textContent;
+
+  begin("cheap");
+  through("Target stunned.", () => status("--"));
+  status("Stunned");
+  check(duration() === "1 turn", "transient Cheap Shot panel");
+  through("cannot act.", () => status("Stunned"));
+  status("Stunned");
+  step();
+  status("--");
+  check(!duration(), "Cheap Shot expired at boundary");
+
+  begin("kidney");
+  through("Target stunned.", () => status("--"));
+  status("Stunned");
+  check(duration() === "2 turns", "Kidney Shot application duration");
+  through("cannot act.");
+  step();
+  status("Stunned");
+  check(duration() === "1 turn", "Kidney Shot remaining duration");
+  send(fixture.statusTurns.kidney[2]);
+  through("cannot act.", () => status("Stunned"));
+  step();
+  status("--");
+
+  for (const [name, label] of [["fear", "Feared"], ["freeze", "Frozen"]]) {
+    begin(name);
+    const original = enemyEffectsPanel.querySelector(".effect-name");
+    through("breaks on damage.", () => {
+      status(label);
+      check(original?.isConnected, "denial reapplied existing " + label);
+    });
+    status("--");
+  }
+  begin("dispel");
+  through("empowered by Avenging Wrath!", () => status("--"));
+  status("Empowered");
+  check(!logDiv.lastElementChild.textContent.includes("cooldown"), "waited for full buff line");
+  through("removed by Mass Dispel!", () => status("Empowered"));
+  status("--");
+  check(!logDiv.lastElementChild.textContent.includes("Dispels"), "waited for full removal line");
+
+  begin("immune");
+  while (timers.size) {
+    check(enemyStatus.textContent !== "Stunned", "immune CC appeared");
+    step();
+  }
+  begin("both");
+  through("Enemy is stunned.", () => status("--"));
+  status("Stunned");
+  check(friendlyStatus.textContent === "--", "second stun appeared early");
+  step();
+  through("Enemy is stunned.");
+  check(friendlyStatus.textContent === "Stunned", "second stun missing");
+
+  begin("kidney");
+  through("Target");
+  const stale = timers.keys().next().value;
+  send(fixture.statusTurns.kidney[2]);
+  status("Stunned");
+  check(duration() === "1 turn", "interruption failed to settle previous turn");
+  receive("disconnect");
+  stale();
+  status("--");
+  receive("duel_role", "P1", "kidney");
+  send(fixture.statusTurns.kidney[1]);
+  check(!timers.size && duration() === "1 turn", "reconnection replayed transient status");
+  receive("duel_role", "P1", "mage");
+  status("--");
+}
+
 function testPlayback(input) {
   start("mage");
   mode(input);
@@ -393,6 +488,7 @@ function testPlayback(input) {
     receive("duel_role", "P1", "mage");
     snap(3, "ended");
     check(!timers.size && row().textContent.includes("DUEL ENDED!"), "reconnected history replayed");
+    testStatusPlayback(timers);
   } finally {
     window.setTimeout = schedule;
     window.clearTimeout = cancel;

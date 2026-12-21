@@ -109,6 +109,9 @@ from .effects import (
     end_of_turn,
     end_of_turn_pet,
     apply_effect_by_id,
+    status_cue,
+    status_playback,
+    FORM_CLEAR_EFFECT_IDS,
     apply_form,
     break_stealth_on_damage,
     has_effect,
@@ -281,7 +284,7 @@ def format_mindgames_twisted_healing_log(
         amount = int(entry.get("amount", 0) or 0)
         if amount > 0:
             absorb_parts.append(
-                f"{amount} absorbed by {entry.get('name') or 'Shield'}."
+                f"{amount} absorbed by {entry.get('name') or 'Shield'}." + entry.get("status_cue", "")
             )
     if not absorb_parts:
         absorb_parts.append(f"{absorbed} absorbed by Shield.")
@@ -531,8 +534,8 @@ def _break_effects_and_collect_labels(
     *,
     break_on_damage_effect_name: Callable[[Dict[str, Any]], str],
     source_ability_name: str | None = None,
-) -> list[str]:
-    removed_labels: list[str] = []
+) -> list[tuple[str, str]]:
+    removed_labels: list[tuple[str, str]] = []
     for effect in list(getattr(target_entity, "effects", []) or []):
         has_legacy_flag = (effect.get("flags", {}) or {}).get("break_on_damage")
         if not (effect_has_tag(effect, "break_on_damage") or has_legacy_flag):
@@ -546,7 +549,7 @@ def _break_effects_and_collect_labels(
             and str(effect.get("source_ability_name") or "") == source_ability_name
         ):
             continue
-        removed_labels.append(break_on_damage_effect_name(effect))
+        removed_labels.append((effect_id, break_on_damage_effect_name(effect)))
         remove_effect(target_entity, effect_id)
     return removed_labels
 
@@ -579,9 +582,15 @@ def _resolve_target_post_damage_reactions_stage(
             source_ability_name=source_ability_name,
         )
         if was_stealthed and not is_stealthed(target_entity):
-            deferred_stealth_break_logs.append(f"{participant_ref(target_entity.sid)} stealth broken by {source_ability_name}.")
-        for effect_name in broken_effects:
-            deferred_break_on_damage_logs.append(f"{effect_name} on {participant_ref(target_entity.sid)} breaks on damage.")
+            deferred_stealth_break_logs.append(
+                f"{participant_ref(target_entity.sid)} stealth broken by {source_ability_name}."
+                + status_cue(target_entity, "stealth")
+            )
+        for effect_id, effect_name in broken_effects:
+            deferred_break_on_damage_logs.append(
+                f"{effect_name} on {participant_ref(target_entity.sid)} breaks on damage."
+                + status_cue(target_entity, effect_id)
+            )
         if current_form_id(target_entity) == "bear_form":
             grant_resource(target_entity, "rage", hp_damage)
         return
@@ -590,7 +599,7 @@ def _resolve_target_post_damage_reactions_stage(
         break_on_damage_effect_name=break_on_damage_effect_name,
         source_ability_name=source_ability_name,
     )
-    for effect_name in broken_effects:
+    for _, effect_name in broken_effects:
         deferred_break_on_damage_logs.append(f"{effect_name} on {_entity_log_label(target_entity)} breaks on damage.")
 
 
@@ -736,6 +745,7 @@ def _apply_effect_entries_stage(
 
     for entry in ability.get("self_effects", []) or []:
         if entry.get("type") == "dispel":
+            before = {fx.get("id") for fx in actor.effects}
             removed = dispel_effects(
                 actor,
                 category=entry.get("category"),
@@ -744,14 +754,17 @@ def _apply_effect_entries_stage(
             if removed > 0:
                 school = entry.get("school")
                 school_text = f" {school}" if school else ""
-                log_parts.append(f"{participant_ref(actor.sid)} dispels {removed}{school_text} effects.")
+                cleared = before.difference(fx.get("id") for fx in actor.effects)
+                log_parts.append(f"{participant_ref(actor.sid)} dispels {removed}{school_text} effects."
+                                 + status_cue(actor, *cleared))
             continue
         effect_id = entry.get("id")
         if not effect_id:
             continue
+        changed = (*FORM_EFFECT_IDS, *FORM_CLEAR_EFFECT_IDS) if effect_id in FORM_EFFECT_IDS else (effect_id,)
         if effect_id in skip_self_effect_ids:
             if entry.get("log"):
-                formatted_log = format_entry_log(entry.get("log"))
+                formatted_log = format_entry_log(entry.get("log")) + status_cue(actor, *changed)
                 if entry.get("separate_log"):
                     pre_log_parts.append(formatted_log)
                 else:
@@ -773,11 +786,13 @@ def _apply_effect_entries_stage(
         else:
             apply_effect_by_id(actor, effect_id, overrides=overrides or None)
         if entry.get("log"):
-            formatted_log = format_entry_log(entry.get("log"))
+            formatted_log = format_entry_log(entry.get("log")) + status_cue(actor, *changed)
             if entry.get("separate_log"):
                 pre_log_parts.append(formatted_log)
             else:
                 log_parts.append(formatted_log)
+        elif log_parts and effect_template(effect_id).get("category") != "absorb":
+            log_parts[-1] += status_cue(actor, *changed)
 
     for entry in ability.get("target_effects", []) or []:
         if entry.get("type") == "remove_effect":
@@ -791,7 +806,7 @@ def _apply_effect_entries_stage(
                         remove_effect(entry_target, effect_id)
                     removed_targets.append(entry_target)
             if removed_targets and entry.get("log"):
-                log_parts.append(entry["log"])
+                log_parts.append(entry["log"] + "".join(status_cue(t, effect_id) for t in removed_targets))
             removed_log_template = entry.get("removed_log_template")
             if removed_log_template:
                 for removed_target in removed_targets:
@@ -818,6 +833,7 @@ def _apply_effect_entries_stage(
             overrides["subschool"] = ability.get("subschool")
         effect = build_effect(entry["id"], overrides=overrides or None)
         applied_any = False
+        cue = ""
         for entry_target in target_entries:
             allow_redirect = (
                 ability_target_mode(ability) != "aoe_enemy"
@@ -848,8 +864,9 @@ def _apply_effect_entries_stage(
             else:
                 apply_effect_by_id(resolved_target, entry["id"], overrides=overrides or None)
             applied_any = True
+            cue += status_cue(resolved_target, entry["id"])
         if applied_any and entry.get("log"):
-            log_parts.append(entry["log"])
+            log_parts.append(entry["log"] + cue)
 
 
 def _resolve_effect_application_stage(
@@ -1520,7 +1537,11 @@ def _handle_mass_dispel_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, 
         enemy_removed += 1
 
     if removed_names:
-        ctx.log_parts.append(f"{', '.join(removed_names)} removed by Mass Dispel!")
+        ctx.log_parts.append(
+            f"{', '.join(removed_names)} removed by Mass Dispel!"
+            + status_cue(ctx.actor, *(fx["id"] for fx in actor_to_remove))
+            + status_cue(ctx.target, *(fx["id"] for fx in enemy_to_remove))
+        )
     ctx.log_parts.append(f"Dispels {self_removed} effects on self and {enemy_removed} effects on enemy")
     ctx.set_cooldown(ctx.actor, ctx.ability_id, ctx.ability)
     return {"damage": 0, "healing": 0, "log": " ".join(ctx.log_parts), "ability_id": ctx.ability_id}
@@ -1543,7 +1564,7 @@ def _handle_frenzied_regeneration_special(ctx: SpecialAbilityHandlerContext) -> 
             "healing_source_name": "Frenzied Regeneration",
         },
     )
-    ctx.log_parts.append("channels Frenzied Regeneration.")
+    ctx.log_parts.append("channels Frenzied Regeneration." + status_cue(ctx.actor, "frenzied_regeneration"))
     ctx.set_cooldown(ctx.actor, ctx.ability_id, ctx.ability)
     return {"damage": 0, "healing": 0, "log": " ".join(ctx.log_parts)}
 
@@ -1593,7 +1614,7 @@ def _handle_regrowth_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, Any
             "healing_source_name": "Regrowth",
         },
     )
-    ctx.log_parts.append("Healing over time for 5 turns.")
+    ctx.log_parts.append("Healing over time for 5 turns." + status_cue(ctx.actor, "regrowth"))
     ctx.set_cooldown(ctx.actor, ctx.ability_id, ctx.ability)
     return {"damage": 0, "healing": 0, "log": " ".join(ctx.log_parts)}
 
@@ -1612,7 +1633,7 @@ def _handle_healing_stream_special(ctx: SpecialAbilityHandlerContext) -> Dict[st
             "healing_source_name": "Healing Stream",
         },
     )
-    ctx.log_parts.append("Healing Stream flows for 6 turns.")
+    ctx.log_parts.append("Healing Stream flows for 6 turns." + status_cue(ctx.actor, "healing_stream"))
     ctx.set_cooldown(ctx.actor, ctx.ability_id, ctx.ability)
     return {"damage": 0, "healing": 0, "log": " ".join(ctx.log_parts), "ability_id": ctx.ability_id}
 
@@ -2065,7 +2086,10 @@ def resolve_end_of_turn_stage(
                     source_name="Ancestral Guidance Shield",
                     effect_id="ancestral_guidance_shield",
                 )
-                match.log.append(f"{participant_ref(sid)} gains {guidance_absorb} absorb from Ancestral Guidance.")
+                match.log.append(
+                    f"{participant_ref(sid)} gains {guidance_absorb} absorb from Ancestral Guidance."
+                    + status_cue(ps, "ancestral_guidance_shield")
+                )
         if absorb_total(ps) > 0:
             current_int = max(0, int(ps.stats.get("int", 0) or 0))
             heal_value = int(ps.res.hp_max * 0.03)
@@ -2508,7 +2532,8 @@ def resolve_turn(match: MatchState) -> bool:
 
     match.turn_in_progress = True
     try:
-        _resolve_committed_turn(match, payload_key)
+        with status_playback(match):
+            _resolve_committed_turn(match, payload_key)
     finally:
         match.turn_in_progress = False
     return True
@@ -2779,7 +2804,10 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             )
 
         source_name = ability.get("name") or "ability"
-        log_parts.append(f"{participant_ref(actor.sid)} sacrifices {sacrificed_hp} HP and gains {absorb_value} absorb from {source_name}.")
+        log_parts.append(
+            f"{participant_ref(actor.sid)} sacrifices {sacrificed_hp} HP and gains {absorb_value} absorb from {source_name}."
+            + status_cue(actor, effect_id)
+        )
 
     def is_offensive_action(ability: Dict[str, Any]) -> bool:
         if "pass" in (ability.get("tags") or []):
@@ -3222,7 +3250,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         # The stack is already spent by the committed cast, so the log belongs
         # here — it must survive an ordinary miss or an immune target too.
         if clarity_consumed:
-            log_parts.append("Empowered by Clarity of Mind!")
+            log_parts.append("Empowered by Clarity of Mind!" + status_cue(actor, CLARITY_OF_MIND_EFFECT_ID))
 
         extra_logs: list[Any] = []
         dice_data = ability.get("dice")
@@ -3253,7 +3281,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 next_offense_empowerments,
             )
             log_parts.extend(
-                snapshot.log for snapshot in next_offense_empowerments
+                snapshot.log + status_cue(actor, snapshot.effect_id) for snapshot in next_offense_empowerments
             )
         consumes_onslaught = _is_rage_spending_damaging_ability(ability, has_damage)
         onslaught_stacks = 0
@@ -3266,12 +3294,13 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         # hit-resolution miss return, and the end-of-cast removal — so the log
         # is emitted once here, alongside the snapshot that drives all three.
         if consumes_onslaught and onslaught_stacks > 0:
+            onslaught_index = len(log_parts)
             stack_label = "stack" if onslaught_stacks == 1 else "stacks"
             log_parts.append(
                 f"Empowered by Onslaught ({onslaught_stacks} {stack_label})!"
             )
         aoe_skip_champion = False
-        aoe_champion_log_override: str | None = None
+        aoe_prefix_length = 0
         # Hit resolution captures only the champion-facing suffix; the override
         # that replaces the whole action log is assembled later so it cannot
         # freeze a log snapshot taken before the cast-level empowerment lines.
@@ -3289,10 +3318,13 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 set_cooldown(actor, ability_id, ability)
                 if ability.get("consume_effect"):
                     remove_effect(actor, ability["consume_effect"])
+                    log_parts[0] += status_cue(actor, ability["consume_effect"])
                 if offensive_action and turn_ctx.stealth_start_at_turn_begin.get(actor_sid, False):
                     remove_stealth(actor)
+                    log_parts[0] += status_cue(actor, "stealth")
                 if consumes_onslaught and onslaught_stacks > 0:
                     remove_effect(actor, "onslaught")
+                    log_parts[onslaught_index] += status_cue(actor, "onslaught")
                 return {"damage": 0, "healing": 0, "log": " ".join(log_parts)}
             missed, miss_log, skip_aoe_champion, aoe_immune_log = resolve_action_hit_resolution(
                 target,
@@ -3308,10 +3340,13 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 set_cooldown(actor, ability_id, ability)
                 if ability.get("consume_effect"):
                     remove_effect(actor, ability["consume_effect"])
+                    log_parts[0] += status_cue(actor, ability["consume_effect"])
                 if offensive_action and turn_ctx.stealth_start_at_turn_begin.get(actor_sid, False):
                     remove_stealth(actor)
+                    log_parts[0] += status_cue(actor, "stealth")
                 if consumes_onslaught and onslaught_stacks > 0:
                     remove_effect(actor, "onslaught")
+                    log_parts[onslaught_index] += status_cue(actor, "onslaught")
                 return {"damage": 0, "healing": 0, "log": " ".join(log_parts)}
 
         effect_application_result = resolve_effect_application(
@@ -3359,8 +3394,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             enemy_pets = [enemy.pets[pet_id] for pet_id in enemy_pet_ids if enemy.pets.get(pet_id) and enemy.pets[pet_id].hp > 0]
             absorbed_pool = absorb_total(actor)
             consumed_absorb = 0
+            breakdown = []
             if absorbed_pool > 0:
-                _, consumed_absorb, _ = consume_absorbs(actor, absorbed_pool)
+                _, consumed_absorb, breakdown = consume_absorbs(actor, absorbed_pool)
 
             if not enemy_pets:
                 log_parts.append("No enemy pets are present.")
@@ -3418,7 +3454,10 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 totals = combat_totals_entry(match.combat_totals, actor_sid)
                 totals["damage"] += total_damage
             set_cooldown(actor, ability_id, ability)
-            log_parts.append(f"Detonates {consumed_absorb} absorb into nearby enemy pets.")
+            log_parts.append(
+                f"Detonates {consumed_absorb} absorb into nearby enemy pets."
+                + "".join(entry.get("status_cue", "") for entry in breakdown)
+            )
             return {
                 "damage": 0,
                 "healing": 0,
@@ -3457,7 +3496,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 school=dot_school,
                 subschool=dot_subschool,
             ):
-                log_parts.append(f"refreshes {effect_name(dot_id)}.")
+                log_parts.append(f"refreshes {effect_name(dot_id)}." + status_cue(target, dot_id))
             elif dot_id:
                 apply_effect_by_id(
                     target,
@@ -3470,7 +3509,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                         "subschool": dot_subschool,
                     },
                 )
-                log_parts.append(f"applies {effect_name(dot_id)}.")
+                log_parts.append(f"applies {effect_name(dot_id)}." + status_cue(target, dot_id))
             set_cooldown(actor, ability_id, ability)
             return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
 
@@ -3480,12 +3519,14 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 set_cooldown(actor, ability_id, ability)
                 if offensive_action and turn_ctx.stealth_start_at_turn_begin.get(actor_sid, False):
                     remove_stealth(actor)
+                    log_parts[0] += status_cue(actor, "stealth")
                 return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
             if single_target_miss_active(target, ability):
                 log_parts.append(single_target_miss_log())
                 set_cooldown(actor, ability_id, ability)
                 if offensive_action and turn_ctx.stealth_start_at_turn_begin.get(actor_sid, False):
                     remove_stealth(actor)
+                    log_parts[0] += status_cue(actor, "stealth")
                 return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
             if is_immune_all(target):
                 target_immune_log(log_parts)
@@ -3505,7 +3546,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     "school": ability["school"], "subschool": ability["subschool"],
                 },
             )
-            log_parts.append("inflicts Agony.")
+            log_parts.append("inflicts Agony." + status_cue(target, "agony"))
             set_cooldown(actor, ability_id, ability)
             return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
 
@@ -3548,7 +3589,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                         fx["lifesteal_pct"] = lifesteal_pct
                         fx["dispellable"] = dispellable
                         break
-                log_parts.append(f"refreshes {effect_name(dot_id)}.")
+                log_parts.append(f"refreshes {effect_name(dot_id)}." + status_cue(target, dot_id))
             elif dot_id:
                 apply_effect_by_id(target, dot_id, overrides={
                     "duration": duration,
@@ -3559,9 +3600,10 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     "dispellable": dispellable,
                     "lifesteal_pct": lifesteal_pct,
                 })
-                log_parts.append(f"applies {effect_name(dot_id)}.")
+                log_parts.append(f"applies {effect_name(dot_id)}." + status_cue(target, dot_id))
             if ability.get("consume_effect"):
                 remove_effect(actor, ability["consume_effect"])
+                log_parts[0] += status_cue(actor, ability["consume_effect"])
             set_cooldown(actor, ability_id, ability)
             return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
 
@@ -3623,10 +3665,12 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     source_name=absorb_data.get("source_name") or ability.get("name") or "Shield",
                     effect_id=absorb_effect_id,
                 )
-            log_parts.append(f"{ability.get('name', 'Shield')} grants {absorb_value} absorb.")
+            log_parts.append(f"{ability.get('name', 'Shield')} grants {absorb_value} absorb."
+                             + (status_cue(actor, absorb_effect_id) if absorb_value > 0 else ""))
             set_cooldown(actor, ability_id, ability)
             if offensive_action and turn_ctx.stealth_start_at_turn_begin.get(actor_sid, False):
                 remove_stealth(actor)
+                log_parts[0] += status_cue(actor, "stealth")
             return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
 
         if not has_damage:
@@ -3634,6 +3678,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             set_cooldown(actor, ability_id, ability)
             if offensive_action and turn_ctx.stealth_start_at_turn_begin.get(actor_sid, False):
                 remove_stealth(actor)
+                log_parts[0] += status_cue(actor, "stealth")
             return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "extra_logs": extra_logs}
 
         # Calculate base damage using appropriate stat
@@ -3677,16 +3722,16 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         active_empowerment = active_ability_empowerment(actor, ability)
         empowerment_log = str((active_empowerment or {}).get("log") or "")
         if empowerment_log:
+            empowerment_index = len(log_parts)
             log_parts.append(empowerment_log)
         # Broad outgoing-damage buffs (Avenging Wrath) identify themselves
         # generically from effect metadata; they are not consumed by the cast.
         log_parts.extend(outgoing_damage_empowerment_logs(actor))
-        # A skipped AoE champion replaces the action log wholesale, so build
-        # that override here: after every cast-level empowerment line, and
-        # before the per-hit loop appends roll/damage text for the targets that
-        # do resolve.
+        # A skipped AoE champion shows only this prefix and its miss reason.
+        # Keep the boundary so later consumption cues stay with their fragments.
         if aoe_champion_log_suffix:
-            aoe_champion_log_override = " ".join([*log_parts, aoe_champion_log_suffix])
+            aoe_prefix_length = len(log_parts)
+        flame_dance_index = None
         for hit_index in range(1, hits + 1):
             prefix = f"Hit {hit_index}: " if hits > 1 else ""
             roll_power = 0
@@ -3740,6 +3785,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 raw = base_damage(modify_stat(actor, "int", actor.stats.get("int", 0)), local_scaling["int"], roll_power)
             if is_empowered_flame_dance and raw > 0:
                 raw = int(raw * 1.5)
+                if flame_dance_index is None:
+                    flame_dance_index = len(log_parts)
                 log_parts.append(f"{prefix}Empowered by Flame Dance!")
 
             # Apply critical hit
@@ -3871,7 +3918,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                         if effect.get("separate_log"):
                             did_grant = apply_effect_by_id(actor, effect_id)
                             if did_grant and effect.get("log"):
-                                pre_log_parts.append(str(effect["log"]).replace("{actor}", participant_ref(actor_sid)))
+                                pre_log_parts.append(str(effect["log"]).replace("{actor}", participant_ref(actor_sid))
+                                                     + status_cue(actor, effect_id))
                         else:
                             apply_effect_by_id(
                                 actor,
@@ -3894,7 +3942,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                         overrides={"duration": int(entry["duration"])} if entry.get("duration") is not None else None,
                     )
                     if did_grant and entry.get("log"):
-                        pre_log_parts.append(str(entry["log"]).replace("{actor}", participant_ref(actor_sid)))
+                        pre_log_parts.append(str(entry["log"]).replace("{actor}", participant_ref(actor_sid))
+                                             + status_cue(actor, entry["id"]))
                 for entry in ability.get("target_effects_on_hit", []) or []:
                     effect_id = entry.get("id")
                     if not effect_id:
@@ -3917,7 +3966,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     ):
                         mark_committed_on_hit_rider(target.sid, effect_id)
                     if entry.get("log"):
-                        log_parts.append(str(entry["log"]))
+                        log_parts.append(str(entry["log"]) + status_cue(target, effect_id))
                 for gain in ability.get("on_hit_resource_gains", []) or []:
                     chance = float(gain.get("chance", 1.0) or 1.0)
                     if r.random() > chance:
@@ -4094,6 +4143,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
         if ability.get("consume_effect"):
             remove_effect(actor, ability["consume_effect"])
+            log_parts[0] += status_cue(actor, ability["consume_effect"])
         # Ability empowerment is consumed exactly once per ability execution,
         # after a valid resolved cast — even when every attack roll missed.
         # Rejected/denied actions return before this point and never consume.
@@ -4101,17 +4151,23 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         # empowerment it actually reported and used.
         if active_empowerment is not None:
             consume_ability_empowerment(actor, active_empowerment)
+            if empowerment_log and active_empowerment.get("consume"):
+                log_parts[empowerment_index] += status_cue(actor, active_empowerment["effect_id"])
         if had_flame_dance_at_cast_start and has_effect(actor, "flame_dance") and str(ability_subschool or "").lower() == "fire" and ability_hit_landed:
             remove_effect(actor, "flame_dance")
+            if flame_dance_index is not None:
+                log_parts[flame_dance_index] += status_cue(actor, "flame_dance")
 
         if consumes_onslaught and onslaught_stacks > 0:
             remove_effect(actor, "onslaught")
+            log_parts[onslaught_index] += status_cue(actor, "onslaught")
 
         if ability.get("pet_command"):
             actor.pending_pet_command = ability["pet_command"]
         set_cooldown(actor, ability_id, ability)
         if offensive_action and turn_ctx.stealth_start_at_turn_begin.get(actor_sid, False):
             remove_stealth(actor)
+            log_parts[0] += status_cue(actor, "stealth")
 
         damage_instances = [value for value in per_hit_damage_values if value > 0]
         if total_damage > sum(damage_instances):
@@ -4136,7 +4192,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             "source_kind": DAMAGE_SOURCE_DIRECT_ABILITY,
             "healing": total_healing,
             "overhealing": total_overhealing,
-            "log": aoe_champion_log_override or " ".join(log_parts),
+            "log": (" ".join([*log_parts[:aoe_prefix_length], aoe_champion_log_suffix])
+                    if aoe_champion_log_suffix else " ".join(log_parts)),
             "pre_logs": pre_log_parts,
             "extra_logs": extra_logs,
             "ability_id": ability_id,
@@ -4382,7 +4439,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 log_parts.append(protection_log)
                 set_cooldown(actor, ability_id, ability)
                 ctx["damage"] = 0
-                ctx["log"] = " ".join(log_parts)
                 ctx["resolved"] = True
                 if (
                     protection_log in {"Target is stealthed — Miss!", untargetable_miss_log(target)}
@@ -4390,6 +4446,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     and turn_ctx.stealth_start_at_turn_begin.get(actor_sid, False)
                 ):
                     remove_stealth(actor)
+                    log_parts[0] += status_cue(actor, "stealth")
+                ctx["log"] = " ".join(log_parts)
                 return
         resolve_effect_application(
             actor_sid,
@@ -4439,16 +4497,18 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     source_name=absorb_data.get("source_name") or ability.get("name") or "Shield",
                     effect_id=absorb_effect_id,
                 )
-            log_parts.append(f"{ability.get('name', 'Shield')} grants {absorb_value} absorb.")
+            log_parts.append(f"{ability.get('name', 'Shield')} grants {absorb_value} absorb."
+                             + (status_cue(actor, absorb_effect_id) if absorb_value > 0 else ""))
 
         _apply_cooldown_resets_on_cast(actor, ability, log_parts, reset_cooldown)
         set_cooldown(actor, ability_id, ability)
         ctx["damage"] = 0
-        ctx["log"] = " ".join(log_parts)
         ctx["extra_logs"] = extra_logs
         ctx["resolved"] = True
         if is_offensive_action(ability) and turn_ctx.stealth_start_at_turn_begin.get(actor_sid, False):
             remove_stealth(actor)
+            log_parts[0] += status_cue(actor, "stealth")
+        ctx["log"] = " ".join(log_parts)
 
     def immediate_context_applies_crowd_control(ctx: Dict[str, Any]) -> bool:
         if ctx.get("resolved") or not ctx.get("immediate_only"):
@@ -4535,7 +4595,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             parts.append(f"{amount} absorbed by {entry.get('name') or 'Shield'}")
         if not parts:
             return f" ({absorbed} absorbed by Shield)"
-        return f" ({', '.join(parts)})"
+        return f" ({', '.join(parts)})" + "".join(
+            entry.get("status_cue", "") for entry in absorbed_breakdown or []
+        )
 
     def format_damage_log(
         log_text: str, damage_breakdown: Dict[str, Any], critical_instances: set[int] | None = None
@@ -4987,7 +5049,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         remove_effect(owner, "shield_of_vengeance")
         if absorbed_total <= 0:
             return False
-        match.log.append("Shield of Vengeance explodes!")
+        match.log.append("Shield of Vengeance explodes!" + status_cue(owner, "shield_of_vengeance"))
         enemy = match.state[enemy_sid]
         skip_champion, untargetable_log = aoe_untargetable_resolution(enemy)
         if untargetable_log and untargetable_log.startswith("Target "):
@@ -5189,15 +5251,16 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             # Attached action DoTs are player-produced. Pet upkeep uses this
             # marker to avoid inferring eligibility from a pet owner's state.
             applied_dot["mindgames_player_produced"] = True
+        cue = status_cue(target, dot_id)
         resolved_target_label = _entity_log_label(target)
         if dot_id == "dragon_roar_bleed":
-            log.append(f"Dragon Roar applies bleed on {resolved_target_label}.")
+            log.append(f"Dragon Roar applies bleed on {resolved_target_label}." + cue)
         elif dot_id == "wildfire_burn":
             verb = "refreshes" if refreshed else "applies"
-            log.append(f"Wildfire Bomb {verb} Wildfire Burn on {resolved_target_label}.")
+            log.append(f"Wildfire Bomb {verb} Wildfire Burn on {resolved_target_label}." + cue)
         else:
             verb = "refreshes" if refreshed else "applies"
-            log.append(f"{participant_ref(actor_sid)} {verb} {effect_name(dot_id)} for {damage_phrase(tick_damage, applied_dot)} per turn.")
+            log.append(f"{participant_ref(actor_sid)} {verb} {effect_name(dot_id)} for {damage_phrase(tick_damage, applied_dot)} per turn." + cue)
 
     def append_extra_logs(actor_sid: str, target_sid: str, result: Dict[str, Any]) -> None:
         for entry in result.get("extra_logs", []) or []:
