@@ -637,6 +637,35 @@ def scenario_live_status_reveal_metadata() -> bool:
     return True
 
 
+def scenario_flare_after_priority_stealth() -> bool:
+    for champion, ability, message in (
+        ("rogue", "vanish", "vanishes into the shadows."),
+        ("druid", "prowl", "slips into a prowling stealth."),
+    ):
+        for hunter_first in (True, False):
+            match = make_match("hunter", champion) if hunter_first else make_match(champion, "hunter")
+            hunter, target = match.players if hunter_first else reversed(match.players)
+            player = match.state[target]
+            effects.remove_stealth(player)
+            if champion == "druid":
+                effects.apply_form(player, "cat_form")
+            actions = {hunter: "flare", target: ability}
+            submit_turn(match, *(actions[sid] for sid in match.players))
+            assert not effects.is_stealthed(player)
+            for viewer, side in ((hunter, "enemy"), (target, "you")):
+                snap = SOCKETS.snapshot_for(match, viewer)
+                assert not snap[side + "_stealthed"]
+                assert list(snap.get("log_status", {})) == [1, 2], (ability, hunter_first, viewer)
+                for index, suffix, active in ((1, message, True), (2, "Flare reveals the target.", False)):
+                    cue, = snap["log_status"][index]
+                    assert snap["log"][index][:cue["end"]].endswith(suffix)
+                    assert cue["side"] == side and cue["stealthed"] is active
+                    labels = [fx["display"]["label"] for fx in cue["effects"]]
+                    assert ("Stealthed" in labels) is active
+                    assert ("Cat Form" in labels) == (champion == "druid")
+    return True
+
+
 def scenario_status_breaks_and_partial_lines() -> bool:
     for effect_id in ("feared", "ring_of_ice_freeze"):
         match = make_match("mage", "warrior")

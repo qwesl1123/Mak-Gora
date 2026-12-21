@@ -712,6 +712,12 @@ def _resolve_actor_post_damage_reactions_stage(
                 grant_resource(actor, resource, gain_value, challenger_mode=resource_challenger_mode)
 
 
+def _self_effect_cue(actor: PlayerState, effect_id: str) -> str:
+    if effect_id in FORM_EFFECT_IDS:
+        return status_cue(actor, *FORM_EFFECT_IDS, *FORM_CLEAR_EFFECT_IDS)
+    return status_cue(actor, effect_id)
+
+
 def _apply_effect_entries_stage(
     *,
     actor: PlayerState,
@@ -720,7 +726,7 @@ def _apply_effect_entries_stage(
     log_parts: list[str],
     pre_log_parts: list[str] | None,
     extra_log_parts: list[str] | None,
-    skip_self_effect_ids: set[str] | None,
+    pre_applied_cues: dict[str, str] | None,
     skip_primary_target: bool,
     resolve_target_resolution: Callable[..., tuple[PlayerState | PetState, str, bool, str | None, str | None]],
     resolve_target_effect_pre_resolution_protection: Callable[..., str | None],
@@ -736,7 +742,7 @@ def _apply_effect_entries_stage(
         pre_log_parts = []
     if extra_log_parts is None:
         extra_log_parts = []
-    skip_self_effect_ids = skip_self_effect_ids or set()
+    pre_applied_cues = pre_applied_cues or {}
     target_entries: list[PlayerState | PetState] = []
     if not skip_primary_target:
         target_entries.append(target)
@@ -761,10 +767,9 @@ def _apply_effect_entries_stage(
         effect_id = entry.get("id")
         if not effect_id:
             continue
-        changed = (*FORM_EFFECT_IDS, *FORM_CLEAR_EFFECT_IDS) if effect_id in FORM_EFFECT_IDS else (effect_id,)
-        if effect_id in skip_self_effect_ids:
+        if effect_id in pre_applied_cues:
             if entry.get("log"):
-                formatted_log = format_entry_log(entry.get("log")) + status_cue(actor, *changed)
+                formatted_log = format_entry_log(entry.get("log")) + pre_applied_cues[effect_id]
                 if entry.get("separate_log"):
                     pre_log_parts.append(formatted_log)
                 else:
@@ -786,13 +791,13 @@ def _apply_effect_entries_stage(
         else:
             apply_effect_by_id(actor, effect_id, overrides=overrides or None)
         if entry.get("log"):
-            formatted_log = format_entry_log(entry.get("log")) + status_cue(actor, *changed)
+            formatted_log = format_entry_log(entry.get("log")) + _self_effect_cue(actor, effect_id)
             if entry.get("separate_log"):
                 pre_log_parts.append(formatted_log)
             else:
                 log_parts.append(formatted_log)
         elif log_parts and effect_template(effect_id).get("category") != "absorb":
-            log_parts[-1] += status_cue(actor, *changed)
+            log_parts[-1] += _self_effect_cue(actor, effect_id)
 
     for entry in ability.get("target_effects", []) or []:
         if entry.get("type") == "remove_effect":
@@ -887,7 +892,7 @@ def _resolve_effect_application_stage(
     ability_target_mode: Callable[[Dict[str, Any]], str],
     pre_log_parts: list[str] | None = None,
     extra_log_parts: list[str] | None = None,
-    skip_self_effect_ids: set[str] | None = None,
+    pre_applied_cues: dict[str, str] | None = None,
     skip_primary_target: bool = False,
     apply_entries: bool = True,
     apply_defensive_effect_template: bool = False,
@@ -918,7 +923,7 @@ def _resolve_effect_application_stage(
                 log_parts=log_parts,
                 pre_log_parts=pre_log_parts,
                 extra_log_parts=extra_log_parts,
-                skip_self_effect_ids=skip_self_effect_ids,
+                pre_applied_cues=pre_applied_cues,
                 skip_primary_target=skip_primary_target,
                 resolve_target_resolution=resolve_target_resolution,
                 resolve_target_effect_pre_resolution_protection=resolve_target_effect_pre_resolution_protection,
@@ -2714,7 +2719,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         *,
         pre_log_parts: list[str] | None = None,
         extra_log_parts: list[str] | None = None,
-        skip_self_effect_ids: set[str] | None = None,
+        pre_applied_cues: dict[str, str] | None = None,
         skip_primary_target: bool = False,
         apply_entries: bool = True,
         apply_defensive_effect_template: bool = False,
@@ -2742,7 +2747,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             ability_target_mode=ability_target_mode,
             pre_log_parts=pre_log_parts,
             extra_log_parts=extra_log_parts,
-            skip_self_effect_ids=skip_self_effect_ids,
+            pre_applied_cues=pre_applied_cues,
             skip_primary_target=skip_primary_target,
             apply_entries=apply_entries,
             apply_defensive_effect_template=apply_defensive_effect_template,
@@ -4273,7 +4278,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         if turn_ctx.start_of_turn_cant_act.get(actor_sid, False):
             return
         actor = match.state[actor_sid]
-        pre_applied: set[str] = set()
+        pre_applied: dict[str, str] = {}
         for entry in ability.get("self_effects", []) or []:
             if entry.get("type") == "dispel":
                 continue
@@ -4287,7 +4292,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 apply_form(actor, effect_id, overrides=overrides or None)
             else:
                 apply_effect_by_id(actor, effect_id, overrides=overrides or None)
-            pre_applied.add(effect_id)
+            # Capture now because another action can remove the effect before
+            # we build its log line. Denied casts never emit the saved cue.
+            pre_applied[effect_id] = _self_effect_cue(actor, effect_id)
         if pre_applied:
             ctx["pre_resolved_self_effects"] = pre_applied
 
@@ -4396,7 +4403,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         target = turn_ctx.match.state[target_sid]
         ability = ctx["ability"]
         ability_id = ctx["ability_id"]
-        skip_self_effect_ids = ctx.get("pre_resolved_self_effects", set())
+        pre_applied_cues = ctx.get("pre_resolved_self_effects", {})
         is_aoe = is_aoe_ability(ability)
 
         weapon_id = None
@@ -4416,7 +4423,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             include_runtime_cant_act=False,
         )
         if denial:
-            for effect_id in skip_self_effect_ids:
+            for effect_id in pre_applied_cues:
                 remove_effect(actor, effect_id)
             ctx["damage"] = int(denial.get("damage", 0) or 0)
             ctx["log"] = str(denial.get("log") or "")
@@ -4457,7 +4464,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             ability,
             log_parts,
             extra_log_parts=extra_logs,
-            skip_self_effect_ids=skip_self_effect_ids,
+            pre_applied_cues=pre_applied_cues,
             apply_defensive_effect_template=True,
             has_target_effects=bool(ability.get("target_effects")),
             include_non_damaging_summon=True,
