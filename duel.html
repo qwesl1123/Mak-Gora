@@ -734,6 +734,10 @@
         white-space: normal;
       }
 
+      .stat-row:has(.status-text) {
+        position: relative;
+      }
+
       .status-text {
         font-weight: 700;
         text-transform: uppercase;
@@ -3347,6 +3351,7 @@
     </div>
 
     <script src="https://cdn.socket.io/4.6.1/socket.io.min.js"></script>
+    <script src="{{ versioned_static('js/duel-status.js') }}"></script>
     <script src="{{ versioned_static('js/duel-playback.js') }}"></script>
     <script>
       const logDiv = document.getElementById("log");
@@ -4533,11 +4538,11 @@
           if (part.firstElementChild?.matches(".fx")) initLegendaryFx(part);
         }
         if (following) logDiv.scrollTop = logDiv.scrollHeight;
-      }, renderChampionStatus) ?? {
+      }, cue => renderChampionStatus(cue, "cue")) ?? {
         finish() {},
         play(lines, complete) {
           lines.forEach(({ line }) => mountLogLine(line));
-          complete();
+          complete(true);
         },
       };
 
@@ -4646,8 +4651,8 @@
         continueLogSync(batch);
         if (batch) {
           sync.pendingStatuses = data;
-          playback.play(batch, () => {
-            renderSnapshotStatuses(sync.pendingStatuses);
+          playback.play(batch, skipped => {
+            renderSnapshotStatuses(sync.pendingStatuses, skipped ? "instant" : "boundary");
             sync.pendingStatuses = null;
           });
         }
@@ -4943,52 +4948,31 @@
         elements.primaryLabel.style.color = resource.color || "var(--mana-blue)";
       }
 
-      function renderChampionStatus({ side, effects, stealthed, panel }) {
+      function renderChampionStatus({ side, effects, stealthed, panel }, phase) {
         const friendly = side === "you";
-        renderStatus(effects, Boolean(stealthed), friendly ? friendlyStatus : enemyStatus);
+        const element = friendly ? friendlyStatus : enemyStatus;
+        // Highest priority wins, preserving the first occurrence on ties.
+        const status = (effects || []).reduce((best, effect) =>
+          effect.display?.label && effect.id !== "mindgames" &&
+          (!best || effect.display.priority > best.display.priority) ? effect : best, null);
+        const fallback = !status && Boolean(stealthed);
+        const label = status?.display.label || (fallback ? "Stealthed" : "--");
+        const update = () => {
+          if (element.textContent !== label) element.textContent = label;
+          element.classList.toggle("stealthed", fallback);
+        };
+        if (window.renderStatusTransition) renderStatusTransition(element, status, label, phase, update);
+        else update();
         renderEffectPanel(friendly ? friendlyEffectsPanel : enemyEffectsPanel, panel);
       }
 
-      function renderSnapshotStatuses(data) {
+      function renderSnapshotStatuses(data, phase = "instant") {
         for (const side of ["you", "enemy"]) {
           renderChampionStatus({
             side, effects: data[side + "_effects"], stealthed: data[side + "_stealthed"],
             panel: data[side + "_effect_panel"],
-          });
+          }, phase);
         }
-      }
-
-      function renderStatus(effects, stealthed, element) {
-        if (!element) return;
-        // Status labels stay neutral. Only the stealth fallback has a tint.
-        element.classList.remove(...classInfo.keys());
-        const sortedStatuses = (Array.isArray(effects) ? effects : [])
-          .map((effect) => ({
-            id: effect?.id,
-            display: effect?.display || {},
-          }))
-          .filter((effect) => effect.display?.label)
-          .sort((a, b) => (Number(b.display?.priority) || 0) - (Number(a.display?.priority) || 0));
-
-        const seenLabels = new Set();
-        const uniqueStatuses = sortedStatuses.filter((effect) => {
-          const label = effect.display?.label;
-          if (!label || seenLabels.has(label)) {
-            return false;
-          }
-          seenLabels.add(label);
-          return true;
-        });
-
-        if (uniqueStatuses.length > 0) {
-          element.classList.remove("stealthed");
-          element.textContent = uniqueStatuses[0].display?.label || "--";
-          return;
-        }
-
-        const fallbackLabel = stealthed ? "Stealthed" : "--";
-        element.textContent = fallbackLabel;
-        element.classList.toggle("stealthed", Boolean(stealthed));
       }
 
       function normalizePetBadges(effects, petName) {
@@ -5247,10 +5231,11 @@
 
         renderFriendlyCooldowns(data.friendly_cooldowns, data.ability_meta);
         
+        const duplicate = data.log_length === lastLogLength && !liveTurn;
         receiveCombatLog(data, false, liveTurn);
         // Duplicate snapshots can refresh the final state without revealing it early.
         if (logSync.pendingStatuses) logSync.pendingStatuses = data;
-        else renderSnapshotStatuses(data);
+        else renderSnapshotStatuses(data, duplicate ? "snapshot" : "instant");
 
         lockBtn.disabled = data.phase !== "prep" || data.you_locked_in;
       });

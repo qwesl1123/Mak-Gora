@@ -511,7 +511,7 @@ def snapshot_for(match, viewer_sid):
         ps = match.state.get(sid)
         if not ps:
             return []
-        return champion_effects(ps)
+        return champion_effects(ps, visible_class_id)
 
     def effect_panel_for(sid):
         ps = match.state.get(sid)

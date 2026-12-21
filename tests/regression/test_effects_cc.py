@@ -781,8 +781,7 @@ def scenario_key_buff_debuff_metadata_is_consistent() -> bool:
     die_by_sword = effects.effect_template("die_by_sword")
 
     assert mindgames.get("resolution_layer") == "damage_modification", "Mindgames should declare damage_modification resolution metadata"
-    mindgames_display = mindgames.get("display", {})
-    assert mindgames_display.get("war_council") is True and mindgames_display.get("label") == "Mindgames", "Mindgames should expose consistent status metadata"
+    assert not mindgames.get("display", {}).get("war_council"), "Mindgames belongs only in the debuff panel"
 
     assert avenging_wrath.get("resolution_layer") == "damage_modification", "Avenging Wrath should declare damage_modification resolution metadata"
 
@@ -816,6 +815,7 @@ def scenario_blink_like_champion_status_and_disengage_duration() -> bool:
     snapshot = SOCKETS.snapshot_for(match, mage_sid)
     you_labels = [entry.get("display", {}).get("label") for entry in snapshot.get("you_effects", []) if isinstance(entry, dict)]
     enemy_labels = [entry.get("display", {}).get("label") for entry in snapshot.get("enemy_effects", []) if isinstance(entry, dict)]
+    assert all(fx["blink_like"] for fx in snapshot["you_effects"] + snapshot["enemy_effects"])
     assert "Blinked" in you_labels, "Blink should render as Blinked in champion status snapshot data"
     assert "Teleported" in enemy_labels, "Demonic Gateway should render as Teleported in champion status snapshot data"
     assert all(name.get("name") != "Blink" for bucket in snapshot.get("you_effect_panel", {}).values() for name in (bucket or [])), "Blink-like effects should remain excluded from buff/debuff panel data"

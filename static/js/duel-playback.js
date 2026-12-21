@@ -83,7 +83,7 @@ function createLogPlayback(mount, extend, applyStatus) {
       }
     }
     // Authoritative turn boundary, independent of the cosmetic cleanup delay.
-    run.complete();
+    run.complete(run.skip);
   }
 
   function finish() {

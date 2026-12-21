@@ -853,6 +853,13 @@ and item markup. Apply cues on the existing reveal steps and reconcile
 durations and unlogged expiry from the authoritative snapshot at completion.
 Initial and recovered history never replays cues.
 
+Champion status transitions live in `static/js/duel-status.js`. Use the
+effect's `source_sid` for external applications (including a pet owner's
+SID), and the champion for self effects. Send only the visible class ID
+to the browser. Keep the last visible source for exits and use the
+`blink_like` tag for new Wraith transitions. Canvas overlays must leave
+the DOM value authoritative and never schedule combat playback.
+
 ### Match-scoped combat log delivery
 
 `duel_role` sends the role and room ID as separate arguments. Reset the cursor,

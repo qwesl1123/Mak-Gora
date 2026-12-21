@@ -293,6 +293,96 @@ function testLayout() {
     document.querySelectorAll(".mg-actionbar").length === 1, "restore button layout and selection");
 }
 
+function testStatusTransitions() {
+  const frames = new Map();
+  const request = window.requestAnimationFrame, cancel = window.cancelAnimationFrame;
+  const colors = new Set();
+  const addStop = CanvasGradient.prototype.addColorStop;
+  CanvasGradient.prototype.addColorStop = function(offset, color) {
+    colors.add(color.toLowerCase());
+    return addStop.call(this, offset, color);
+  };
+  window.requestAnimationFrame = fn => { frames.set(fn, fn); return fn; };
+  window.cancelAnimationFrame = id => { if (!frames.delete(id)) cancel(id); };
+  const row = friendlyStatus.parentElement;
+  const canvas = () => row.querySelector("canvas");
+  const show = (effects, phase = "cue") => renderChampionStatus({ side: "you", effects }, phase);
+  function advance(ms) {
+    const callbacks = [...frames.keys()];
+    frames.clear();
+    for (const fn of callbacks) fn(performance.now() + ms);
+  }
+  const effect = (label, source, priority = 80) => ({
+    source_class_id: source, display: { label, priority },
+  });
+  try {
+    friendlyStatus.scrollIntoView({ block: "center" });
+    for (const [label, source, style] of [
+      ["Stunned", "paladin", "pulse"], ["Stunned", "rogue", "pulse"], ["CYCLONED", "druid", "pulse"],
+      ["Guarded", "hunter", "pulse"], ["Immune", "mage", "pulse"], ["Frozen", "hunter", "ice"],
+      ["Feared", "priest", "terror"], ["Stealthed", "druid", "sandfall"], ["Empowered", "mage", "embers"],
+      ["Blinked", "mage", "wraith"], ["Teleported", "warlock", "wraith"], ["Disengaged", "hunter", "wraith"],
+      ["Bear Form", "druid", "impact"], ["Cat Form", "druid", "sever"],
+      ["Moonkin Form", "druid", "sweep"], ["Tree Form", "druid", "sweep"],
+    ]) {
+      const effects = [effect(label, source)];
+      show(effects, "instant");
+      const box = friendlyStatus.getBoundingClientRect();
+      check(!canvas(), "historical animation " + label);
+      show([], "instant");
+      colors.clear();
+      show(effects);
+      const current = canvas();
+      check(current?.dataset.transition === style && current.dataset.phase === "enter", "entry " + label);
+      check(current.getAttribute("aria-hidden") === "true" && friendlyStatus.textContent === label &&
+        getComputedStyle(current).pointerEvents === "none", "accessible text " + label);
+      show(effects, "boundary");
+      show(effects, "snapshot");
+      check(canvas() === current && frames.size === 1, "duplicate replay " + label);
+      advance(270);
+      const actual = friendlyStatus.getBoundingClientRect();
+      check(["x", "y", "width", "height"].every(key => actual[key] === box[key]), "layout drift " + label);
+      function hasInk() {
+        const c = canvas();
+        return c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some(v => v);
+      }
+      check(hasInk(), "empty entry " + label);
+      const hue = getComputedStyle(row).getPropertyValue("--" + source + "-color").trim().toLowerCase();
+      if (style === "pulse" || style === "ice") check(colors.has(hue), "caster hue " + source);
+      if (style === "embers") check(!colors.has(hue), "Embers used class hue");
+      advance(1600);
+      check(!canvas() && !frames.size && !friendlyStatus.style.opacity, "entry cleanup " + label);
+      colors.clear();
+      show([], "boundary");
+      advance(240);
+      check(canvas()?.dataset.phase === "exit" && canvas().dataset.transition === style && hasInk() &&
+        friendlyStatus.textContent === "--", "exit " + label);
+      if (style === "pulse" || style === "ice") check(colors.has(hue), "lost exit hue " + source);
+      advance(1200);
+      check(!canvas() && !frames.size && !friendlyStatus.style.opacity, "exit cleanup " + label);
+    }
+    const form = effect("Cat Form", "druid", 75);
+    const stealth = effect("Stealthed", "druid", 80);
+    show([effect("Bear Form", "druid", 75)]);
+    show([form]);
+    check(canvas()?.dataset.transition === "sever" && frames.size === 1, "form switch");
+    const stale = frames.keys().next().value;
+    show([form, stealth]);
+    stale(performance.now() + 2000);
+    check(canvas()?.dataset.transition === "sandfall" && frames.size === 1, "priority interruption");
+    show([form]);
+    check(friendlyStatus.textContent === "Cat Form" && canvas()?.dataset.phase === "exit", "form restoration");
+    show([{ ...effect("Phase Shift", "mage"), blink_like: true }]);
+    check(canvas()?.dataset.transition === "wraith", "future blink");
+    show([], "instant");
+    check(!canvas() && !frames.size, "reset cleanup");
+  } finally {
+    CanvasGradient.prototype.addColorStop = addStop;
+    window.requestAnimationFrame = request;
+    window.cancelAnimationFrame = cancel;
+  }
+}
+
 function testStatusPlayback(timers) {
   const send = data => receive("duel_snapshot", data);
   function begin(name) {
@@ -318,24 +408,30 @@ function testStatusPlayback(timers) {
   const status = label => check(enemyStatus.textContent === label, "expected " + label +
     " at " + logDiv.lastElementChild.textContent + ", got " + enemyStatus.textContent);
   const duration = () => enemyEffectsPanel.querySelector(".effect-duration")?.textContent;
+  const fx = () => enemyStatus.parentElement.querySelector("canvas");
 
   begin("cheap");
+  enemyStatus.scrollIntoView({ block: "center" });
   through("Target stunned.", () => status("--"));
   status("Stunned");
+  check(fx()?.dataset.transition === "pulse", "Cheap Shot entrance");
   check(duration() === "1 turn", "transient Cheap Shot panel");
   through("cannot act.", () => status("Stunned"));
   status("Stunned");
   step();
   status("--");
+  check(fx()?.dataset.phase === "exit", "Cheap Shot expiry");
   check(!duration(), "Cheap Shot expired at boundary");
 
   begin("kidney");
   through("Target stunned.", () => status("--"));
   status("Stunned");
+  const kidney = fx();
   check(duration() === "2 turns", "Kidney Shot application duration");
   through("cannot act.");
   step();
   status("Stunned");
+  check(kidney && fx() === kidney, "Kidney Shot duration restarted entrance");
   check(duration() === "1 turn", "Kidney Shot remaining duration");
   send(fixture.statusTurns.kidney[2]);
   through("cannot act.", () => status("Stunned"));
@@ -350,6 +446,7 @@ function testStatusPlayback(timers) {
       check(original?.isConnected, "denial reapplied existing " + label);
     });
     status("--");
+    check(fx()?.dataset.phase === "exit", name + " damage break");
   }
   begin("dispel");
   through("empowered by Avenging Wrath!", () => status("--"));
@@ -357,7 +454,22 @@ function testStatusPlayback(timers) {
   check(!logDiv.lastElementChild.textContent.includes("cooldown"), "waited for full buff line");
   through("removed by Mass Dispel!", () => status("Empowered"));
   status("--");
+  check(fx()?.dataset.phase === "exit", "Mass Dispel exit");
   check(!logDiv.lastElementChild.textContent.includes("Dispels"), "waited for full removal line");
+
+  for (const name of ["vanish", "prowl"]) {
+    begin(name);
+    through(name === "vanish" ? "vanishes into the shadows." : "slips into a prowling stealth.");
+    status("Stealthed");
+    check(fx()?.dataset.transition === "sandfall", name + " stealth entrance");
+    through("Flare reveals the target.", () => status("Stealthed"));
+    status(name === "vanish" ? "--" : "Cat Form");
+    check(fx()?.dataset.phase === "exit" && fx().dataset.transition === "sandfall", name + " Flare");
+  }
+  begin("mindgames");
+  through("Assaults the enemy's mind.");
+  status("Cat Form");
+  check(!fx() && enemyEffectsPanel.textContent.includes("Mindgames"), "Mindgames panel only");
 
   begin("immune");
   while (timers.size) {
@@ -371,6 +483,9 @@ function testStatusPlayback(timers) {
   step();
   through("Enemy is stunned.");
   check(friendlyStatus.textContent === "Stunned", "second stun missing");
+  if (friendlyStatus.getBoundingClientRect().bottom > 0 && enemyStatus.getBoundingClientRect().top < innerHeight) {
+    check(fx() && friendlyStatus.parentElement.querySelector("canvas"), "independent stuns");
+  }
 
   begin("kidney");
   through("Target");
@@ -383,7 +498,7 @@ function testStatusPlayback(timers) {
   status("--");
   receive("duel_role", "P1", "kidney");
   send(fixture.statusTurns.kidney[1]);
-  check(!timers.size && duration() === "1 turn", "reconnection replayed transient status");
+  check(!timers.size && !fx() && duration() === "1 turn", "reconnection replayed transient status");
   receive("duel_role", "P1", "mage");
   status("--");
 }
@@ -489,6 +604,7 @@ function testPlayback(input) {
     snap(3, "ended");
     check(!timers.size && row().textContent.includes("DUEL ENDED!"), "reconnected history replayed");
     testStatusPlayback(timers);
+    testStatusTransitions();
   } finally {
     window.setTimeout = schedule;
     window.clearTimeout = cancel;

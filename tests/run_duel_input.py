@@ -64,12 +64,19 @@ if __name__ == "__main__":
         ("dispel", "priest", "paladin", None, "mass_dispel", "avenging_wrath"),
         ("both", "paladin", "paladin", None, "hammer_of_justice", "hammer_of_justice"),
         ("immune", "rogue", "mage", None, "cheap_shot", "iceblock"),
+        ("vanish", "hunter", "rogue", None, "flare", "vanish"),
+        ("prowl", "hunter", "druid", "cat_form", "flare", "prowl"),
+        ("mindgames", "priest", "druid", "cat_form", "mindgames", "pass_turn"),
     ):
         match = make_match(left, right)
         match.room_id = name
         viewer, victim = match.players
-        if initial:
-            effects.apply_effect_by_id(match.state[victim], initial)
+        if name == "vanish":
+            effects.remove_stealth(match.state[victim])
+        if initial == "cat_form":
+            effects.apply_form(match.state[victim], initial)
+        elif initial:
+            effects.apply_effect_by_id(match.state[victim], initial, overrides={"source_sid": viewer})
         turns = status_turns[name] = [SOCKETS.snapshot_for(match, viewer)]
         submit_turn(match, first, second)
         turns.append(SOCKETS.snapshot_for(match, viewer))
