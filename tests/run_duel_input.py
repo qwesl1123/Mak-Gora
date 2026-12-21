@@ -66,6 +66,9 @@ if __name__ == "__main__":
         ("immune", "rogue", "mage", None, "cheap_shot", "iceblock"),
         ("vanish", "hunter", "rogue", None, "flare", "vanish"),
         ("prowl", "hunter", "druid", "cat_form", "flare", "prowl"),
+        ("prowl-bear", "hunter", "druid", "cat_form", "pass_turn", "bear"),
+        ("prowl-moonkin", "hunter", "druid", "cat_form", "pass_turn", "moonkin"),
+        ("prowl-tree", "hunter", "druid", "cat_form", "pass_turn", "tree"),
         ("mindgames", "priest", "druid", "cat_form", "mindgames", "pass_turn"),
     ):
         match = make_match(left, right)
@@ -75,6 +78,8 @@ if __name__ == "__main__":
             effects.remove_stealth(match.state[victim])
         if initial == "cat_form":
             effects.apply_form(match.state[victim], initial)
+            if name.startswith("prowl-"):
+                submit_turn(match, "pass_turn", "prowl")
         elif initial:
             effects.apply_effect_by_id(match.state[victim], initial, overrides={"source_sid": viewer})
         turns = status_turns[name] = [SOCKETS.snapshot_for(match, viewer)]

@@ -50,12 +50,12 @@
 
   // Measure the outgoing text before replacing it. The DOM always owns the
   // current value, even while a temporary, non-interactive canvas is visible.
-  window.renderStatusTransition = (element, status, label, phase, update) => {
+  window.renderStatusTransition = (element, { status, effects, label, phase }, update) => {
     const previous = shown.get(element);
     const word = label.toUpperCase();
     const next = {
       word, mode: status?.blink_like ? "wraith" : styles.get(word),
-      source: status?.source_class_id, priority: status?.display.priority ?? 0,
+      source: status?.source_class_id, effects: effects || [],
     };
     shown.set(element, next);
     const unchanged = previous?.word === word && previous.source === next.source;
@@ -64,9 +64,11 @@
       update();
       return;
     }
-    // A newly revealed label takes precedence over any outgoing animation.
-    // A lower-priority status uncovered by removal has already entered.
-    const exit = previous?.mode && (!next.mode || previous.priority > next.priority);
+    // Flare uncovers the existing Cat Form. Shifting out of Prowl applies a
+    // new form in the same cue, even though its priority is lower than stealth.
+    const restoring = status && previous?.effects.some(effect =>
+      effect.id === status.id && effect.source_class_id === next.source && effect.display?.label === label);
+    const exit = previous?.mode && (!next.mode || restoring);
     const effect = exit ? previous : next;
     if (!effect.mode || (!exit && phase !== "cue")) {
       update();

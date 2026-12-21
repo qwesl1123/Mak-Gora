@@ -4961,7 +4961,7 @@
           if (element.textContent !== label) element.textContent = label;
           element.classList.toggle("stealthed", fallback);
         };
-        if (window.renderStatusTransition) renderStatusTransition(element, status, label, phase, update);
+        if (window.renderStatusTransition) renderStatusTransition(element, { status, effects, label, phase }, update);
         else update();
         renderEffectPanel(friendly ? friendlyEffectsPanel : enemyEffectsPanel, panel);
       }

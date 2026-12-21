@@ -391,7 +391,7 @@ function testStatusPlayback(timers) {
     send(initial);
     send(turn);
     send(turn); // No early reconciliation on duplicates.
-    check(logDiv.lastElementChild.textContent === "Turn 1", name + " turn header");
+    check(logDiv.lastElementChild.textContent === "Turn " + turn.turn, name + " turn header");
   }
   function step() {
     check(timers.size === 1, "expected a single pending reveal");
@@ -465,6 +465,16 @@ function testStatusPlayback(timers) {
     through("Flare reveals the target.", () => status("Stealthed"));
     status(name === "vanish" ? "--" : "Cat Form");
     check(fx()?.dataset.phase === "exit" && fx().dataset.transition === "sandfall", name + " Flare");
+  }
+  for (const [form, style] of [["Bear", "impact"], ["Moonkin", "sweep"], ["Tree", "sweep"]]) {
+    begin("prowl-" + form.toLowerCase());
+    through("shifts into " + form + " Form.", () => status("Stealthed"));
+    status(form + " Form");
+    const entrance = fx();
+    check(entrance?.dataset.phase === "enter" && entrance.dataset.transition === style,
+      "Prowl skipped " + form + " entrance");
+    step();
+    check(fx() === entrance, form + " entrance restarted at turn boundary");
   }
   begin("mindgames");
   through("Assaults the enemy's mind.");
