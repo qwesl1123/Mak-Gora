@@ -926,6 +926,40 @@ def scenario_resource_reveal_self_reflect_and_pet_damage() -> bool:
     return True
 
 
+def scenario_resource_reveal_shield_of_vengeance_explosion() -> bool:
+    # Fully absorbed, exactly depleted, partly absorbed and unshielded hits all
+    # report the hit and move the bars with it. Only real immunity says so.
+    for shield in (18, 9, 5, 0):
+        for match, actions, paladin, mage in _both_player_orders(("paladin", "pass_turn"), ("mage", "pass_turn")):
+            mage.stats["def"] = mage.stats["magic_resist"] = 0
+            mage.res.hp = 90
+            if shield:
+                effects.apply_effect_by_id(mage, "ice_barrier")
+                effects.add_absorb(mage, shield, source_name="Ice Barrier", effect_id="ice_barrier")
+            effects.apply_effect_by_id(paladin, "shield_of_vengeance", overrides={"duration": 1, "absorbed": 9})
+            submit_turn(match, *actions)
+            absorbed = min(shield, 9)
+            line = next(line for line in match.log if line.startswith("Shield of Vengeance hits "))
+            assert "9 Holy damage" in line
+            assert line.endswith(f" ({absorbed} absorbed by Ice Barrier)") == bool(absorbed)
+            assert not any("is immune to" in entry for entry in match.log)
+            assert mage.res.hp == 81 + absorbed and effects.absorb_total(mage) == shield - absorbed
+            assert match.combat_totals[paladin.sid]["damage"] == 9 - absorbed
+            for viewer in match.players:
+                cues = _bar_cues(match, viewer, "you" if viewer == mage.sid else "enemy")
+                assert len(cues) == 1 and cues[0][0].endswith("9 Holy damage")
+                assert (cues[0][1]["hp"], cues[0][1]["absorb"]) == (81 + absorbed, shield - absorbed)
+
+    for match, actions, paladin, mage in _both_player_orders(("paladin", "pass_turn"), ("mage", "iceblock")):
+        effects.add_absorb(mage, 18, source_name="Ice Barrier", effect_id="ice_barrier")
+        effects.apply_effect_by_id(paladin, "shield_of_vengeance", overrides={"duration": 1, "absorbed": 9})
+        submit_turn(match, *actions)
+        exploded = match.log.index("Shield of Vengeance explodes!")
+        assert "immune" in match.log[exploded + 1] and effects.absorb_total(mage) == 18
+        assert not any(line.startswith("Shield of Vengeance hits ") for line in match.log)
+    return True
+
+
 def scenario_resource_reveal_costs_gains_and_forms() -> bool:
     match = make_match("shaman", "warrior")
     shaman = match.state[match.players[0]]

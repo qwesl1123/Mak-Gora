@@ -5007,7 +5007,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 champion_hp_damage = int(champion_dealt_data.get("hp_damage", 0) or 0)
                 if champion_log_template:
                     flipped_heal = int(champion_dealt_data.get("mindgames_healing", 0) or 0)
-                    if champion_hp_damage <= 0 and flipped_heal <= 0 and champion_immune_log:
+                    absorbed = int(champion_dealt_data.get("absorbed", 0) or 0)
+                    # A fully absorbed hit still landed and spent shield, so it is not immunity.
+                    if champion_hp_damage <= 0 and absorbed <= 0 and flipped_heal <= 0 and champion_immune_log:
                         log.append(champion_immune_log)
                     else:
                         champion_log = format_damage_log(champion_log_template, champion_dealt_data)
