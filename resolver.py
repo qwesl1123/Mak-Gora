@@ -4204,23 +4204,28 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
     apply_pre_resolution_defensive(sids[0], turn_ctx.immediate_contexts[sids[0]])
     apply_pre_resolution_defensive(sids[1], turn_ctx.immediate_contexts[sids[1]])
-    # Pet specials aimed at the enemy, such as the Capacitor Totem's discharge,
-    # open the turn. Deny whoever they hold right away, like a champion who
-    # started the turn crowd controlled, so that no dodge, pet command or crowd
-    # control of their own still counts.
-    turn_ctx.deferred_pet_pre_action_logs = prepare_pet_pre_action_effects(match, turn_ctx.rng, "enemies")
-    for sid in sids:
+
+    def deny_held_champion(sid: str) -> None:
         ctx = turn_ctx.immediate_contexts[sid]
         if ctx.get("resolved"):
-            continue
+            return
         actor = match.state[sid]
         denial = resolve_action_denial_stage(sid, actor, ctx["ability"])
         if denial:
             deny_context(actor, ctx, denial)
-            continue
-        pet_command = ctx["ability"].get("pet_command")
+
+    # Pet specials aimed at the enemy, such as the Capacitor Totem's discharge,
+    # open the turn. Deny whoever they hold right away, like a champion who
+    # started the turn crowd controlled, so that no dodge, pet command or crowd
+    # control of their own still counts.
+    turn_ctx.deferred_pet_pre_action_logs = prepare_pet_pre_action_effects(
+        match, turn_ctx.rng, "enemies", on_champion_hit=deny_held_champion
+    )
+    for sid in sids:
+        ctx = turn_ctx.immediate_contexts[sid]
+        pet_command = None if ctx.get("resolved") else ctx["ability"].get("pet_command")
         if pet_command:
-            actor.pending_pet_command = pet_command
+            match.state[sid].pending_pet_command = pet_command
     turn_ctx.deferred_pet_pre_action_logs += prepare_pet_pre_action_effects(match, turn_ctx.rng, "owner")
     turn_ctx.stealth_targeting = {sid: is_stealthed(turn_ctx.match.state[sid]) for sid in sids}
 

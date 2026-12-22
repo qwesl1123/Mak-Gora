@@ -883,25 +883,20 @@ def scenario_vanish_always_lasts_three_turns() -> bool:
 
 
 def scenario_denied_recast_keeps_earlier_stealth() -> bool:
-    # A Vanish or Prowl that crowd control stops never happened, so its caster
-    # stays in the stealth they already had.
+    # A Vanish or Prowl that a fear stops never happened, so its caster stays
+    # in the stealth they already had.
     for champion_class, ability_id in (("rogue", "vanish"), ("druid", "prowl")):
-        for enemy_class, action, effect_id in (
-            ("priest", "psychic_scream", "feared"), ("shaman", _DEF_PASS, "capacitor_totem_stun"),
-        ):
-            for order in (1, -1):
-                match = make_match(*(enemy_class, champion_class)[::order], seed=123)
-                _enemy, champion = _player_states(match)[::order]
-                if enemy_class == "shaman":
-                    submit_turn(match, *("capacitor_totem", _DEF_PASS)[::order])
-                if champion_class == "druid":
-                    effects.apply_form(champion, "cat_form")
-                effects.remove_stealth(champion)
-                effects.apply_effect_by_id(champion, "stealth", overrides={"duration": 5})
-                submit_turn(match, *(action, ability_id)[::order])
-                case = f"{ability_id} against {effect_id}, order={order}"
-                assert _has_effect(champion, effect_id) and not champion.cooldowns.get(ability_id), case
-                assert [fx["duration"] for fx in champion.effects if fx["id"] == "stealth"] == [4], case
+        for order in (1, -1):
+            match = make_match(*("priest", champion_class)[::order], seed=123)
+            _priest, champion = _player_states(match)[::order]
+            if champion_class == "druid":
+                effects.apply_form(champion, "cat_form")
+            effects.remove_stealth(champion)
+            effects.apply_effect_by_id(champion, "stealth", overrides={"duration": 5})
+            submit_turn(match, *("psychic_scream", ability_id)[::order])
+            case = f"{ability_id}, order={order}"
+            assert _has_effect(champion, "feared") and not champion.cooldowns.get(ability_id), case
+            assert [fx["duration"] for fx in champion.effects if fx["id"] == "stealth"] == [4], case
     return True
 
 

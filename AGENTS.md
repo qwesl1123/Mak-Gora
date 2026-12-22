@@ -716,7 +716,7 @@ Be explicit when an owner’s modifier should or should not apply to pet/totem b
 Timed pet specials are data in the pet's `specials` entry, never a check for one pet ID:
 
 * `timing: "pre_action"` fires `effect_id` before actions, on the `owner` (default) or on `enemies`.
-* `target: "enemies"` covers the enemy champion and each living pet, with one `harmful_effect_block()` check per target. `hit_text` words the log line that each target it lands on gets, right after `action_text`.
+* `target: "enemies"` covers the enemy champion and each living pet, with one `harmful_effect_block()` check per target. `hit_text` words the log line that each target it lands on gets, right after `action_text`. `remove_effects` then ends the listed effects on that target, such as stealth, and logs each one. Whoever the special stops is denied first, so a Vanish that never went off is not logged as broken.
 * Specials aimed at `enemies` fire before those aimed at the `owner`, whoever is player 1, so a stunned boar cannot guard.
 * `charge_turns` and `charge_text` make the pet charge one turn at a time. This replaces the `special_chance` roll and uses no RNG.
 * Crowd control holds the charge unless `allow_while_crowd_control` is set. `consumes_self` uses the pet up when it fires.

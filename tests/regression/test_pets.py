@@ -1579,6 +1579,63 @@ def scenario_capacitor_totem_names_each_target() -> bool:
     return True
 
 
+def scenario_capacitor_totem_reveals_stealth() -> bool:
+    for shaman_first in (True, False):
+        # The stun ends the stealth they had, even if they try to renew it, so
+        # the Shaman's own attack already hits on the same turn.
+        for class_id, ability_id in (("rogue", "vanish"), ("druid", "prowl")):
+            for action in (_DEF_PASS, ability_id):
+                case = f"{class_id} {action}, shaman_first={shaman_first}"
+                match, shaman, champion, act = _charged_totem(class_id, shaman_first)
+                shaman.stats["acc"] = 1000
+                if class_id == "druid":
+                    effects.apply_form(champion, "cat_form")
+                effects.remove_stealth(champion)
+                effects.apply_effect_by_id(champion, "stealth", overrides={"duration": 9})
+                hp = champion.res.hp
+                lines = act("lightning_bolt", action)
+                victim = participant_ref(champion.sid)
+                assert lines[:3] == [
+                    f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges!",
+                    f"Capacitor Totem's Discharge stuns {victim}.",
+                    f"{victim}'s stealth broken by Capacitor Totem.",
+                ], f"{case}: {lines}"
+                assert not _has_effect(champion, "stealth") and champion.res.hp < hp, f"{case}: {lines}"
+                assert not champion.cooldowns.get(ability_id), case
+                # The status panel follows both lines.
+                snap = SOCKETS.snapshot_for(match, champion.sid)
+                start = snap["log"].index("Turn 2") + 1
+                assert [row for row, cues in snap["log_status"].items() if cues][:2] == [start + 1, start + 2], case
+
+        # A Vanish that never went off leaves no stealth to break, and one that
+        # the stun cannot reach stays.
+        for hidden, action in ((False, "vanish"), (True, "cloak")):
+            _match, _shaman, rogue, act = _charged_totem("rogue", shaman_first)
+            if not hidden:
+                effects.remove_stealth(rogue)
+            lines = act(_DEF_PASS, action)
+            assert not any("stealth broken" in line for line in lines), f"{action}: {lines}"
+            assert _has_effect(rogue, "stealth") is hidden, action
+
+        # Each pet is checked on its own, like for the stun.
+        _match, _shaman, hunter, act = _charged_totem("hunter", shaman_first)
+        _add_pet(hunter, "pet", "frostsaber")
+        effects.apply_effect_by_id(hunter.pets["pet"], "stealth")
+        victim = participant_ref(hunter.sid)
+        assert act(_DEF_PASS, _DEF_PASS)[1:4] == [
+            f"Capacitor Totem's Discharge stuns {victim}.",
+            f"Capacitor Totem's Discharge stuns {victim}'s Frostsaber.",
+            f"{victim}'s Frostsaber's stealth broken by Capacitor Totem.",
+        ]
+
+    # Only the special's own data makes it a reveal.
+    with patch.dict(PETS["capacitor_totem"]["specials"]["discharge"], {"remove_effects": []}):
+        _match, _shaman, rogue, act = _charged_totem("rogue", True)
+        act(_DEF_PASS, _DEF_PASS)
+        assert _has_effect(rogue, "capacitor_totem_stun") and _has_effect(rogue, "stealth")
+    return True
+
+
 def scenario_charged_pet_special_is_data_driven() -> bool:
     # Any pet or boss add can charge an effect against the enemy side from data.
     howl = {

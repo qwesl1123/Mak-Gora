@@ -14,6 +14,9 @@ from .effects import (
     is_damage_immune,
     apply_effect_by_id,
     build_effect,
+    effect_template,
+    has_effect,
+    remove_effect,
     single_target_redirect_pet,
     harmful_effect_block,
     resource_cue,
@@ -252,7 +255,16 @@ def _apply_effect_to_enemies(enemy, effect_id: str, overrides: dict) -> tuple[st
     return champion_blocked, hits
 
 
-def _apply_effect_special(owner, pet, owner_sid, match, special_id: str, *, deferred_logs: list[str] | None = None) -> bool:
+def _apply_effect_special(
+    owner,
+    pet,
+    owner_sid,
+    match,
+    special_id: str,
+    *,
+    deferred_logs: list[str] | None = None,
+    on_champion_hit: Callable[[str], None] | None = None,
+) -> bool:
     template = PETS.get(pet.template_id, {})
     special_data = ((template.get("specials") or {}).get(special_id) or {})
     effect_id = special_data.get("effect_id")
@@ -263,11 +275,20 @@ def _apply_effect_special(owner, pet, owner_sid, match, special_id: str, *, defe
     if special_data.get("target") == "enemies":
         enemy = next(match.state[sid] for sid in match.players if sid != owner_sid)
         blocked_log, hits = _apply_effect_to_enemies(enemy, effect_id, {**overrides, "source_sid": owner_sid})
+        # Settle the cast this may have stopped before ending any effect below.
+        # A Vanish that never went off leaves no stealth to break.
+        if on_champion_hit and not blocked_log:
+            on_champion_hit(enemy.sid)
         # A hostile special shows before the actions it can deny, followed by
         # one line for each champion or pet it landed on.
         match.log.append(_pet_log(owner_sid, pet, action_text, blocked_log))
         for target, label in hits:
             match.log.append(f"{pet.name}'s {special_data['hit_text']} {label}.{status_cue(target, effect_id)}")
+            for ended_id in special_data.get("remove_effects", []):
+                if has_effect(target, ended_id):
+                    remove_effect(target, ended_id)
+                    ended_name = str(effect_template(ended_id).get("name") or ended_id).lower()
+                    match.log.append(f"{label}'s {ended_name} broken by {pet.name}.{status_cue(target, ended_id)}")
     else:
         apply_effect_by_id(owner, effect_id, overrides=overrides or None)
         _append_pet_log(match, _pet_log(owner_sid, pet, action_text) + status_cue(owner, effect_id), deferred_logs)
@@ -298,7 +319,17 @@ def _charge_special(pet, owner_sid, match) -> bool:
     return True
 
 
-def trigger_pre_action_special(owner, pet, owner_sid, match, rng, *, consume_action: bool = True, deferred_logs: list[str] | None = None) -> bool:
+def trigger_pre_action_special(
+    owner,
+    pet,
+    owner_sid,
+    match,
+    rng,
+    *,
+    consume_action: bool = True,
+    deferred_logs: list[str] | None = None,
+    on_champion_hit: Callable[[str], None] | None = None,
+) -> bool:
     special_id, special_data = _pet_special(pet)
     if special_data.get("timing") != "pre_action":
         return False
@@ -324,7 +355,9 @@ def trigger_pre_action_special(owner, pet, owner_sid, match, rng, *, consume_act
         return False
 
     _pay_pet_cost(pet, costs)
-    if not _apply_effect_special(owner, pet, owner_sid, match, str(special_id), deferred_logs=deferred_logs):
+    if not _apply_effect_special(
+        owner, pet, owner_sid, match, str(special_id), deferred_logs=deferred_logs, on_champion_hit=on_champion_hit
+    ):
         return False
     pet.special_charge = 0
 
@@ -764,8 +797,13 @@ def run_pet_phase(
         owner.pending_pet_command = None
 
 
-def prepare_pet_pre_action_effects(match, rng, target: str) -> list[str]:
-    """Fire or charge the pre-action specials aimed at ``target``: "enemies" or their "owner"."""
+def prepare_pet_pre_action_effects(
+    match, rng, target: str, on_champion_hit: Callable[[str], None] | None = None
+) -> list[str]:
+    """Fire or charge the pre-action specials aimed at ``target``: "enemies" or their "owner".
+
+    ``on_champion_hit`` gets the SID of each champion that an enemy special lands on.
+    """
     deferred_logs: list[str] = []
     sids = list(match.players)
     for owner_sid in sids:
@@ -790,7 +828,9 @@ def prepare_pet_pre_action_effects(match, rng, target: str) -> list[str]:
                 pet.action_consumed = True
                 continue
 
-            trigger_pre_action_special(owner, pet, owner_sid, match, rng, consume_action=True, deferred_logs=deferred_logs)
+            trigger_pre_action_special(
+                owner, pet, owner_sid, match, rng, deferred_logs=deferred_logs, on_champion_hit=on_champion_hit
+            )
     return deferred_logs
 
 
