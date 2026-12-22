@@ -224,6 +224,61 @@ def scenario_blink_like_aoe_still_hits_pets() -> bool:
     return True
 
 
+def scenario_active_blink_avoids_agony_and_area_control() -> bool:
+    def duel(attacker_class: str, defender_class: str, dodge: str) -> tuple[Any, Any, Any]:
+        match = make_match(attacker_class, defender_class, seed=123)
+        attacker, defender = _player_states(match)
+        effects.apply_effect_by_id(defender, "demonic_circle")  # Teleport needs one.
+        _add_pet(defender, "test_imp")
+        if attacker_class == "shaman":
+            submit_turn(match, "capacitor_totem", dodge)
+        else:
+            submit_turn(match, _DEF_PASS, dodge)
+        assert _has_effect(defender, dodge), f"{dodge} should be active"
+        return match, attacker, defender
+
+    attacks = (
+        ("warlock", "agony", "agony", "cast Agony."),
+        ("priest", "psychic_scream", "feared", "cast Psychic Scream."),
+        ("shaman", _DEF_PASS, "capacitor_totem_stun", "Capacitor Totem discharges!"),
+    )
+    for defender_class, dodge, reason in (
+        ("mage", "blink", "Target blinks away — Miss."),
+        ("warlock", "demonic_gateway", "Target fled through the portal — Miss."),
+        ("warlock", "teleport", "Target returned to their dark ward — Miss."),
+        ("hunter", "disengage", "Target leaps away — Miss."),
+    ):
+        for attacker_class, action, effect_id, cast_text in attacks:
+            match, attacker, defender = duel(attacker_class, defender_class, dodge)
+            submit_turn(match, action, _DEF_PASS)
+            assert not _has_effect(defender, effect_id), f"{dodge} should avoid {effect_id}"
+            assert any(f"{cast_text} {reason}" in line for line in _turn_lines(match, 2)), f"{dodge} vs {effect_id}"
+            if effect_id == "agony":
+                hp = defender.res.hp
+                assert attacker.cooldowns.get("agony"), "A missed Agony is still spent"
+                run_turns(match, [(_DEF_PASS, _DEF_PASS)] * 3)
+                assert defender.res.hp == hp, "A missed Agony should never tick"
+            else:
+                assert _has_effect(defender.pets["test_imp"], effect_id), f"{dodge} should not cover the pet"
+
+    # On the turn Blink is cast, control still lands and only cast control
+    # denies the Blink. Agony is no control, so it misses like other DoTs.
+    for (attacker_class, action, effect_id, _cast_text), lands, blinks in zip(
+        attacks, (False, True, True), (True, False, True)
+    ):
+        for mage_first in (False, True):
+            order = -1 if mage_first else 1
+            match = make_match(*(attacker_class, "mage")[::order], seed=123)
+            mage = match.state[match.players[0 if mage_first else 1]]
+            if attacker_class == "shaman":
+                submit_turn(match, *("capacitor_totem", _DEF_PASS)[::order])
+            submit_turn(match, *(action, "blink")[::order])
+            seat = f"same-turn {effect_id}, mage_first={mage_first}"
+            assert _has_effect(mage, effect_id) is lands, seat
+            assert _has_effect(mage, "blink") is blinks, f"Blink against {seat}"
+    return True
+
+
 def scenario_area_attack_that_misses_carries_no_on_hit_effects() -> bool:
     # Weapon procs and on-hit effects belong to a champion the attack landed on.
     def cast(caster: str, ability_id: str, weapon: str, dodge: str | None) -> tuple[Any, list[str]]:

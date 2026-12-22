@@ -681,6 +681,16 @@ unless the object type is explicit and constrained.
 
 `display.priority` is for UI ordering only. Do not use display priority for gameplay resolution priority.
 
+## Harmful effect protection
+
+`effects.harmful_effect_block()` alone decides whether a harmful effect can land. Abilities, on-hit item effects, pets and totems all ask it, and it returns the log text when the effect is blocked. Never repeat its checks or look for a protection by effect ID:
+
+* `target` is who the source aimed at. Their `incoming_cc_miss` and `untargetable` flags are dodges.
+* `recipient` is who receives the effect after a redirect. Their `immune_all` and `immune_magic` flags are immunities.
+* An effect only counts as harmful when its template says so (a `debuff`, `dot` or `cc` category, or `harmful`). The effect-tag suite checks this for everything abilities and pet specials put on enemies.
+* An area effect asks once per target, so a protected champion never shields their pets.
+* A control ability that stops its target from acting still lands on the turn a dodge is cast, and denies the dodge.
+
 ## Pets, totems, redirects, and AoE
 
 Pets and totems are gameplay entities, but they do not automatically inherit all player item passives.

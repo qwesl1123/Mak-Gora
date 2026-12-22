@@ -129,6 +129,7 @@ from .effects import (
     is_crowd_control_effect,
     harmful_effect_block,
     EVADED_MISS_LOG,
+    untargetable_miss_log,
     has_flag,
     add_absorb,
     consume_absorbs,
@@ -2641,16 +2642,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 updated[ability_id] = next_slots
         ps.cooldowns = updated
 
-    def untargetable_miss_log(target: PlayerState) -> str:
-        for effect in reversed(target.effects):
-            flags = effect.get("flags", {}) or {}
-            if not flags.get("untargetable"):
-                continue
-            custom = effect.get("miss_log") or effect.get("overrides", {}).get("miss_log")
-            if custom:
-                return str(custom)
-        return "Target blinks away — Miss."
-
     def aoe_untargetable_resolution(target: PlayerState) -> tuple[bool, str | None]:
         if not has_flag(target, "untargetable"):
             return False, None
@@ -3322,7 +3313,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         # freeze a log snapshot taken before the cast-level empowerment lines.
         aoe_champion_log_suffix: str | None = None
 
-        if has_damage or has_target_effects:
+        if has_damage or has_target_effects or ability.get("dot"):
             blocked, protection_log = resolve_action_pre_resolution_protection(
                 actor,
                 target,
@@ -3534,20 +3525,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
 
         if ability_id == "agony":
-            if should_miss_due_to_stealth(actor, target, ability, turn_ctx.stealth_targeting):
-                log_parts.append("Target is stealthed — Miss!")
-                set_cooldown(actor, ability_id, ability)
-                if offensive_action and turn_ctx.stealth_start_at_turn_begin.get(actor_sid, False):
-                    remove_stealth(actor)
-                    log_parts[0] += status_cue(actor, "stealth")
-                return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
-            if single_target_miss_active(target, ability):
-                log_parts.append(single_target_miss_log())
-                set_cooldown(actor, ability_id, ability)
-                if offensive_action and turn_ctx.stealth_start_at_turn_begin.get(actor_sid, False):
-                    remove_stealth(actor)
-                    log_parts[0] += status_cue(actor, "stealth")
-                return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
             blocked_log = harmful_effect_block(target, build_effect("agony"))
             if blocked_log:
                 log_parts.append(blocked_log)

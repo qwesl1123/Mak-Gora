@@ -1946,6 +1946,18 @@ def is_damage_immune(target: PlayerState, damage_type: str) -> bool:
 EVADED_MISS_LOG = "Target evades the attack — Miss!"
 
 
+def untargetable_miss_log(target) -> str:
+    """Return the miss text of the newest dodge that supplies its own."""
+    for effect in reversed(target.effects):
+        flags = effect.get("flags", {}) or {}
+        if not flags.get("untargetable"):
+            continue
+        custom = effect.get("miss_log") or effect.get("overrides", {}).get("miss_log")
+        if custom:
+            return str(custom)
+    return "Target blinks away — Miss."
+
+
 def harmful_effect_block(
     target,
     effect: Dict[str, Any],
@@ -1963,6 +1975,8 @@ def harmful_effect_block(
     recipient = target if recipient is None else recipient
     if has_flag(target, "incoming_cc_miss") and is_crowd_control_effect(effect):
         return EVADED_MISS_LOG
+    if has_flag(target, "untargetable"):
+        return untargetable_miss_log(target)
     if is_immune_all(recipient):
         return "Target is immune!"
     if needs_visible_target and is_stealthed(recipient):
