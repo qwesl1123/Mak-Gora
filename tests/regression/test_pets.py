@@ -1636,6 +1636,53 @@ def scenario_capacitor_totem_reveals_stealth() -> bool:
     return True
 
 
+def scenario_pets_can_kill_both_champions() -> bool:
+    def pet_turn(first: tuple, second: tuple, swap: bool, action: str = _DEF_PASS) -> tuple[Any, Any, Any]:
+        """One turn between two (class, pet, HP left) sides, where the first one may act. ``swap`` trades seats."""
+        order = -1 if swap else 1
+        match = make_match(*(first[0], second[0])[::order], seed=7016)
+        champions = _player_states(match)[::order]
+        for champion, (_class_id, pet, hp), ability_id in zip(champions, (first, second), (action, _DEF_PASS)):
+            champion.res.hp = hp
+            champion.res.mp //= 2
+            _add_pet(champion, "pet", pet)
+            assert resolver.submit_action(match, champion.sid, {"ability_id": ability_id})
+        with patch.object(PET_AI, "hit_chance", return_value=100), patch.object(resolver, "hit_chance", return_value=100):
+            assert resolver.resolve_turn(match)
+        return match, *champions
+
+    for swap in (False, True):
+        # Pets act at the same time, so both champions can fall to them.
+        sides = (("warlock", "imp", 1), ("hunter", "frostsaber", 1), ("priest", "shadowfiend", 1))
+        for first in sides:
+            for second in sides:
+                match, *champions = pet_turn(first, second, swap)
+                case = f"{first} against {second}, swap={swap}: {match.log}"
+                assert match.phase == "ended" and match.winner is None, case
+                assert match.log[-1] == "Double KO. No winner.", case
+                assert all(champion.res.hp <= 0 for champion in champions), case
+                assert all(match.combat_totals[champion.sid]["damage"] > 0 for champion in champions), case
+
+        # Every pet of a champion who falls still acts.
+        match, warlock, hunter = pet_turn(("warlock", "imp", 60), ("hunter", "frostsaber", 1), swap)
+        assert match.winner == warlock.sid and hunter.res.hp <= 0 and warlock.res.hp < 60, match.log
+        match, warlock, shaman = pet_turn(("warlock", "imp", 60), ("shaman", "mana_tide_totem", 1), swap)
+        assert match.winner == warlock.sid and shaman.res.hp <= 0, match.log
+        assert any("from Mana Tide Totem" in line for line in match.log), match.log
+
+        # Only the HP left at the end of the turn counts, so a serpent's healing
+        # can still save its Hunter.
+        with patch.dict(PETS["emerald_serpent"], {"special_chance": 1.0}):
+            match, _warlock, hunter = pet_turn(("warlock", "imp", 60), ("hunter", "emerald_serpent", 3), swap)
+        assert match.phase == "combat" and hunter.res.hp > 0, match.log
+
+        # Once an attack has felled a champion, no pet acts.
+        match, hunter, warlock = pet_turn(("hunter", "frostsaber", 60), ("warlock", "imp", 1), swap, "arcane_shot")
+        assert match.winner == hunter.sid and hunter.res.hp == 60, match.log
+        assert not any("Imp" in line or "Frostsaber" in line for line in match.log), match.log
+    return True
+
+
 def scenario_charged_pet_special_is_data_driven() -> bool:
     # Any pet or boss add can charge an effect against the enemy side from data.
     howl = {

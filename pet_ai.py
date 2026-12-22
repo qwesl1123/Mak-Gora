@@ -579,8 +579,6 @@ def _run_mana_tide_totem_regen(
     single_target_miss_active,
     single_target_miss_log,
 ):
-    if owner.res.hp <= 0:
-        return
     # Player resource gains must go through grant_player_resource so Challenger
     # Wrath's low-resource bonus applies and the log reflects the capped amount.
     restored = grant_player_resource(owner, "mp", 10)
@@ -750,11 +748,15 @@ def run_pet_phase(
     single_target_miss_log,
 ):
     sids = list(match.players)
+    # Pets act at the same time, so look once, before the first of them does. A
+    # champion who falls in this phase still gets their own pets' attacks, and
+    # both can go down together.
+    both_alive = all(match.state[sid].res and match.state[sid].res.hp > 0 for sid in sids)
     for owner_sid in sids:
         owner = match.state[owner_sid]
         enemy_sid = sids[1] if owner_sid == sids[0] else sids[0]
         enemy = match.state[enemy_sid]
-        if not owner.res or owner.res.hp <= 0 or not enemy.res or enemy.res.hp <= 0:
+        if not both_alive:
             owner.pending_pet_command = None
             continue
 
