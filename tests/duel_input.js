@@ -80,6 +80,10 @@ function testPrep() {
   receive("duel_role", "P1", "prep");
   receive("duel_prep_options", fixture.options);
   snap();
+  snap({ you_resource: { id: "energy", label: "Energy" }, enemy_resource: { id: "rage", label: "Rage" } });
+  check(friendlyPrimaryLabel.textContent === "Energy" && enemyPrimaryLabel.textContent === "Rage", "resource labels before combat");
+  snap();
+  check([friendlyPrimaryLabel, enemyPrimaryLabel].every(label => label.textContent === "Mana"), "new duel resets resource labels");
   enemyLabel.click();
   enemyWeapon.click();
   check(!picker.open && !sent.length, "opponent cannot edit");

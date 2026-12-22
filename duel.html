@@ -4911,6 +4911,14 @@
       }
 
       function renderRes(res, elements, resource, phase) {
+        // Label the bar before there are values to show, or a new duel on this
+        // page would keep naming the resource of the last champion.
+        // Apply resource type as a CSS class so gradients work (avoids inline backgroundColor override)
+        const barClass = { mp: "mana", rage: "rage", energy: "energy" }[resource.id] || "mana";
+        elements.primaryBar.classList.remove("mana", "rage", "energy");
+        elements.primaryBar.classList.add(barClass);
+        elements.primaryLabel.textContent = resource.label || "Mana";
+        elements.primaryLabel.style.color = resource.color || "var(--mana-blue)";
         if (!res) {
           elements.hpText.textContent = "--";
           elements.hpBar.style.width = "0%";
@@ -4977,12 +4985,6 @@
         }
         elements.primaryText.textContent = `${primaryResource.value} / ${primaryResource.max}`;
         elements.primaryBar.style.width = primaryPercent + "%";
-        // Apply resource type as a CSS class so gradients work (avoids inline backgroundColor override)
-        const barClass = { mp: "mana", rage: "rage", energy: "energy" }[resource.id] || "mana";
-        elements.primaryBar.classList.remove("mana", "rage", "energy");
-        elements.primaryBar.classList.add(barClass);
-        elements.primaryLabel.textContent = resource.label || "Mana";
-        elements.primaryLabel.style.color = resource.color || "var(--mana-blue)";
       }
 
       function renderChampionStatus({ side, effects, stealthed, panel }, phase) {
