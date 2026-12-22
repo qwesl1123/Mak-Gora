@@ -8,6 +8,7 @@ from __future__ import annotations
 import random
 
 from typing import Any
+from unittest.mock import patch
 
 from harness import (
     ABILITIES,
@@ -220,6 +221,48 @@ def scenario_blink_like_aoe_still_hits_pets() -> bool:
         assert _pet_took_damage_or_died(mage, pid, imp_hp_before[pid]), "Blink-like defenses must not stop AoE pet damage"
     assert any("Target blinks away — Miss." in line for line in match.log), "Champion log should still reflect blink-like avoidance"
     assert any("Dragon Roar hits" in line and "Imp" in line for line in match.log), "AoE fanout should still log pet hits"
+    return True
+
+
+def scenario_area_attack_that_misses_carries_no_on_hit_effects() -> bool:
+    # Weapon procs and on-hit effects belong to a champion the attack landed on.
+    def cast(caster: str, ability_id: str, weapon: str, dodge: str | None) -> tuple[Any, list[str]]:
+        match = make_match(caster, "mage", p1_items={"weapon": weapon}, seed=123)
+        attacker, mage = _player_states(match)
+        attacker.res.rage = attacker.res.rage_max
+        attacker.stats["acc"] = 1000
+        for effect in attacker.effects:
+            if effect.get("type") == "item_passive" and "chance" in effect["passive"]:
+                effect["passive"] = {**effect["passive"], "chance": 1.0}
+        _add_pet(mage, "mage_imp_1")
+        pet_hp = mage.pets["mage_imp_1"].hp
+        if dodge:
+            effects.apply_effect_by_id(mage, dodge, overrides={"duration": 2})
+        submit_turn(match, ability_id, _DEF_PASS)
+        assert _pet_took_damage_or_died(mage, "mage_imp_1", pet_hp), f"{ability_id} should still hit the pet"
+        return mage, _turn_lines(match, 1)
+
+    for caster, ability_id, weapon, proc in (
+        ("warrior", "cleave", "wand_of_fire", "scorches the target"),
+        ("warrior", "cleave", "void_blades", "calls upon the void"),
+        ("warrior", "cleave", "twin_blades_azzinoth", "strikes again"),
+        ("warrior", "cleave", "thunderfury", "blasts the target with lightning"),
+        ("shaman", "chain_lightning", "dragonwrath", "Dragonwrath, Tarecgosa's Rest duplicates"),
+    ):
+        _mage, landed = cast(caster, ability_id, weapon, None)
+        assert any(proc in line for line in landed), f"{weapon} should proc when {ability_id} lands"
+        for dodge in ("blink", "demonic_gateway", "disengage"):
+            mage, missed = cast(caster, ability_id, weapon, dodge)
+            assert not any(proc in line for line in missed), f"{weapon} should not reach through {dodge}"
+            assert mage.res.hp == mage.res.hp_max and not _has_effect(mage, "burn")
+
+    # Ability on-hit effects follow the same rule, whatever area attack brings them.
+    rider = {"target_effects_on_hit": [{"id": "earth_shock", "duration": 2, "log": "shakes the target's aim."}]}
+    with patch.dict(ABILITIES["cleave"], rider):
+        mage, landed = cast("warrior", "cleave", "steel_long_sword", None)
+        assert _has_effect(mage, "earth_shock") and any("shakes the target's aim." in line for line in landed)
+        mage, _missed = cast("warrior", "cleave", "steel_long_sword", "blink")
+        assert not _has_effect(mage, "earth_shock"), "A missed area attack should not leave its on-hit effect"
     return True
 
 

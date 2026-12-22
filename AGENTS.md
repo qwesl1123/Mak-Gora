@@ -691,6 +691,8 @@ Redirect behavior must be resolved before final target-specific mitigation whene
 
 AoE should not accidentally use single-target redirect logic.
 
+`resolve_action()` works out once who an attack lands on (`hit_recipient`). Weapon procs, strike-again and ability on-hit effects read it and nothing else. It is `None` when an area attack misses a blinked champion, even though the area still damages pets.
+
 Queued proc damage must resolve against the actual final target at application time, not the originally assumed target.
 
 If a direct hit kills a redirect pet before queued damage lands, queued damage must fall through or resolve according to the current redirect state.

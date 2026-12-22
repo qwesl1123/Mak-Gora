@@ -3365,6 +3365,11 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     log_parts[onslaught_index] += status_cue(actor, "onslaught")
                 return {"damage": 0, "healing": 0, "log": " ".join(log_parts)}
 
+        # Who the attack lands on: nobody when an area attack misses a blinked
+        # champion. Pets caught in the area take their own packets later, so
+        # nothing "on hit" may reach the champion from here on.
+        hit_recipient = None if aoe_skip_champion else target
+
         effect_application_result = resolve_effect_application(
             actor_sid,
             actor,
@@ -3894,7 +3899,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 log_parts.append(f"{prefix}Immune!")
             else:
                 reduced = incoming_for_hit
-                on_hit_effects_allowed = True
+                on_hit_effects_allowed = hit_recipient is not None
                 if death_doubled and reduced > 0:
                     log_parts.append(f"{prefix}Damage Doubled!")
                 if reduced > 0:
@@ -4063,10 +4068,10 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 )
 
         # Apply non-strike-again on-hit passive effects once per ability execution.
-        if ability_hit_landed:
+        if ability_hit_landed and hit_recipient is not None:
             bonus_damage, passive_logs, bonus_healing, bonus_overhealing, passive_damage_events = trigger_on_hit_passives(
                 actor,
-                target,
+                hit_recipient,
                 on_hit_base_damage,
                 ability_school,
                 r,
@@ -4092,12 +4097,12 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             queue_passive_damage_events(passive_damage_events)
         # Strike-again passives can proc per successful damaging strike.
         for strike_damage, strike_again_base_damage in zip(
-            per_hit_damage_values,
+            per_hit_damage_values if hit_recipient is not None else (),
             per_hit_secondary_proc_base_values,
         ):
             strike_bonus_damage, strike_logs, _, _, strike_damage_events = trigger_on_hit_passives(
                 actor,
-                target,
+                hit_recipient,
                 strike_damage,
                 ability_school,
                 r,
