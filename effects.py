@@ -1647,6 +1647,12 @@ def is_magical_harmful_effect(effect: Dict[str, Any]) -> bool:
     return school == "magical" and is_harmful_effect(effect)
 
 
+def is_crowd_control_effect(effect: Dict[str, Any]) -> bool:
+    """Whether an effect stops its target from acting."""
+    flags = effect.get("flags", {}) or {}
+    return bool(flags.get("stunned") or effect.get("cant_act_reason"))
+
+
 def is_dispellable_by(
     effect_or_id: str | Dict[str, Any],
     dispel_type: str = "mass_dispel",
@@ -1932,6 +1938,35 @@ def is_damage_immune(target: PlayerState, damage_type: str) -> bool:
     if damage_type == "magic" and has_flag(target, "immune_magic"):
         return True
     return False
+
+
+EVADED_MISS_LOG = "Target evades the attack — Miss!"
+
+
+def harmful_effect_block(
+    target,
+    effect: Dict[str, Any],
+    *,
+    recipient=None,
+    needs_visible_target: bool = False,
+) -> Optional[str]:
+    """Return the log text for why a hostile effect cannot land, or ``None`` if it can.
+
+    Every source of hostile effects asks here (abilities, item procs, pets and
+    totems), and only flags on the entities decide, so a new protection is data.
+    ``target`` is who the source aimed at and owns the dodges. ``recipient`` is
+    who would receive the effect after a redirect and owns the immunities.
+    """
+    recipient = target if recipient is None else recipient
+    if has_flag(target, "incoming_cc_miss") and is_crowd_control_effect(effect):
+        return EVADED_MISS_LOG
+    if is_immune_all(recipient):
+        return "Target is immune!"
+    if needs_visible_target and is_stealthed(recipient):
+        return "Target is stealthed — no valid target. Miss!"
+    if has_flag(recipient, "immune_magic") and is_magical_harmful_effect(effect):
+        return "Immune!"
+    return None
 
 
 def modify_stat(target: PlayerState, stat: str, base_value: int) -> int:

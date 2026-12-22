@@ -74,6 +74,37 @@ def scenario_cloak_of_shadows_interactions() -> bool:
     return True
 
 
+def scenario_protection_reads_flags_not_effect_names() -> bool:
+    # Protection is data: an effect the engine has never heard of must protect
+    # exactly like the named one that carries the same flag.
+    def ward(flag: str) -> dict[str, Any]:
+        return {"id": "test_ward", "name": "Test Ward", "type": "status", "duration": 5, "flags": {flag: True}}
+
+    for flag, reason in (("immune_magic", "Immune!"), ("immune_all", "Target is immune!")):
+        for attacker, spell, effect_id in (
+            ("warlock", "corruption", "corruption"),
+            ("warlock", "agony", "agony"),
+            ("priest", "vampiric_touch", "vampiric_touch"),
+            ("warlock", "fear", "feared"),
+        ):
+            match = make_match(attacker, "warrior", seed=123)
+            warrior = match.state[match.players[1]]
+            warrior.effects.append(ward(flag))
+            submit_turn(match, spell, _DEF_PASS)
+            assert not _has_effect(warrior, effect_id), f"{flag} should stop {spell}"
+            assert any(reason in line for line in _turn_lines(match, 1)), f"{spell} should say why it failed"
+
+    # The damage pipeline names the effect that protected the champion.
+    match = make_match("warrior", "paladin", seed=123)
+    warrior, paladin = _player_states(match)
+    warrior.effects.append(ward("immune_magic"))
+    effects.apply_effect_by_id(paladin, "shield_of_vengeance", overrides={"duration": 1, "absorbed": 30})
+    submit_turn(match, _DEF_PASS, _DEF_PASS)
+    assert warrior.res.hp == warrior.res.hp_max, "A magic-immune champion should take no explosion damage"
+    assert any("immune to magical harm under Test Ward." in line for line in _turn_lines(match, 1))
+    return True
+
+
 def scenario_stealth_priority_over_stun() -> bool:
     match = make_match("rogue", "paladin", seed=123)
     submit_turn(match, "vanish", "hammer_of_justice")

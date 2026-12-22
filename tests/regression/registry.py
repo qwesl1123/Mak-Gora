@@ -367,6 +367,7 @@ from .test_pets import (
 )
 from .test_effects_cc import (
     scenario_cloak_of_shadows_interactions,
+    scenario_protection_reads_flags_not_effect_names,
     scenario_stealth_priority_over_stun,
     scenario_immunity_priority_over_stuns,
     scenario_stealth_priority_over_stuns_expanded,
@@ -669,6 +670,7 @@ SCENARIOS = [
     scenario_action_time_healing_applies_before_direct_damage,
     scenario_mass_dispel_can_remove_pain_suppression_and_devouring_plague,
     scenario_cloak_of_shadows_interactions,
+    scenario_protection_reads_flags_not_effect_names,
     scenario_shield_of_vengeance_duration_counts_current_turn,
     scenario_shield_of_vengeance_ordinary_cascade_p1_first,
     scenario_shield_of_vengeance_ordinary_mirror_cascade_p2_first,

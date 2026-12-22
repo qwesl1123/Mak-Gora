@@ -126,6 +126,9 @@ from .effects import (
     is_stealthed,
     is_immune_all,
     is_damage_immune,
+    is_crowd_control_effect,
+    harmful_effect_block,
+    EVADED_MISS_LOG,
     has_flag,
     add_absorb,
     consume_absorbs,
@@ -2245,15 +2248,7 @@ def is_crowd_control_effect_entry(entry: Dict[str, Any]) -> bool:
     effect_id = entry.get("id")
     if not effect_id:
         return False
-    effect = build_effect(effect_id, overrides=entry.get("overrides"))
-    if not effect:
-        return False
-    flags = effect.get("flags", {}) or {}
-    return bool(flags.get("stunned") or effect.get("cant_act_reason"))
-
-
-def crowd_control_miss_active(target: PlayerState | PetState, entry: Dict[str, Any]) -> bool:
-    return has_flag(target, "incoming_cc_miss") and is_crowd_control_effect_entry(entry)
+    return is_crowd_control_effect(build_effect(effect_id, overrides=entry.get("overrides")))
 
 
 def _action_log_priority(ability: Mapping[str, Any]) -> int:
@@ -2676,9 +2671,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return grant_player_resource(player, resource, base_amount)
         return grant_player_resource(player, resource, base_amount, challenger_mode=challenger_mode)
 
-    def target_immune_log(log_parts: list) -> None:
-        log_parts.append("Target is immune!")
-
     # Resolution layer: target_resolution
     def resolve_target_resolution(
         target_entity: PlayerState | PetState,
@@ -2717,17 +2709,14 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         entry: Dict[str, Any],
         effect: Dict[str, Any],
     ) -> str | None:
-        if crowd_control_miss_active(entry_target, entry):
-            return single_target_miss_log()
         if single_target_miss_active(entry_target, ability) and is_harmful_target_effect_entry(entry):
             return single_target_miss_log()
-        if is_immune_all(resolved_target):
-            return "Target is immune!"
-        if target_effect_requires_visible_target(ability, entry) and is_stealthed(resolved_target):
-            return "Target is stealthed — no valid target. Miss!"
-        if has_effect(resolved_target, "cloak_of_shadows") and is_magical_harmful_effect(effect):
-            return "Immune!"
-        return None
+        return harmful_effect_block(
+            entry_target,
+            effect,
+            recipient=resolved_target,
+            needs_visible_target=target_effect_requires_visible_target(ability, entry),
+        )
 
     def resolve_effect_application(
         actor_sid: str,
@@ -2923,7 +2912,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         return has_flag(target, "incoming_single_target_miss") and is_harmful_single_target_action(ability)
 
     def single_target_miss_log() -> str:
-        return "Target evades the attack — Miss!"
+        return EVADED_MISS_LOG
 
     def mark_committed_on_hit_rider(target_sid: str, effect_id: str) -> None:
         if not effect_id:
@@ -3157,8 +3146,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         if has_flag(target_entity, "cycloned"):
             log.append(f"{participant_ref(target_entity.sid)} is cycloned and takes no damage.")
             return True
-        if damage_school == "magical" and has_effect(target_entity, "cloak_of_shadows"):
-            log.append(f"{participant_ref(target_entity.sid)} is immune to magical harm under Cloak of Shadows.")
+        if damage_school == "magical" and has_flag(target_entity, "immune_magic"):
+            source_name = flag_source_name(target_entity, "immune_magic")
+            log.append(f"{participant_ref(target_entity.sid)} is immune to magical harm under {source_name}.")
             return True
         return False
 
@@ -3496,13 +3486,10 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             }
 
         if ability_id in ("corruption", "unstable_affliction"):
-            if is_immune_all(target):
-                target_immune_log(log_parts)
-                set_cooldown(actor, ability_id, ability)
-                return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
             dot_template = build_effect((ability.get("dot") or {}).get("id", ""))
-            if has_effect(target, "cloak_of_shadows") and is_magical_harmful_effect(dot_template):
-                log_parts.append("Immune!")
+            blocked_log = harmful_effect_block(target, dot_template)
+            if blocked_log:
+                log_parts.append(blocked_log)
                 set_cooldown(actor, ability_id, ability)
                 return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
             intellect = modify_stat(actor, "int", actor.stats.get("int", 0))
@@ -3556,13 +3543,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     remove_stealth(actor)
                     log_parts[0] += status_cue(actor, "stealth")
                 return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
-            if is_immune_all(target):
-                target_immune_log(log_parts)
-                set_cooldown(actor, ability_id, ability)
-                return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
-            agony_template = build_effect("agony")
-            if has_effect(target, "cloak_of_shadows") and is_magical_harmful_effect(agony_template):
-                log_parts.append("Immune!")
+            blocked_log = harmful_effect_block(target, build_effect("agony"))
+            if blocked_log:
+                log_parts.append(blocked_log)
                 set_cooldown(actor, ability_id, ability)
                 return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
             apply_effect_by_id(
@@ -3579,13 +3562,10 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
 
         if ability_id in ("vampiric_touch", "devouring_plague"):
-            if is_immune_all(target):
-                target_immune_log(log_parts)
-                set_cooldown(actor, ability_id, ability)
-                return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
             dot_template = build_effect((ability.get("dot") or {}).get("id", ""))
-            if has_effect(target, "cloak_of_shadows") and is_magical_harmful_effect(dot_template):
-                log_parts.append("Immune!")
+            blocked_log = harmful_effect_block(target, dot_template)
+            if blocked_log:
+                log_parts.append(blocked_log)
                 set_cooldown(actor, ability_id, ability)
                 return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
             intellect = modify_stat(actor, "int", actor.stats.get("int", 0))

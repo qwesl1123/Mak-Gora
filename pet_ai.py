@@ -10,7 +10,6 @@ from .effects import (
     mitigate_damage,
     modify_stat,
     has_flag,
-    has_effect,
     get_cant_act_reason,
     is_immune_all,
     is_damage_immune,
@@ -161,7 +160,7 @@ def _resolve_pet_damage_and_log(
     if normalized_school == "physical" and is_damage_immune(enemy, "physical"):
         match.log.append(_pet_log(owner_sid, pet, action_text, "Immune!"))
         return {"hp_damage": 0, "absorbed": 0, "total_incoming": 0, "source_kind": DAMAGE_SOURCE_PET}
-    if normalized_school != "physical" and (is_damage_immune(enemy, "magic") or has_effect(enemy, "cloak_of_shadows")):
+    if normalized_school != "physical" and is_damage_immune(enemy, "magic"):
         match.log.append(_pet_log(owner_sid, pet, action_text, "Immune!"))
         return {"hp_damage": 0, "absorbed": 0, "total_incoming": 0, "source_kind": DAMAGE_SOURCE_PET}
     reduced = _damage_after_reduction(
