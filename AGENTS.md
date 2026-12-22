@@ -723,7 +723,7 @@ Timed pet specials are data in the pet's `specials` entry, never a check for one
 
 Name pets hit by an area effect with `living_pet_labels()`. It numbers the kinds that come in groups, such as Imps.
 
-Pets act at the same time. `run_pet_phase()` checks once, before the first pet acts, that both champions are alive. A champion who falls in that phase still gets their own pets' actions, so pets can cause a double KO. If an attack has already felled a champion, no pet acts.
+Pets act at the same time. `run_pet_phase()` checks once, before the first pet acts, that both champions are alive. A champion who falls in that phase still gets their own pets' actions, so pets can cause a double KO. If an attack has already felled a champion, no pet acts. A pet whose attack heals returns that healing from its `BEHAVIOR_RUNNERS` entry, and the phase applies it after both sides' attacks.
 
 Redirect behavior must be resolved before final target-specific mitigation whenever possible.
 

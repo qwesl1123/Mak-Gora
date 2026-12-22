@@ -1,3 +1,4 @@
+from functools import partial
 from typing import Callable
 
 from .combat_log import damage_phrase, participant_ref
@@ -506,7 +507,7 @@ def _run_hunter_basic_plus_special(
         can_pay_special, _ = _can_pay_pet_cost(pet, special_costs)
         if can_pay_special:
             _pay_pet_cost(pet, special_costs)
-            _run_pet_special(
+            return _run_pet_special(
                 special_id,
                 owner,
                 enemy,
@@ -524,7 +525,6 @@ def _run_hunter_basic_plus_special(
                 single_target_miss_active,
                 single_target_miss_log,
             )
-            return
         use_special = False
 
     profile = template.get("basic_attack", {}) or {}
@@ -639,6 +639,25 @@ def _run_pet_attack(
 
 
 
+def _apply_pet_healing(owner, pet, owner_sid, match, heal_value: int) -> None:
+    """Heal a pet and its owner for ``heal_value`` HP each."""
+    # Pet HP stays locally clamped: apply_player_healing() is player-only.
+    before_pet = pet.hp
+    pet.hp = min(pet.hp + heal_value, pet.hp_max)
+    pet_gained = pet.hp - before_pet
+    owner_gained = apply_player_healing(owner, heal_value)
+    match.log.append(
+        f"{pet.name} restores {pet_gained} HP to itself and "
+        f"{owner_gained} HP{resource_cue(owner, hp=owner_gained)} to {participant_ref(owner_sid)}."
+    )
+    # Both halves are pet-produced healing: credit pet_healing (and cap losses
+    # to pet_overhealing) under the owner SID for routing, never the owner's
+    # regular "healing" total.
+    totals = combat_totals_entry(match.combat_totals, owner_sid)
+    totals["pet_healing"] += pet_gained + owner_gained
+    totals["pet_overhealing"] += max(0, heal_value - pet_gained) + max(0, heal_value - owner_gained)
+
+
 def _run_pet_special(
     special_id,
     owner,
@@ -701,31 +720,17 @@ def _run_pet_special(
             raw_damage=raw, match=match, apply_damage=apply_damage, absorb_suffix=absorb_suffix,
         )
         remaining = int(dealt.get("hp_damage", 0) or 0)
-        if remaining > 0:
-            heal_value = remaining // 2
-            # Pet HP stays locally clamped: apply_player_healing() is player-only.
-            before_pet = pet.hp
-            pet.hp = min(pet.hp + heal_value, pet.hp_max)
-            pet_gained = pet.hp - before_pet
-            owner_gained = apply_player_healing(owner, heal_value)
-            match.log.append(
-                f"{pet.name} restores {pet_gained} HP to itself and "
-                f"{owner_gained} HP{resource_cue(owner, hp=owner_gained)} to {participant_ref(owner_sid)}."
-            )
-            totals = combat_totals_entry(match.combat_totals, owner_sid)
-            totals["damage"] += remaining
-            # Both halves are serpent-produced healing: credit pet_healing (and
-            # cap losses to pet_overhealing) under the owner SID for routing,
-            # never the owner's regular "healing" total.
-            totals["pet_healing"] += pet_gained + owner_gained
-            totals["pet_overhealing"] += max(0, heal_value - pet_gained) + max(0, heal_value - owner_gained)
-        return
+        if remaining <= 0:
+            return
+        combat_totals_entry(match.combat_totals, owner_sid)["damage"] += remaining
+        return partial(_apply_pet_healing, owner, pet, owner_sid, match, remaining // 2)
 
     if special_id == "blocking_defence":
         if _apply_effect_special(owner, pet, owner_sid, match, special_id):
             return
 
 
+# A runner whose attack also heals returns the healing for run_pet_phase() to apply.
 BEHAVIOR_RUNNERS: dict[str, Callable] = {
     "imp_firebolt": _run_imp_firebolt,
     "shadowfiend_melee_mana": _run_shadowfiend_melee_mana,
@@ -752,6 +757,7 @@ def run_pet_phase(
     # champion who falls in this phase still gets their own pets' attacks, and
     # both can go down together.
     both_alive = all(match.state[sid].res and match.state[sid].res.hp > 0 for sid in sids)
+    healing: list[Callable[[], None]] = []
     for owner_sid in sids:
         owner = match.state[owner_sid]
         enemy_sid = sids[1] if owner_sid == sids[0] else sids[0]
@@ -779,7 +785,7 @@ def run_pet_phase(
             if not behavior_runner:
                 continue
 
-            behavior_runner(
+            pet_healing = behavior_runner(
                 owner,
                 enemy,
                 pet,
@@ -796,7 +802,14 @@ def run_pet_phase(
                 single_target_miss_active,
                 single_target_miss_log,
             )
+            if pet_healing:
+                healing.append(pet_healing)
         owner.pending_pet_command = None
+
+    # Healing lands after both sides' attacks. Otherwise player 1's pets would
+    # heal a champion before player 2's pets hit them, and waste it at full health.
+    for apply_healing in healing:
+        apply_healing()
 
 
 def prepare_pet_pre_action_effects(
