@@ -302,6 +302,41 @@ def scenario_weapon_burn_respects_protection() -> bool:
     return True
 
 
+def scenario_typhoon_respects_protection_and_redirect() -> bool:
+    def cast(defender: str, guard: str) -> tuple[Any, Any, list[str]]:
+        match = make_match("druid", defender, seed=123)
+        target = match.state[match.players[1]]
+        submit_turn(match, "moonkin", _DEF_PASS)
+        effects.remove_stealth(target)
+        submit_turn(match, "typhoon", guard)
+        return match, target, _turn_lines(match, 2)
+
+    for defender, guard, reason in (
+        ("rogue", "cloak", "Immune!"),
+        ("hunter", "turtle", "Target evades the attack — Miss!"),
+        ("paladin", "divine_shield", "Target is immune!"),
+    ):
+        _match, target, lines = cast(defender, guard)
+        assert not _has_effect(target, "typhoon_disoriented"), f"{guard} should stop Typhoon"
+        assert any("cast Typhoon." in line and line.endswith(reason) for line in lines), f"{guard}: {lines}"
+
+    # Unprotected, the next attack still misses, as before.
+    match, warrior, _lines = cast("warrior", _DEF_PASS)
+    assert _has_effect(warrior, "typhoon_disoriented")
+    submit_turn(match, _DEF_PASS, "basic_attack")
+    assert any("cast Basic Attack." in line and line.endswith("Miss!") for line in _turn_lines(match, 3))
+
+    # A guarding boar takes Typhoon like any other single-target control.
+    match = make_match("druid", "hunter", seed=123)
+    hunter = match.state[match.players[1]]
+    submit_turn(match, "moonkin", _DEF_PASS)
+    _add_pet(hunter, "guard", "barrens_boar")
+    effects.apply_effect_by_id(hunter, "blocking_defence", overrides={"duration": 2, "redirect_to_pet_id": "guard"})
+    submit_turn(match, "typhoon", _DEF_PASS)
+    assert _has_effect(hunter.pets["guard"], "typhoon_disoriented") and not _has_effect(hunter, "typhoon_disoriented")
+    return True
+
+
 def scenario_iceblock_blocks_same_turn_stun_and_next_turn_attack() -> bool:
     match = make_match("rogue", "mage", seed=123)
     submit_turn(match, "kidney_shot", "iceblock")

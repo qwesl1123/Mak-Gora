@@ -758,7 +758,10 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "duration": 2,
         "school": "magical",
         "subschool": "nature",
+        "harmful": True,
         "flags": {"forced_miss": True},
+        "category": "debuff",
+        "resolution_layer": "action_selection_modifiers",
     },
     "cyclone": {
         "type": "status",
@@ -1064,12 +1067,12 @@ _EFFECT_PANEL_PHYSICAL_DEBUFF_NAMES = {
     "Dragon Roar",
     "Cheap Shot",
     "Kidney Shot",
-    "Typhoon",
     "Maim",
 }
 _EFFECT_PANEL_MAGICAL_DEBUFF_NAMES = {
     "Ring of Ice",
     "Cyclone",
+    "Typhoon",
     "Agony",
     "Corruption",
     "Unstable Affliction",

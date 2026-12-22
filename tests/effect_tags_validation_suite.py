@@ -5,7 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Dict, Set
 
-from regression_suite import ABILITIES, EFFECT_TEMPLATES, effects, make_match, submit_turn  # type: ignore
+from regression_suite import ABILITIES, EFFECT_TEMPLATES, PETS, effects, make_match, submit_turn  # type: ignore
 
 
 PHASE_A_EXPECTED_TAGS: Dict[str, Set[str]] = {
@@ -417,6 +417,40 @@ def test_phase_c_resolution_layer_guardrails() -> None:
     assert any("Target fled through the portal — Miss." in line for line in blink_match.log), "resolver behavior should remain unchanged"
 
 
+def _hostile_effects():
+    """Yield every effect that abilities and pet specials put on the enemy side."""
+    for ability_id, ability in ABILITIES.items():
+        entries = [*(ability.get("target_effects") or []), *(ability.get("target_effects_on_hit") or [])]
+        entries.append(ability.get("dot") or {})
+        for entry in entries:
+            if entry.get("id"):  # Flare removes an effect instead of applying one.
+                yield f"ABILITIES.{ability_id}", effects.build_effect(entry["id"], overrides=entry.get("overrides"))
+    for pet_id, pet in PETS.items():
+        for special_id, special in (pet.get("specials") or {}).items():
+            if special.get("target") == "enemies":
+                yield f"PETS.{pet_id}.{special_id}", effects.build_effect(special["effect_id"])
+
+
+def test_effects_on_enemies_are_marked_harmful() -> None:
+    # Protection, redirects and miss effects only see effects marked harmful.
+    # Typhoon was not, so it went through Cloak of Shadows and Turtle.
+    for source, effect in _hostile_effects():
+        assert effects.is_harmful_effect(effect), (
+            f"{source}: {effect['id']} hits enemies but is not harmful. Give it a debuff, dot or cc category."
+        )
+
+
+def test_effect_panel_lists_debuffs_under_their_school() -> None:
+    for source, effect in _hostile_effects():
+        match = make_match("warrior", "warrior", seed=1)
+        target = match.state[match.players[0]]
+        target.effects = [effect]
+        shown = {bucket for bucket, entries in effects.build_effect_panel_payload(target).items() if entries}
+        school = effects.normalize_school(effect.get("school"))
+        expected = "debuffs_magical" if school == "magical" else "debuffs_physical"
+        assert shown <= {expected}, f"{source}: {effect['id']} is {school} but shows under {sorted(shown)}"
+
+
 def run_all() -> list[tuple[str, bool, str]]:
     tests = [
         test_phase_a_expected_effect_tags_present,
@@ -439,6 +473,8 @@ def run_all() -> list[tuple[str, bool, str]]:
         test_phase_c_resolution_layers_are_known_and_mapped,
         test_phase_c_resolution_layer_helper_api_template_and_live_effects,
         test_phase_c_resolution_layer_guardrails,
+        test_effects_on_enemies_are_marked_harmful,
+        test_effect_panel_lists_debuffs_under_their_school,
     ]
     results: list[tuple[str, bool, str]] = []
     for test in tests:
