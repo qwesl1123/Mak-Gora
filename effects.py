@@ -1,6 +1,7 @@
 # games/duel/engine/effects.py
 from __future__ import annotations
 
+import re
 from contextlib import contextmanager
 from copy import copy
 from typing import Any, Callable, Dict, List, Mapping, Optional, TypedDict
@@ -1063,9 +1064,6 @@ _EFFECT_PANEL_MAGICAL_BUFF_NAMES = {
     "Healing Stream",
     "Ancestral Guidance Shield",
     "Astral Shield",
-    "Focus Charm",
-    "Rage Crystal",
-    "Crystalized Rage",
 }
 _EFFECT_PANEL_PHYSICAL_DEBUFF_NAMES = {
     "Dragon Roar",
@@ -1141,7 +1139,7 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Fire Burn": "Deals Fire damage each turn.",
     "Wildfire Burn": "Deals Fire damage each turn.",
     "Ring of Ice": "Frozen and cannot act. Breaks on damage.",
-    "Crusader's Might": "Next offensive ability deals 20% more damage.",
+    "Crusader's Might": "Next offensive ability deals {damage_mult}% more damage.",
     "Hot Streak": "Able to cast Pyroblast (if not on cooldown).",
     "Die by the Sword": "Immune to physical damage and reduces all damage taken by 30%.",
     "Ignore Pain": "Absorb shield that helps the Warrior fight through pain.",
@@ -1190,84 +1188,82 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Psychic Scream": "Feared and cannot act.",
     "Aspect of the Turtle": "Incoming crowd control, single-target attacks, and spells will miss. Incoming damage is reduced by 30%. The Hunter cannot attack for the duration.",
     "Freezing Trap": "Frozen and cannot act. Breaks on damage.",
-    "Focus Charm": "Deal 10% more damage",
-    "Rage Crystal": "Deal 15% more damage",
-    "Crystalized Rage": "Gain 15% more rage from all sources",
-    "Challenger's Might": "Deal 10% more damage and take 10% less damage, but active resource costs 20% more.",
-    "Challenger's Wrath": "Deal 10% less damage and take 10% more damage, but active resource generation is 30% faster.",
-    "Death's Bargain": "Your next offensive attack deals 15% more damage.",
+    "Death's Bargain": "Your next offensive attack deals {damage_mult}% more damage.",
 }
 
-_ITEM_PASSIVE_PANEL_EFFECTS_BY_ITEM_ID: Dict[str, tuple[Dict[str, Any], ...]] = {
-    "focus_charm": (
-        {
-            "name": "Focus Charm",
-            "description": "Deal 10% more damage",
-            "bucket": "buffs_magical",
-            "visibility": "hp_above",
-            "threshold": 0.7,
-        },
+# Rows for equipped item passives, by passive type. A row is named after the
+# item unless the row or the passive has its own name.
+_ITEM_PASSIVE_PANEL_ROWS: Dict[str, tuple[Dict[str, str], ...]] = {
+    "damage_bonus_above_hp": (
+        {"description": "Deal {multiplier}% more damage", "bucket": "buffs_magical"},
     ),
-    "rage_crystal": (
-        {
-            "name": "Rage Crystal",
-            "description": "Deal 15% more damage",
-            "bucket": "buffs_magical",
-            "visibility": "hp_below",
-            "threshold": 0.3,
-        },
-        {
-            "name": "Crystalized Rage",
-            "description": "Gain 15% more rage from all sources",
-            "bucket": "buffs_magical",
-            "visibility": "always",
-        },
+    "damage_bonus_below_hp": (
+        {"description": "Deal {multiplier}% more damage", "bucket": "buffs_magical"},
     ),
-    "challengers_chestplate": (
+    "resource_gain_multiplier": (
+        {"description": "Gain {multiplier}% more {resource} from all sources", "bucket": "buffs_magical"},
+    ),
+    "challenger_resource_stance": (
         {
             "name": "Challenger's Might",
-            "description": "Deal 10% more damage and take 10% less damage, but active resource costs 20% more.",
-            "bucket": "buffs_magical",
-            "visibility": "challenger_mode",
             "mode": "might",
+            "description": (
+                "Deal {high_damage_multiplier}% more damage and take {high_incoming_damage_multiplier}% less damage, "
+                "but active resource costs {high_resource_cost_multiplier}% more."
+            ),
+            "bucket": "buffs_magical",
         },
         {
             "name": "Challenger's Wrath",
-            "description": "Deal 10% less damage and take 10% more damage, but active resource generation is 30% faster.",
-            "bucket": "debuffs_magical",
-            "visibility": "challenger_mode",
             "mode": "wrath",
+            "description": (
+                "Deal {low_damage_multiplier}% less damage and take {low_incoming_damage_multiplier}% more damage, "
+                "but active resource generation is {low_resource_gain_multiplier}% faster."
+            ),
+            "bucket": "debuffs_magical",
         },
     ),
 }
 
 
-def _item_passive_panel_effects(effect: Dict[str, Any], owner: PlayerState) -> tuple[Dict[str, Any], ...]:
-    if effect.get("type") != "item_passive":
-        return ()
-    item_id = str(effect.get("source_item_id") or "").strip()
-    if not item_id:
-        item_name = str(effect.get("source_item") or effect.get("name") or "").strip()
-        item_id = _effect_panel_name_key(item_name).replace(" ", "_")
-    candidates = _ITEM_PASSIVE_PANEL_EFFECTS_BY_ITEM_ID.get(item_id, ())
-    if not candidates:
-        return ()
-    hp_pct = 0.0
-    if getattr(owner, "res", None):
-        hp_pct = owner.res.hp / max(1, owner.res.hp_max)
+def _fill_panel_text(text: str, data: Mapping[str, Any]) -> str:
+    """Fill each ``{field}`` from the item or effect data that combat reads.
+
+    A multiplier is shown as its distance from 1 in percent.
+    """
+    def shown(field: re.Match) -> str:
+        value = data[field[1]]
+        if isinstance(value, str):
+            return "mana" if value == "mp" else value
+        return f"{round(abs(value - 1) * 100, 1):g}"
+
+    return re.sub(r"\{(\w+)\}", shown, text)
+
+
+def _item_passive_panel_rows(effect: Dict[str, Any], owner: PlayerState) -> list[Dict[str, Any]]:
+    """Return the panel rows of one equipped item passive that apply right now."""
+    passive = effect.get("passive") or {}
+    passive_type = passive.get("type")
+    rows = _ITEM_PASSIVE_PANEL_ROWS.get(passive_type, ())
+    if not rows:
+        return []
+    hp_pct = owner.res.hp / max(1, owner.res.hp_max) if getattr(owner, "res", None) else 0.0
+    threshold = float(passive.get("threshold", 0) or 0)
+    if passive_type == "damage_bonus_above_hp" and hp_pct <= threshold:
+        return []
+    if passive_type == "damage_bonus_below_hp" and hp_pct >= threshold:
+        return []
     challenger_mode = challenger_resource_stance_mode(owner)
-    visible: list[Dict[str, Any]] = []
-    for candidate in candidates:
-        visibility = str(candidate.get("visibility") or "always")
-        threshold = float(candidate.get("threshold", 0) or 0)
-        if visibility == "hp_above" and hp_pct <= threshold:
-            continue
-        if visibility == "hp_below" and hp_pct >= threshold:
-            continue
-        if visibility == "challenger_mode" and challenger_mode != str(candidate.get("mode") or ""):
-            continue
-        visible.append(candidate)
-    return tuple(visible)
+    return [
+        {
+            "name": row.get("name") or passive.get("name") or effect.get("source_item"),
+            "bucket": row["bucket"],
+            "description": _fill_panel_text(row["description"], passive),
+        }
+        for row in rows
+        if row.get("mode") in (None, challenger_mode)
+    ]
+
 
 _EFFECT_PANEL_INTERNAL_EFFECT_IDS = {
     "die_by_sword_mitigation",
@@ -1315,8 +1311,8 @@ def _effect_panel_fallback_bucket(effect: Dict[str, Any], visible_name: str) -> 
     return None
 
 
-def _effect_panel_description(display_name: str) -> str:
-    return _EFFECT_PANEL_DESCRIPTION_BY_NAME.get(display_name, "")
+def _effect_panel_description(display_name: str, effect: Dict[str, Any]) -> str:
+    return _fill_panel_text(_EFFECT_PANEL_DESCRIPTION_BY_NAME.get(display_name, ""), effect)
 
 
 def build_effect_panel_payload(ps: PlayerState) -> Dict[str, List[Dict[str, Any]]]:
@@ -1325,16 +1321,13 @@ def build_effect_panel_payload(ps: PlayerState) -> Dict[str, List[Dict[str, Any]
         bucket: {} for bucket in EFFECT_PANEL_BUCKET_ORDER
     }
     for effect in list(getattr(ps, "effects", []) or []):
-        for passive_entry in _item_passive_panel_effects(effect, ps):
-            bucket = str(passive_entry.get("bucket") or "")
-            display_name = str(passive_entry.get("name") or "").strip()
-            if bucket in merged and display_name and display_name not in merged[bucket]:
-                merged[bucket][display_name] = {
-                    "name": display_name,
-                    "duration": None,
-                    "description": str(passive_entry.get("description") or ""),
-                }
         if effect.get("type") == "item_passive":
+            for row in _item_passive_panel_rows(effect, ps):
+                merged[row["bucket"]].setdefault(row["name"], {
+                    "name": row["name"],
+                    "duration": None,
+                    "description": row["description"],
+                })
             continue
         if _is_internal_panel_effect(effect):
             continue
@@ -1368,7 +1361,7 @@ def build_effect_panel_payload(ps: PlayerState) -> Dict[str, List[Dict[str, Any]
             entry = {
                 "name": display_name,
                 "duration": duration,
-                "description": _effect_panel_description(display_name),
+                "description": _effect_panel_description(display_name, effect),
             }
             if stackable:
                 entry["stackable"] = True

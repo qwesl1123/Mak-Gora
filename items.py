@@ -231,6 +231,7 @@ ITEMS = {
             },
             {
                 "type": "resource_gain_multiplier",
+                "name": "Crystalized Rage",
                 "resource": "rage",
                 "multiplier": 1.25,
             },

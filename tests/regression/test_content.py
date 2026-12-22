@@ -232,6 +232,13 @@ def _check_item(path, key, data):
             assert trigger in kinds, f"{sub}.trigger: unsupported {trigger!r}"
             _ref(f"{sub}.type", kind, kinds[trigger])
             _formula(sub, passive, item=True)
+            # The effects panel prints these numbers in every snapshot.
+            for row in effects._ITEM_PASSIVE_PANEL_ROWS.get(kind, ()):
+                for field in re.findall(r"\{(\w+)\}", row["description"]):
+                    if field == "resource":
+                        _ref(f"{sub}.resource", passive.get("resource"), _RESOURCES)
+                    else:
+                        _positive(f"{sub}.{field}", passive.get(field))
         if "resource" in passive:
             _ref(f"{sub}.resource", passive["resource"], _RESOURCES)
         if "effect_id" in passive or kind == periodic_items.PERIODIC_SELF_SACRIFICE_EMPOWER_HANDLER:
@@ -413,6 +420,8 @@ def scenario_malformed_content_diagnostics():
         ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "agony", {"tick_ramp": {"step": 1}}, "tick_ramp.max"),
         ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "stealth", {"on_reapply": "extend"}, "on_reapply"),
         ("ITEMS", ITEMS, "rage_crystal", {"passive": {"type": "missing"}}, "passive[0].type"),
+        ("ITEMS", ITEMS, "rage_crystal", {"passive": {"type": "resource_gain_multiplier", "resource": "rage"}},
+         "passive[0].multiplier"),
         ("PETS", PETS, "imp", {"behavior_id": "missing"}, "behavior_id"),
         ("PETS", PETS, "imp", {"behavior_id": "charge_special", "behavior": "charge_special"}, "behavior_id"),
         *(("PETS", PETS, "capacitor_totem", {"specials": {"discharge": {**discharge, **change}}},
