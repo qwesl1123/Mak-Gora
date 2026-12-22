@@ -999,6 +999,16 @@ outside locks. Each detached room releases one capacity slot, and only a FIFO
 replacement whose setup returns `True` fills that slot or appears in recovery
 results.
 
+A player may leave an ended match before its grace runs out. After its own rate
+and payload checks, `duel_queue` calls `leave_ended_match()` to release only the
+requester under the match semaphore, then requests matchmaking. The opponent
+keeps the room, its chat and log recovery. Once no player of the match is
+registered, the room detaches at once and frees its slot. Read that from the
+remaining registrations, never from a player count, so a side without a
+connection cannot hold a room open. Detachment only unregisters and dequeues
+players still registered to that room, because one who left may already be
+queued or in a newer match.
+
 On initial or replacement setup exceptions, reacquire the failed match's
 semaphore and call `detach_match_if_current()` with reason `setup_failed`.
 Only the successful detacher owns cleanup and capacity recovery. After releasing

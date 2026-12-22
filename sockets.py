@@ -760,6 +760,41 @@ def apply_failed_setup_cleanup(socketio, detached):
         )
 
 
+def leave_ended_match(socketio, sid):
+    """Free a player whose duel is over, so they can queue without waiting for the grace.
+
+    The opponent keeps the room until it expires. Remaining registrations decide
+    when it is empty, so a side without a connection never holds it open.
+    """
+    match = state.get_ended_match_by_sid(sid)
+    if match is None:
+        return
+    detached = None
+    # The match semaphore lets the final snapshots go out before the player leaves.
+    with match.turn_lock:
+        if not state.is_registered_match(match, sid=sid):
+            return
+        if not state.release_ended_player(match, sid):
+            detached = state.detach_match_if_current(
+                match,
+                reason="players_left",
+                message="Duel room closed.",
+            )
+    try:
+        socketio.server.leave_room(sid, match.room_id, namespace="/")
+    except Exception:
+        logger.exception("Failed to leave ended room %s", match.room_id)
+    if detached is None:
+        return
+    apply_detached_room_cleanup(socketio, detached)
+    _recover_room_capacity(
+        socketio,
+        1,
+        now=state.current_monotonic_time(),
+        admission_policy=state.ADMISSION_POLICY,
+    )
+
+
 def _notify_queue_expirations(socketio, expired_queue_sids):
     for sid in expired_queue_sids:
         try:
@@ -993,6 +1028,7 @@ def register_duel_socket_handlers(socketio):
         if not _accepts_empty_event_payload(payload_args):
             emit("duel_system", "Invalid queue submission.")
             return
+        leave_ended_match(socketio, sid)
         result = state.request_matchmaking(sid, _new_match_seed())
         _notify_queue_expirations(
             socketio,

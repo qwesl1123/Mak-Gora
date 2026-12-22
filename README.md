@@ -206,6 +206,10 @@ Retained rooms use these default monotonic lifecycle deadlines:
 | Combat | 15 minutes | 2 hours absolute |
 | Ended | n/a | 2 minutes after the duel ends |
 
+Queueing again after a finished duel leaves its room at once. The opponent
+keeps the result and chat until the grace period ends. When both players have
+left, the room closes immediately.
+
 The one process-local sweeper runs every 30 seconds. Deadlines are inclusive:
 a room or queue entry is eligible when `now >= deadline`. Accepted
 state-changing prep submissions, a SID's first lock-in, the prep-to-combat
