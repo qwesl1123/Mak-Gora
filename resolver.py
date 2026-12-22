@@ -4171,6 +4171,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         # A cast that crowd control stops is resolved by now. One that gets here
         # despite it, such as Ice Block, still protects before anything lands.
         actor = match.state[actor_sid]
+        effects_before = list(actor.effects)
         pre_applied: dict[str, str] = {}
         for entry in ability.get("self_effects", []) or []:
             if entry.get("type") == "dispel":
@@ -4190,11 +4191,13 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             pre_applied[effect_id] = _self_effect_cue(actor, effect_id)
         if pre_applied:
             ctx["pre_resolved_self_effects"] = pre_applied
+            ctx["refreshed_effects"] = [effect for effect in effects_before if effect.get("id") in pre_applied]
 
     def deny_context(actor: PlayerState, ctx: Dict[str, Any], denial: Dict[str, Any]) -> None:
-        """Settle a denied cast, taking back the self effects it applied early."""
+        """Settle a denied cast. It changes nothing, so an effect it had refreshed comes back."""
         for effect_id in ctx.get("pre_resolved_self_effects", {}):
             remove_effect(actor, effect_id)
+        actor.effects.extend(ctx.get("refreshed_effects", []))
         ctx["damage"] = int(denial.get("damage", 0) or 0)
         ctx["log"] = str(denial.get("log") or "")
         ctx["resolved"] = True
