@@ -138,6 +138,7 @@ from .effects import (
     absorb_total,
     build_effect,
     dispel_effects,
+    remove_crowd_control,
     apply_ability_dot,
     tick_player_effects,
     FORM_EFFECT_IDS,
@@ -786,6 +787,13 @@ def _apply_effect_entries_stage(
                 cleared = before.difference(fx.get("id") for fx in actor.effects)
                 log_parts.append(f"{participant_ref(actor.sid)} dispels {removed}{school_text} effects."
                                  + status_cue(actor, *cleared))
+            continue
+        if entry.get("type") == "remove_crowd_control":
+            ended = remove_crowd_control(actor, entry["reasons"])
+            if ended:
+                names = dict.fromkeys(str(fx.get("source_ability_name") or fx.get("name")) for fx in ended)
+                log_parts.append(f"{', '.join(names)} removed by {ability['name']}!"
+                                 + status_cue(actor, *(fx["id"] for fx in ended)))
             continue
         effect_id = entry.get("id")
         if not effect_id:

@@ -2154,6 +2154,14 @@ def dispel_effects(ps: PlayerState, *, category: Optional[str] = None, school: O
     return len(to_remove)
 
 
+def remove_crowd_control(target, reasons) -> List[Dict[str, Any]]:
+    """Remove and return the effects that stop ``target`` from acting for one of ``reasons``."""
+    removed = [effect for effect in target.effects if effect.get("cant_act_reason") in reasons]
+    for effect in removed:
+        remove_effect(target, effect["id"])
+    return removed
+
+
 def absorb_total(ps: PlayerState) -> int:
     if not ps.res:
         return 0

@@ -207,6 +207,7 @@ ABILITIES = {
                 },
                 "log": "encases themselves in ice.",
             },
+            {"type": "remove_crowd_control", "reasons": ["stunned", "frozen", "feared"]},
             {"type": "dispel", "category": "dot", "school": "magical"},
         ],
     },
@@ -800,7 +801,8 @@ ABILITIES = {
         "cooldown": 40,
         "classes": ["warlock"],
         "self_effects": [
-            {"id": "unending_resolve", "duration": 1, "log": "becomes immune to all damage for a turn."}
+            {"id": "unending_resolve", "duration": 1, "log": "becomes immune to all damage for a turn."},
+            {"type": "remove_crowd_control", "reasons": ["stunned", "frozen", "feared"]},
         ],
     },
     "rampage": {
@@ -919,6 +921,7 @@ ABILITIES = {
         "classes": ["paladin"],
         "self_effects": [
             {"id": "divine_shield", "duration": 3, "log": "is protected by Divine Shield."},
+            {"type": "remove_crowd_control", "reasons": ["stunned", "frozen", "feared"]},
             {"type": "dispel", "category": "dot", "school": "magical"},
         ],
     },

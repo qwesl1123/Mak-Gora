@@ -189,6 +189,11 @@ def _check_ability(path, data):
             assert isinstance(entry, dict), f"{sub}: expected an object"
             if field == "self_effects" and entry.get("type") == "dispel":
                 continue
+            if field == "self_effects" and entry.get("type") == "remove_crowd_control":
+                # A misspelled reason would silently end nothing.
+                known = {effect.get("cant_act_reason") for effect in EFFECT_TEMPLATES.values()} - {None}
+                _refs(f"{sub}.reasons", entry.get("reasons") or None, known)
+                continue
             if field == "target_effects" and entry.get("type") == "remove_effect":
                 _ref(f"{sub}.effect_id", entry.get("effect_id"), EFFECT_TEMPLATES)
                 continue
@@ -416,6 +421,8 @@ def scenario_malformed_content_diagnostics():
         ("ABILITIES", ABILITIES, "agony", {"dot": {"id": "agony"}}, "dot.duration"),
         ("ABILITIES", ABILITIES, "agony", {"dot": {"id": "agony", "duration": 10}}, "dot"),
         ("ABILITIES", ABILITIES, "fireball", {"reject_if_active": True}, "reject_if_active"),
+        *(("ABILITIES", ABILITIES, "iceblock", {"self_effects": [{"type": "remove_crowd_control", **reasons}]},
+           "self_effects[0].reasons") for reasons in ({}, {"reasons": []}, {"reasons": ["fear"]})),
         ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "agony", {"duration": -1}, "duration"),
         ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "agony", {"tick_ramp": {"step": 1}}, "tick_ramp.max"),
         ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "stealth", {"on_reapply": "extend"}, "on_reapply"),

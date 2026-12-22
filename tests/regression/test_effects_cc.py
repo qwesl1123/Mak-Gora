@@ -452,8 +452,8 @@ def scenario_typhoon_respects_protection_and_redirect() -> bool:
     return True
 
 
-def scenario_immunity_cast_while_stunned_beats_new_control() -> bool:
-    def defend(attacker_class: str, harmful: str, defender_class: str, defensive: str, held_by: str, order: int) -> tuple[Any, list[str]]:
+def scenario_immunity_beats_crowd_control() -> bool:
+    def defend(attacker_class: str, harmful: str, defender_class: str, defensive: str, held_by: str, order: int) -> tuple[Any, Any, list[str]]:
         match = make_match(*(attacker_class, defender_class)[::order], seed=123)
         attacker, defender = _player_states(match)[::order]
         if attacker_class == "druid":
@@ -464,7 +464,7 @@ def scenario_immunity_cast_while_stunned_beats_new_control() -> bool:
         defender.res.hp = 40
         effects.apply_effect_by_id(defender, held_by, overrides={"duration": 3})
         submit_turn(match, *(_DEF_PASS if harmful == "capacitor_totem" else harmful, defensive)[::order])
-        return defender, _turn_lines(match, match.turn)
+        return match, defender, _turn_lines(match, match.turn)
 
     def outcome(ps: Any) -> tuple[Any, ...]:
         return ps.res.hp, ps.res.mp, dict(ps.cooldowns), [(fx["id"], fx["duration"]) for fx in ps.effects]
@@ -476,22 +476,47 @@ def scenario_immunity_cast_while_stunned_beats_new_control() -> bool:
     # The outcome never depends on who is player 1.
     for order in (1, -1):
         for defender_class, immunity in (("mage", "iceblock"), ("paladin", "divine_shield"), ("warlock", "unending_resolve")):
-            for held_by in ("stunned", "feared", "ring_of_ice_freeze"):
+            for held_by in ("stunned", "feared", "ring_of_ice_freeze", "capacitor_totem_stun"):
+                where = f"{immunity} while {held_by}, attacker is player {1 if order == 1 else 2}"
+                match, defender, lines = defend("rogue", _DEF_PASS, defender_class, immunity, held_by, order)
+                # The cast ends the crowd control its caster is in, and the log names it.
+                removed = f"{effects.effect_template(held_by)['name']} removed by {ABILITIES[immunity]['name']}!"
+                assert any(removed in line for line in lines) and not _has_effect(defender, held_by), f"{where}: {lines}"
+                expected = outcome(defender)
+                submit_turn(match, *(_DEF_PASS, "basic_attack")[::order])
+                acted = any("cast Basic Attack." in line for line in _turn_lines(match, match.turn))
+                assert acted is (immunity != "iceblock"), f"{where}: only Ice Block itself should stop the next action"
+                # Nothing new lands on that turn, so it ends as if the enemy had passed.
                 for attacker_class, harmful in casts:
-                    where = f"{harmful} into {immunity} while {held_by}, attacker is player {1 if order == 1 else 2}"
-                    # The turn ends as if the enemy had passed, so the first control also keeps its duration.
-                    expected, _lines = defend(attacker_class, _DEF_PASS, defender_class, immunity, held_by, order)
-                    defender, lines = defend(attacker_class, harmful, defender_class, immunity, held_by, order)
-                    assert defender.cooldowns.get(immunity) and _has_effect(defender, held_by), where
-                    assert outcome(defender) == outcome(expected), f"{where}: {outcome(defender)} instead of {outcome(expected)}"
-                    assert harmful == "capacitor_totem" or any("mmune!" in line for line in lines), f"{where}: {lines}"
+                    _match, defender, lines = defend(attacker_class, harmful, defender_class, immunity, held_by, order)
+                    assert outcome(defender) == expected, f"{harmful} into {where}: {outcome(defender)} instead of {expected}"
+                    assert harmful == "capacitor_totem" or any("mmune!" in line for line in lines), f"{harmful} into {where}: {lines}"
+
+        # Cyclone is no stun, freeze or fear. The data decides what a cast ends.
+        shield = {"id": "divine_shield", "duration": 3}
+        for reasons, ended in ((None, {"stunned", "feared"}), (["feared"], {"feared"})):
+            changes = {"self_effects": [shield, {"type": "remove_crowd_control", "reasons": reasons}]} if reasons else {}
+            with patch.dict(ABILITIES["divine_shield"], changes):
+                for held_by in ("stunned", "feared", "cyclone"):
+                    _match, paladin, lines = defend("rogue", _DEF_PASS, "paladin", "divine_shield", held_by, order)
+                    assert _has_effect(paladin, "divine_shield"), f"{held_by}, order {order}: {lines}"
+                    assert _has_effect(paladin, held_by) is (held_by not in ended), f"{held_by}, {reasons}, order {order}: {lines}"
 
         # A defensive that crowd control stops protects nobody. The data decides which ones it stops.
         for allowed in (False, True):
             with patch.dict(ABILITIES["turtle"], {"allow_while_crowd_control": allowed}):
-                hunter, lines = defend("rogue", "kidney_shot", "hunter", "turtle", "stunned", order)
+                _match, hunter, lines = defend("rogue", "kidney_shot", "hunter", "turtle", "stunned", order)
             stuns = sum(1 for fx in hunter.effects if fx["id"] == "stunned")
             assert (_has_effect(hunter, "aspect_of_turtle"), stuns) == ((True, 1) if allowed else (False, 2)), f"order {order}: {lines}"
+
+    # The status text drops the stun with the line that names the spell behind it.
+    match = make_match("rogue", "paladin", seed=123)
+    submit_turn(match, "kidney_shot", _DEF_PASS)
+    submit_turn(match, _DEF_PASS, "divine_shield")
+    assert any(line.endswith("is protected by Divine Shield. Kidney Shot removed by Divine Shield!") for line in _turn_lines(match, 2))
+    snapshot = SOCKETS.snapshot_for(match, match.players[1])
+    shown = [[fx["id"] for fx in cue["effects"]] for row in snapshot["log_status"].values() for cue in row if cue["side"] == "you"]
+    assert shown == [["stunned", "divine_shield"], ["divine_shield"]], shown
     return True
 
 
