@@ -2321,7 +2321,7 @@ def resolve_action_denial_stage(
     actor: PlayerState | PetState,
     ability: Dict[str, Any],
     *,
-    incoming_cc: bool,
+    incoming_cc_reason: str | None = None,
     start_locked: bool = False,
     include_runtime_cant_act: bool = True,
 ) -> Dict[str, Any] | None:
@@ -2329,7 +2329,11 @@ def resolve_action_denial_stage(
     if not actor_cannot_act:
         return None
     reason = get_cant_act_reason(actor)
-    if can_cast_while_crowd_control(ability, actor, reason=reason, incoming_cc=incoming_cc):
+    # Crowd control cast this turn may not have landed yet, so the actor's own
+    # effects cannot always tell a stun from a fear.
+    if can_cast_while_crowd_control(
+        ability, actor, reason=reason or incoming_cc_reason, incoming_cc=bool(incoming_cc_reason)
+    ):
         return None
     if has_flag(actor, "cycloned"):
         reason_text = "is cycloned and cannot act"
@@ -4102,7 +4106,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             actor_sid,
             turn_ctx.match.state[actor_sid],
             ability,
-            incoming_cc=False,
         )
         if denial:
             return {
@@ -4213,13 +4216,14 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             immune_all_log="Immune!",
         )
 
-    def immediate_action_can_stun(actor_sid: str, target_sid: str, ctx: Dict[str, Any]) -> bool:
+    def immediate_cc_reason(actor_sid: str, target_sid: str, ctx: Dict[str, Any]) -> str | None:
+        """Why the target will be unable to act once this context resolves, or None."""
         if ctx.get("resolved") or not ctx.get("immediate_only"):
-            return False
+            return None
         ability = ctx.get("ability") or {}
         target_effects = ability.get("target_effects") or []
         if not target_effects:
-            return False
+            return None
         target = turn_ctx.match.state[target_sid]
         actor = turn_ctx.match.state[actor_sid]
         protection_log = resolve_immediate_target_protection(
@@ -4231,7 +4235,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             include_single_target_miss=True,
         )
         if protection_log:
-            return False
+            return None
         for entry in target_effects:
             effect_id = entry.get("id")
             if not effect_id:
@@ -4265,16 +4269,16 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 continue
             flags = effect.get("flags", {}) or {}
             if flags.get("stunned") or effect.get("cant_act_reason"):
-                return True
-        return False
+                return effect.get("cant_act_reason") or "stunned"
+        return None
 
-    incoming_immediate_stun = {
-        sids[0]: immediate_action_can_stun(sids[1], sids[0], turn_ctx.immediate_contexts[sids[1]]),
-        sids[1]: immediate_action_can_stun(sids[0], sids[1], turn_ctx.immediate_contexts[sids[0]]),
+    incoming_immediate_cc = {
+        sids[0]: immediate_cc_reason(sids[1], sids[0], turn_ctx.immediate_contexts[sids[1]]),
+        sids[1]: immediate_cc_reason(sids[0], sids[1], turn_ctx.immediate_contexts[sids[0]]),
     }
 
-    outgoing_immediate_stun = {
-        sid: immediate_action_can_stun(sid, sids[1] if sid == sids[0] else sids[0], turn_ctx.immediate_contexts[sid])
+    outgoing_immediate_cc = {
+        sid: immediate_cc_reason(sid, sids[1] if sid == sids[0] else sids[0], turn_ctx.immediate_contexts[sid])
         for sid in sids
     }
 
@@ -4295,13 +4299,13 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         log_parts = [f"{participant_ref(actor_sid)} uses {weapon_name} to cast {ability['name']}."]
         extra_logs: list[Any] = []
 
-        incoming_lock = incoming_immediate_stun.get(actor_sid, False) and not outgoing_immediate_stun.get(actor_sid, False)
+        incoming_cc_reason = None if outgoing_immediate_cc[actor_sid] else incoming_immediate_cc[actor_sid]
         denial = resolve_action_denial_stage(
             actor_sid,
             actor,
             ability,
-            incoming_cc=incoming_lock,
-            start_locked=turn_ctx.start_of_turn_cant_act.get(actor_sid, False) or incoming_lock,
+            incoming_cc_reason=incoming_cc_reason,
+            start_locked=turn_ctx.start_of_turn_cant_act.get(actor_sid, False) or bool(incoming_cc_reason),
             include_runtime_cant_act=False,
         )
         if denial:

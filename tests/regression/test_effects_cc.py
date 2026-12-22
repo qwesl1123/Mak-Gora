@@ -75,6 +75,50 @@ def scenario_cloak_of_shadows_interactions() -> bool:
     return True
 
 
+def scenario_cloak_goes_off_through_a_same_turn_stun() -> bool:
+    def defend(attacker_class: str, control: str, defensive: str, order: int) -> tuple[Any, Any, list[str]]:
+        match = make_match(*(attacker_class, "rogue")[::order], seed=123)
+        attacker, rogue = _player_states(match)[::order]
+        if attacker_class == "druid":
+            effects.apply_form(attacker, "cat_form")
+        attacker.res.energy = attacker.res.energy_max
+        effects.remove_stealth(rogue)
+        effects.apply_effect_by_id(rogue, "corruption", overrides={"duration": 5, "tick_damage": 4, "source_sid": attacker.sid})
+        submit_turn(match, *(control, defensive)[::order])
+        return match, rogue, [line for line in _turn_lines(match, 1) if ABILITIES[control]["name"] in line or ABILITIES[defensive]["name"] in line]
+
+    # The outcome never depends on who is player 1.
+    for order in (1, -1):
+        for attacker_class, stun, stunned_next_turn in (
+            ("rogue", "cheap_shot", False),
+            ("rogue", "kidney_shot", True),
+            ("druid", "maim", True),
+            ("paladin", "hammer_of_justice", True),
+        ):
+            match, rogue, lines = defend(attacker_class, stun, "cloak", order)
+            where = f"{stun}, the stunner is player {1 if order == 1 else 2}"
+            assert "stun" in lines[0].lower() and "cast Cloak of Shadows. Becomes shrouded" in lines[1], f"{where}: {lines}"
+            assert _has_effect(rogue, "cloak_of_shadows") and rogue.cooldowns.get("cloak"), where
+            assert not _has_effect(rogue, "corruption"), f"{where}: Cloak should still remove magical DoTs"
+            submit_turn(match, *(_DEF_PASS, "basic_attack")[::order])
+            denied = any("tries to use Basic Attack but is stunned" in line for line in _turn_lines(match, 2))
+            assert denied is stunned_next_turn, f"{where}: the stun should last as long as ever"
+
+        # Other defensives are still stopped, and so is a priority one by a fear.
+        for attacker_class, control, defensive, effect_id in (
+            ("rogue", "kidney_shot", "evasion", "evasion"), ("priest", "psychic_scream", "vanish", "stealth"),
+        ):
+            _match, rogue, lines = defend(attacker_class, control, defensive, order)
+            assert "cannot act." in lines[1] and not _has_effect(rogue, effect_id), f"{defensive}, order {order}: {lines}"
+            assert not rogue.cooldowns.get(defensive), f"{defensive}, order {order}: a stopped cast is not spent"
+
+        # The rule reads ``priority_defensive``, not the ability.
+        with patch.dict(ABILITIES["evasion"], {"priority_defensive": True}):
+            _match, rogue, lines = defend("rogue", "kidney_shot", "evasion", order)
+        assert _has_effect(rogue, "evasion") and _has_effect(rogue, "stunned"), f"order {order}: {lines}"
+    return True
+
+
 def scenario_protection_reads_flags_not_effect_names() -> bool:
     # Protection is data: an effect the engine has never heard of must protect
     # exactly like the named one that carries the same flag.

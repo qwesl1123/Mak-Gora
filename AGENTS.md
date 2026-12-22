@@ -694,6 +694,7 @@ unless the object type is explicit and constrained.
 * An area effect asks once per target, so a protected champion never shields their pets.
 * A control ability that stops its target from acting still lands on the turn a dodge is cast, and denies the dodge.
 * A weaker harmful effect cast on that turn, such as Typhoon or Mindgames, always misses, whoever is player 1.
+* A `priority_defensive` goes off even when a stun it cannot block lands on the same turn, such as Kidney Shot on a Rogue casting Cloak of Shadows, whoever is player 1. A fear that gets through still stops it.
 
 ## Damage-over-time data
 
