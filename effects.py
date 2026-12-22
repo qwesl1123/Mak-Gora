@@ -2133,6 +2133,8 @@ def apply_burn(
             "duration": int(duration),
             "source": str(source_item),
             "source_sid": source_sid,
+            # Only weapons apply this burn, so its ticks on a pet follow Mindgames as well.
+            "mindgames_player_produced": True,
         },
     )
 

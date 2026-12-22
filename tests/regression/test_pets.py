@@ -590,7 +590,14 @@ def scenario_guarding_boar_takes_on_hit_effects() -> bool:
         hunter_hp, boar_hp = hunter.res.hp, boar.hp
         submit_turn(match, _DEF_PASS, _DEF_PASS)
         assert hunter.res.hp == hunter_hp, f"{action}: nothing should tick on the Hunter"
-        assert (boar.hp < boar_hp) is (effect_id in ("burn", "wildfire_burn")), f"{action}: only burns should tick on the boar"
+        burns = effect_id in ("burn", "wildfire_burn")
+        assert (boar.hp < boar_hp) is burns, f"{action}: only burns should tick on the boar"
+        # Mindgames on the attacker turns the burn into healing, as it does on a champion.
+        match, hunter, boar = hit(enemy_class, action, weapon=weapon)
+        effects.apply_effect_by_id(match.state[match.players[0]], "mindgames", overrides={"duration": 1})
+        boar_hp = boar.hp
+        submit_turn(match, _DEF_PASS, _DEF_PASS)
+        assert (boar.hp > boar_hp) is burns, f"{action}: the burn should heal the boar under Mindgames"
 
     # A killing blow ends there. Its burn does not jump to the Hunter.
     match, hunter, boar = hit("hunter", "wildfire_bomb", boar_hp=1)
