@@ -4441,34 +4441,33 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         return False
 
     def immediate_context_applies_debuff(ctx: Dict[str, Any]) -> bool:
-        """True when this context aims a harmful effect that is not control,
-        such as Typhoon's forced miss, at the enemy."""
-        if ctx.get("resolved") or not ctx.get("immediate_only"):
+        """True when this context aims a harmful effect at the enemy that does
+        not stop them from acting, such as Typhoon or Mindgames."""
+        if ctx.get("resolved") or not ctx.get("immediate_only") or immediate_context_applies_crowd_control(ctx):
             return False
-        ability = ctx.get("ability") or {}
-        if ability.get("priority_control") or immediate_context_applies_crowd_control(ctx):
-            return False
-        return any(is_harmful_target_effect_entry(entry) for entry in ability.get("target_effects") or [])
+        target_effects = (ctx.get("ability") or {}).get("target_effects") or []
+        return any(is_harmful_target_effect_entry(entry) for entry in target_effects)
 
-    # Immediate crowd control is denied (or allowed) by the phase-start
-    # prediction above, so it must also resolve against that state. Swap the
-    # two resolutions when the first-submitted context would newly protect its
-    # actor from crowd control the prediction already resolved (e.g. routed to
-    # a redirecting pet) -- otherwise a same-phase Disengage would
-    # retroactively shield the champion mid-phase. A dodge does stop weaker
-    # effects such as Typhoon, so it goes first even when it was submitted
-    # second. Every other pair, including utility such as Flare and
-    # ``priority_control`` casts such as Mindgames, keeps submission order.
+    def resolves_before(ctx: Dict[str, Any], other: Dict[str, Any]) -> bool:
+        """True when ``ctx`` goes before ``other``, whoever is player 1."""
+        if immediate_context_applies_crowd_control(ctx):
+            # Immediate crowd control is denied (or allowed) by the phase-start
+            # prediction above, so it must also resolve against that state
+            # (e.g. routed to a redirecting pet) -- otherwise a same-phase
+            # Disengage would retroactively shield the champion mid-phase.
+            return (
+                immediate_context_adds_incoming_target_protection(other)
+                and not immediate_context_applies_crowd_control(other)
+            )
+        # A dodge does stop weaker effects such as Typhoon.
+        return immediate_context_adds_incoming_target_protection(ctx) and immediate_context_applies_debuff(other)
+
+    # Every other pair, including plain utility actions such as Flare, keeps
+    # submission order.
     first_sid, second_sid = sids
     first_ctx, second_ctx = (turn_ctx.immediate_contexts[sid] for sid in sids)
-    if (
-        immediate_context_adds_incoming_target_protection(first_ctx)
-        and not immediate_context_applies_crowd_control(first_ctx)
-        and immediate_context_applies_crowd_control(second_ctx)
-    ) or (
-        immediate_context_applies_debuff(first_ctx)
-        and immediate_context_adds_incoming_target_protection(second_ctx)
-    ):
+    fixed_order = resolves_before(first_ctx, second_ctx) or resolves_before(second_ctx, first_ctx)
+    if resolves_before(second_ctx, first_ctx):
         first_sid, second_sid = second_sid, first_sid
     resolve_immediate_effects(first_sid, second_sid, turn_ctx.immediate_contexts[first_sid])
     resolve_immediate_effects(second_sid, first_sid, turn_ctx.immediate_contexts[second_sid])
@@ -5202,9 +5201,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         ability_id = turn_ctx.submitted_actions[sid].get("ability_id")
         return _action_log_priority(ABILITIES.get(ability_id, {}))
 
-    # Casts of equal rank are shown in the order they resolved, so a dodge that
-    # went first comes before the Typhoon it stopped.
-    for sid in sorted((first_sid, second_sid), key=display_priority):
+    # Casts with a fixed order are shown in it, so a dodge comes before the
+    # Typhoon or Mindgames that it stopped.
+    for sid in (first_sid, second_sid) if fixed_order else sorted(sids, key=display_priority):
         match.log.extend(action_logs[sid])
 
     # Deferred dispels must follow the same-turn effects they can remove.

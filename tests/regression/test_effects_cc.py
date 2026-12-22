@@ -408,7 +408,8 @@ def scenario_typhoon_respects_protection_and_redirect() -> bool:
     return True
 
 
-def scenario_typhoon_misses_a_same_turn_dodge() -> bool:
+def scenario_debuffs_miss_a_same_turn_dodge() -> bool:
+    debuffs = (("druid", "typhoon", "Typhoon"), ("priest", "mindgames", "Mindgames"))
     dodges = (
         ("mage", "blink", "Blink", "Target blinks away — Miss."),
         ("warlock", "demonic_gateway", "Demonic Gateway", "Target fled through the portal — Miss."),
@@ -416,29 +417,39 @@ def scenario_typhoon_misses_a_same_turn_dodge() -> bool:
         ("hunter", "disengage", "Disengage", "Target leaps away — Miss."),
     )
 
-    def cast(defender: str, dodge: str, order: int, guarded: bool = False) -> tuple[Any, Any, Any]:
-        match = make_match(*("druid", defender)[::order], seed=123)
-        druid, target = _player_states(match)[::order]
-        effects.apply_form(druid, "moonkin_form")
+    def cast(caster_class: str, debuff: str, defender: str, response: str, order: int, guarded: bool = False) -> tuple[Any, Any, Any, list[str]]:
+        match = make_match(*(caster_class, defender)[::order], seed=123)
+        caster, target = _player_states(match)[::order]
+        caster.stats["acc"] = target.stats["acc"] = 1000
+        if caster_class == "druid":
+            effects.apply_form(caster, "moonkin_form")
         effects.apply_effect_by_id(target, "demonic_circle")  # Teleport needs one.
+        # Mindgames ends with the turn, so the target's DoT shows whether it was active.
+        caster.res.hp = 50
+        effects.apply_effect_by_id(caster, "corruption", overrides={"duration": 5, "tick_damage": 6, "source_sid": target.sid})
         if guarded:
             _add_pet(target, "guard", "barrens_boar")
             effects.apply_effect_by_id(target, "blocking_defence", overrides={"duration": 2, "redirect_to_pet_id": "guard"})
-        submit_turn(match, *("typhoon", dodge)[::order])
-        return match, druid, target
+        submit_turn(match, *(debuff, response)[::order])
+        casts = [line.split(" to cast ")[1] for line in _turn_lines(match, 1) if " to cast " in line]
+        return match, caster, target, casts
 
     # The outcome never depends on who is player 1.
     for order in (1, -1):
-        for defender, dodge, name, reason in dodges:
-            match, druid, target = cast(defender, dodge, order)
-            seat = f"{dodge}, druid is player {1 if order == 1 else 2}"
-            assert _has_effect(target, dodge) and not _has_effect(target, "typhoon_disoriented"), seat
-            casts = [line.split(" to cast ")[1] for line in _turn_lines(match, 1) if " to cast " in line]
-            assert casts[0].startswith(f"{name}. ") and casts[1:] == [f"Typhoon. {reason}"], f"{seat}: {casts}"
-            assert druid.cooldowns.get("typhoon"), f"{seat}: a missed Typhoon is still spent"
-            target.stats["acc"] = 1000
-            submit_turn(match, *(_DEF_PASS, "basic_attack")[::order])
-            assert druid.res.hp < druid.res.hp_max, f"{seat}: the next attack should not be spoiled"
+        for caster_class, debuff, debuff_name in debuffs:
+            for defender, dodge, name, reason in dodges:
+                match, caster, target, casts = cast(caster_class, debuff, defender, dodge, order)
+                where = f"{debuff} into {dodge}, caster is player {1 if order == 1 else 2}"
+                assert casts[0].startswith(f"{name}. ") and casts[1:] == [f"{debuff_name}. {reason}"], f"{where}: {casts}"
+                assert _has_effect(target, dodge) and caster.cooldowns.get(debuff), f"{where}: a missed cast is still spent"
+                assert caster.res.hp < 50, f"{where}: the target's DoT should still hurt"
+                submit_turn(match, *(_DEF_PASS, "basic_attack")[::order])
+                attack = next(line for line in _turn_lines(match, 2) if "cast Basic Attack." in line)
+                assert "Deals " in attack and "flips" not in attack, f"{where}: the next attack should work: {attack}"
+
+        # Without a dodge Mindgames lands, and is shown before the attack it twists.
+        _match, priest, _mage, casts = cast("priest", "mindgames", "mage", "fireball", order)
+        assert casts[0].startswith("Mindgames. Assaults") and "flips" in casts[1] and priest.res.hp > 50, casts
 
         # The rule reads the effect, not the spell. Any debuff misses. Crowd
         # control denies the dodge, or still goes to a boar guarding the Hunter.
@@ -446,8 +457,8 @@ def scenario_typhoon_misses_a_same_turn_dodge() -> bool:
         with patch.dict(effects.EFFECT_TEMPLATES, {"test_sunder": sunder}):
             for effect_id, lands in (("test_sunder", False), ("stunned", True)):
                 with patch.dict(ABILITIES["typhoon"], {"target_effects": [{"id": effect_id, "duration": 2}]}):
-                    _match, _druid, mage = cast("mage", "blink", order)
-                    _match, _druid, hunter = cast("hunter", "disengage", order, guarded=True)
+                    mage = cast("druid", "typhoon", "mage", "blink", order)[2]
+                    hunter = cast("druid", "typhoon", "hunter", "disengage", order, guarded=True)[2]
                 assert _has_effect(mage, effect_id) is lands and _has_effect(mage, "blink") is not lands, f"{effect_id}, order {order}"
                 assert _has_effect(hunter.pets["guard"], effect_id) is lands, f"{effect_id} on the boar, order {order}"
                 assert _has_effect(hunter, "disengage") and not _has_effect(hunter, effect_id), f"{effect_id}, order {order}"
