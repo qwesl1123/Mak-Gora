@@ -305,11 +305,10 @@ def scenario_active_blink_avoids_agony_and_area_control() -> bool:
             else:
                 assert _has_effect(defender.pets["test_imp"], effect_id), f"{dodge} should not cover the pet"
 
-    # On the turn Blink is cast, control still lands and only cast control
-    # denies the Blink. Agony is no control, so it misses like other DoTs.
-    for (attacker_class, action, effect_id, _cast_text), lands, blinks in zip(
-        attacks, (False, True, True), (True, False, True)
-    ):
+    # On the turn Blink is cast, control still lands and denies the Blink, the
+    # totem included. Agony is no control, so it misses like other DoTs.
+    for attacker_class, action, effect_id, _cast_text in attacks:
+        lands = effect_id != "agony"
         for mage_first in (False, True):
             order = -1 if mage_first else 1
             match = make_match(*(attacker_class, "mage")[::order], seed=123)
@@ -319,7 +318,7 @@ def scenario_active_blink_avoids_agony_and_area_control() -> bool:
             submit_turn(match, *(action, "blink")[::order])
             seat = f"same-turn {effect_id}, mage_first={mage_first}"
             assert _has_effect(mage, effect_id) is lands, seat
-            assert _has_effect(mage, "blink") is blinks, f"Blink against {seat}"
+            assert _has_effect(mage, "blink") is not lands, f"Blink against {seat}"
     return True
 
 

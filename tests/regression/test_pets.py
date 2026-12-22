@@ -1443,6 +1443,85 @@ def _charged_totem(defender: str, shaman_first: bool, opening: str = _DEF_PASS) 
     return match, shaman, champion, act
 
 
+def scenario_capacitor_totem_lands_before_every_action() -> bool:
+    def casts(lines: list[str], champion: Any, spell: str) -> bool:
+        return any(line.startswith(participant_ref(champion.sid)) and f"to cast {spell}." in line for line in lines)
+
+    # The discharge opens the turn. Only a cast that blocks the stun goes off,
+    # and nothing else does: no dodge, no stealth, no crowd control of their own.
+    blocks = {"iceblock", "divine_shield", "unending_resolve", "turtle", "cloak"}
+    for ability_id, ability in ABILITIES.items():
+        if ability.get("allow_while_stunned"):
+            continue
+        for class_id in ability.get("classes") or ["warrior"]:
+            for shaman_first in (True, False):
+                case = f"{class_id} {ability_id}, shaman_first={shaman_first}"
+                _match, shaman, champion, act = _charged_totem(class_id, shaman_first)
+                champion.res.mp, champion.res.energy, champion.res.rage = (
+                    champion.res.mp_max, champion.res.energy_max, champion.res.rage_max
+                )
+                effects.remove_stealth(champion)
+                if ability.get("requires_form"):
+                    effects.apply_form(champion, ability["requires_form"])
+                for effect_id in (ability.get("requires_effect"), ability.get("requires_circle") and "demonic_circle"):
+                    if effect_id:
+                        effects.apply_effect_by_id(champion, effect_id)
+                if ability.get("requires_active_pet"):
+                    _add_pet(champion, "companion", "frostsaber")
+                if ability.get("requires_weapon"):
+                    champion.build.items["weapon"] = ability["requires_weapon"]
+                if ability.get("requires_target_hp_below"):
+                    shaman.res.hp = 5
+                if ability.get("requires_actor_hp_below"):
+                    champion.res.hp = champion.res.hp_max // 3
+                before = {fx["id"] for fx in champion.effects}
+
+                lines = act("healing_stream", ability_id)
+                goes_off = ability_id in blocks
+                assert lines[0].startswith(f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges!"), f"{case}: {lines}"
+                assert _has_effect(champion, "capacitor_totem_stun") is not goes_off, case
+                denied = f"{participant_ref(champion.sid)} tries to use {ability['name']} but is stunned and cannot act."
+                assert (denied in lines) is not goes_off, f"{case}: {lines}"
+                assert casts(lines, champion, ability["name"]) is goes_off, f"{case}: {lines}"
+                if not goes_off:
+                    assert not champion.cooldowns.get(ability_id), f"{case} was never cast"
+                    assert {fx["id"] for fx in champion.effects} <= before | {"capacitor_totem_stun"}, case
+                # A Freezing Trap or Fear that never went off holds nobody.
+                assert casts(lines, shaman, "Healing Stream"), f"{case}: {lines}"
+    return True
+
+
+def scenario_capacitor_totem_beats_a_guarding_boar() -> bool:
+    # The stun hits an area, so a boar that would guard is stunned with its
+    # Hunter: by command or by a lucky roll, and whoever is player 1.
+    with patch.dict(PETS["barrens_boar"], {"special_chance": 1.0}):
+        for shaman_first in (True, False):
+            for action, name in (("kill_command", "Kill Command"), ("disengage", "Disengage")):
+                case = f"{action}, shaman_first={shaman_first}"
+                _match, shaman, hunter, act = _charged_totem("hunter", shaman_first, "call_boar")
+                shaman.stats["acc"] = 1000
+                boar = _active_pet(hunter, "barrens_boar")
+                totem, victim = (participant_ref(champion.sid) for champion in (shaman, hunter))
+                for turn in (2, 3):
+                    hp = hunter.res.hp
+                    lines = act("lightning_bolt", action)
+                    if turn == 2:
+                        assert lines[:3] == [
+                            f"{totem}'s Capacitor Totem discharges!",
+                            f"Capacitor Totem's Discharge stuns {victim}.",
+                            f"Capacitor Totem's Discharge stuns {victim}'s Barrens Boar.",
+                        ], f"{case}: {lines}"
+                    else:
+                        assert not any("Discharge" in line for line in lines), f"{case}: the totem is used up"
+                    assert f"{victim} tries to use {name} but is stunned and cannot act." in lines, f"{case}: {lines}"
+                    assert f"{victim}'s Barrens Boar is stunned and cannot act." in lines, f"{case}: {lines}"
+                    assert hunter.res.hp < hp and boar.hp == boar.hp_max, f"{case}: nobody guards on turn {turn}"
+                hp = hunter.res.hp
+                lines = act("lightning_bolt", _DEF_PASS)
+                assert hunter.res.hp == hp and boar.hp < boar.hp_max, f"{case}: the boar guards again on turn 4: {lines}"
+    return True
+
+
 def scenario_capacitor_totem_names_each_target() -> bool:
     def discharge_lines(lines: list[str]) -> list[str]:
         """The turn's opening lines about the discharge. None may follow later."""
@@ -1551,7 +1630,7 @@ def scenario_charged_pet_special_is_data_driven() -> bool:
                 raise AssertionError("a charged special must not use RNG")
 
         for _ in range(3):
-            PET_AI.prepare_pet_pre_action_effects(match, NoRolls())
+            PET_AI.prepare_pet_pre_action_effects(match, NoRolls(), "enemies")
     return True
 
 

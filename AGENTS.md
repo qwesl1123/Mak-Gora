@@ -693,8 +693,9 @@ unless the object type is explicit and constrained.
 * An effect only counts as harmful when its template says so (a `debuff`, `dot` or `cc` category, or `harmful`). The effect-tag suite checks this for everything abilities and pet specials put on enemies.
 * An area effect asks once per target, so a protected champion never shields their pets.
 * A control ability that stops its target from acting still lands on the turn a dodge is cast, and denies the dodge.
+* A pet special aimed at `enemies`, such as the Capacitor Totem's discharge, opens the turn. A champion it stops from acting is denied at once, like one who started the turn crowd controlled. No dodge, stealth, pet command or crowd control of their own goes off, only a `priority_defensive` that blocks the special.
 * A weaker harmful effect cast on that turn, such as Typhoon or Mindgames, always misses, whoever is player 1.
-* A `priority_defensive` goes off even when a stun it cannot block lands on the same turn, such as Kidney Shot on a Rogue casting Cloak of Shadows, whoever is player 1. A fear that gets through still stops it.
+* A `priority_defensive` goes off even when a stun it cannot block is cast on the same turn, such as Kidney Shot on a Rogue casting Cloak of Shadows, whoever is player 1. A fear that gets through still stops it.
 * Immunity beats crowd control and debuffs cast on the same turn, whoever is player 1. That includes an immunity cast while already crowd controlled (`allow_while_crowd_control`), such as Ice Block.
 * A `remove_crowd_control` self effect ends all crowd control its caster is in, Cyclone included. It goes by the `incapacitating_cc` tag, which every effect that stops an enemy from acting must have.
 
@@ -716,6 +717,7 @@ Timed pet specials are data in the pet's `specials` entry, never a check for one
 
 * `timing: "pre_action"` fires `effect_id` before actions, on the `owner` (default) or on `enemies`.
 * `target: "enemies"` covers the enemy champion and each living pet, with one `harmful_effect_block()` check per target. `hit_text` words the log line that each target it lands on gets, right after `action_text`.
+* Specials aimed at `enemies` fire before those aimed at the `owner`, whoever is player 1, so a stunned boar cannot guard.
 * `charge_turns` and `charge_text` make the pet charge one turn at a time. This replaces the `special_chance` roll and uses no RNG.
 * Crowd control holds the charge unless `allow_while_crowd_control` is set. `consumes_self` uses the pet up when it fires.
 

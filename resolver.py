@@ -4191,16 +4191,34 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         if pre_applied:
             ctx["pre_resolved_self_effects"] = pre_applied
 
+    def deny_context(actor: PlayerState, ctx: Dict[str, Any], denial: Dict[str, Any]) -> None:
+        """Settle a denied cast, taking back the self effects it applied early."""
+        for effect_id in ctx.get("pre_resolved_self_effects", {}):
+            remove_effect(actor, effect_id)
+        ctx["damage"] = int(denial.get("damage", 0) or 0)
+        ctx["log"] = str(denial.get("log") or "")
+        ctx["resolved"] = True
+
     apply_pre_resolution_defensive(sids[0], turn_ctx.immediate_contexts[sids[0]])
     apply_pre_resolution_defensive(sids[1], turn_ctx.immediate_contexts[sids[1]])
+    # Pet specials aimed at the enemy, such as the Capacitor Totem's discharge,
+    # open the turn. Deny whoever they hold right away, like a champion who
+    # started the turn crowd controlled, so that no dodge, pet command or crowd
+    # control of their own still counts.
+    turn_ctx.deferred_pet_pre_action_logs = prepare_pet_pre_action_effects(match, turn_ctx.rng, "enemies")
     for sid in sids:
         ctx = turn_ctx.immediate_contexts[sid]
         if ctx.get("resolved"):
             continue
-        pet_command = (ctx.get("ability") or {}).get("pet_command")
+        actor = match.state[sid]
+        denial = resolve_action_denial_stage(sid, actor, ctx["ability"])
+        if denial:
+            deny_context(actor, ctx, denial)
+            continue
+        pet_command = ctx["ability"].get("pet_command")
         if pet_command:
-            match.state[sid].pending_pet_command = pet_command
-    turn_ctx.deferred_pet_pre_action_logs = prepare_pet_pre_action_effects(turn_ctx.match, turn_ctx.rng)
+            actor.pending_pet_command = pet_command
+    turn_ctx.deferred_pet_pre_action_logs += prepare_pet_pre_action_effects(match, turn_ctx.rng, "owner")
     turn_ctx.stealth_targeting = {sid: is_stealthed(turn_ctx.match.state[sid]) for sid in sids}
 
     # Resolution layer: pre_resolution_protection
@@ -4317,11 +4335,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             include_runtime_cant_act=False,
         )
         if denial:
-            for effect_id in pre_applied_cues:
-                remove_effect(actor, effect_id)
-            ctx["damage"] = int(denial.get("damage", 0) or 0)
-            ctx["log"] = str(denial.get("log") or "")
-            ctx["resolved"] = True
+            deny_context(actor, ctx, denial)
             return
 
         action_challenger_mode = turn_ctx.challenger_mode_by_sid.get(actor_sid)

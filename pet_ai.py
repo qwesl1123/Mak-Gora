@@ -764,7 +764,8 @@ def run_pet_phase(
         owner.pending_pet_command = None
 
 
-def prepare_pet_pre_action_effects(match, rng) -> list[str]:
+def prepare_pet_pre_action_effects(match, rng, target: str) -> list[str]:
+    """Fire or charge the pre-action specials aimed at ``target``: "enemies" or their "owner"."""
     deferred_logs: list[str] = []
     sids = list(match.players)
     for owner_sid in sids:
@@ -779,10 +780,13 @@ def prepare_pet_pre_action_effects(match, rng) -> list[str]:
             pet = owner.pets.get(pet_id)
             if not pet or pet.hp <= 0:
                 continue
+            special_data = _pet_special(pet)[1]
+            if special_data.get("target", "owner") != target:
+                continue
             # A pet that lost its charging turn (feared as it was summoned, for
             # example) charges here instead. That spends its action, so a
             # special never gains two turns of charge in one.
-            if not _special_locked(pet, _pet_special(pet)[1]) and _charge_special(pet, owner_sid, match):
+            if not _special_locked(pet, special_data) and _charge_special(pet, owner_sid, match):
                 pet.action_consumed = True
                 continue
 
