@@ -687,6 +687,13 @@ Pets and totems are gameplay entities, but they do not automatically inherit all
 
 Be explicit when an owner’s modifier should or should not apply to pet/totem behavior.
 
+Timed pet specials are data in the pet's `specials` entry, never a check for one pet ID:
+
+* `timing: "pre_action"` fires `effect_id` before actions, on the `owner` (default) or on `enemies`.
+* `target: "enemies"` covers the enemy champion and each living pet, with one `harmful_effect_block()` check per target.
+* `charge_turns` and `charge_text` make the pet charge one turn at a time. This replaces the `special_chance` roll and uses no RNG.
+* Crowd control holds the charge unless `allow_while_crowd_control` is set. `consumes_self` uses the pet up when it fires.
+
 Redirect behavior must be resolved before final target-specific mitigation whenever possible.
 
 AoE should not accidentally use single-target redirect logic.

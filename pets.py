@@ -225,7 +225,21 @@ PETS = {
             "eva": 0,
         },
         "max_count": 1,
-        "behavior_id": "capacitor_totem_discharge",
+        "behavior_id": "charge_special",
+        "specials": {
+            "discharge": {
+                "timing": "pre_action",
+                "charge_turns": 1,
+                "charge_text": "is charging",
+                "action_text": "discharges!",
+                "target": "enemies",
+                "effect_id": "capacitor_totem_stun",
+                "effect_overrides": {"source_ability_name": "Capacitor Totem Stun"},
+                "allow_while_crowd_control": True,
+                "consumes_self": True,
+            }
+        },
+        "special_id": "discharge",
         "display": {
             "war_council": True,
             "label": "Capacitor Totem",

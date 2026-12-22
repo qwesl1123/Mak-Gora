@@ -16,6 +16,10 @@ from games.duel.engine import periodic_items
 
 _RESOURCES = {"mp", "energy", "rage"}
 _PET_RESOURCES = _RESOURCES | {"hp", "mp_regen", "energy_regen"}
+_PET_SPECIAL_FIELDS = {
+    "action_text", "allow_while_crowd_control", "charge_text", "charge_turns", "consumes_self", "cost",
+    "effect_id", "effect_overrides", "school", "subschool", "target", "timing",
+}
 
 
 def _integer(path, value, minimum=0):
@@ -240,12 +244,31 @@ def _check_pet(path, data):
         _ref(f"{path}.special_id", data.get("special_id"), specials)
     for name, special in specials.items():
         sub = f"{path}.specials.{name}"
+        for field in special:
+            _ref(f"{sub}", field, _PET_SPECIAL_FIELDS)
         _resources(f"{sub}.cost", special.get("cost", {}))
-        if special.get("timing") != "pre_action":
+        pre_action = special.get("timing") == "pre_action"
+        assert pre_action or "timing" not in special, f"{sub}.timing: unsupported {special['timing']!r}"
+        if not pre_action:
             _ref(f"{path}.special_id", name, ("bite", "lightning_breath", "blocking_defence"))
-        if "effect_id" in special or special.get("timing") == "pre_action" or name == "blocking_defence":
+        if "effect_id" in special or pre_action or name == "blocking_defence":
             _ref(f"{sub}.effect_id", special.get("effect_id"), EFFECT_TEMPLATES)
         _effect_fields(f"{sub}.effect_overrides", special.get("effect_overrides", {}))
+        _ref(f"{sub}.target", special.get("target", "owner"), ("owner", "enemies"))
+        if special.get("target") == "enemies":
+            assert effects.is_harmful_effect(effects.build_effect(special["effect_id"])), (
+                f"{sub}.effect_id: an effect on enemies must be marked harmful"
+            )
+        for flag in ("allow_while_crowd_control", "consumes_self"):
+            assert type(special.get(flag, False)) is bool, f"{sub}.{flag}: expected a boolean"
+        if "charge_turns" in special:
+            _integer(f"{sub}.charge_turns", special["charge_turns"], 1)
+            assert pre_action, f"{sub}.charge_turns: requires pre_action timing"
+            assert str(special.get("charge_text") or "").strip(), f"{sub}.charge_text: required"
+    if behavior == "charge_special":
+        assert "charge_turns" in specials.get(data.get("special_id"), {}), (
+            f"{path}.behavior_id: requires a charged special"
+        )
 
 
 def _check_record(table, key, data):
@@ -348,6 +371,7 @@ def scenario_malformed_content_diagnostics():
             assert field in str(exc), str(exc)
         else:
             raise AssertionError(f"{field}: accepted invalid declaration")
+    discharge = PETS["capacitor_totem"]["specials"]["discharge"]
     for table, records, key, changes, field in (
         ("CLASSES", CLASSES, "mage", {"color": "invalid"}, "color"),
         ("CLASSES", CLASSES, "mage", {"description": " "}, "description"),
@@ -361,6 +385,15 @@ def scenario_malformed_content_diagnostics():
         ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "agony", {"duration": -1}, "duration"),
         ("ITEMS", ITEMS, "rage_crystal", {"passive": {"type": "missing"}}, "passive[0].type"),
         ("PETS", PETS, "imp", {"behavior_id": "missing"}, "behavior_id"),
+        ("PETS", PETS, "imp", {"behavior_id": "charge_special", "behavior": "charge_special"}, "behavior_id"),
+        *(("PETS", PETS, "capacitor_totem", {"specials": {"discharge": {**discharge, **change}}},
+           f"specials.discharge{field}")
+          for change, field in (
+              ({"charge_turns": 0}, ".charge_turns"), ({"charge_text": " "}, ".charge_text"),
+              ({"timing": "later"}, ".timing"), ({"target": "everyone"}, ".target"),
+              ({"consumes_self": 1}, ".consumes_self"), ({"effect_id": "divine_shield"}, ".effect_id"),
+              ({"charge_turn": 1}, ""),
+          )),
     ):
         try:
             _check_record(table, key, {**records[key], **changes})

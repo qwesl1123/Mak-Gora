@@ -9,6 +9,7 @@ import re
 import sys
 
 from typing import Any
+from unittest.mock import patch
 
 from harness import (
     CLASSES,
@@ -29,6 +30,7 @@ from games.duel.engine.combat_log import damage_text, participant_ref
 from .helpers import (
     _DEF_PASS,
     _active_pet,
+    _add_pet,
     _redirected_boar_damage_taken,
 )
 
@@ -1263,6 +1265,85 @@ def scenario_capacitor_totem_aoe_timing_and_duration() -> bool:
     mana_before = mana_shaman.res.mp
     submit_turn(mana_match, _DEF_PASS, _DEF_PASS)
     assert mana_shaman.res.mp > mana_before, "Mana Tide Totem behavior should remain unchanged"
+    return True
+
+
+def scenario_capacitor_totem_respects_protection() -> bool:
+    for defender, guard, reason in (
+        ("paladin", "divine_shield", "Target is immune!"),
+        ("mage", "iceblock", "Target is immune!"),
+        ("warlock", "unending_resolve", "Target is immune!"),
+        ("hunter", "turtle", "Target evades the attack — Miss!"),
+        ("rogue", "cloak", "Immune!"),
+    ):
+        match = make_match("shaman", defender, seed=7012)
+        shaman, champion = (match.state[sid] for sid in match.players)
+        _add_pet(champion, "test_imp")
+        _add_pet(champion, "warded_imp")
+        effects.apply_effect_by_id(champion.pets["warded_imp"], "unending_resolve", overrides={"duration": 9})
+        submit_turn(match, "capacitor_totem", _DEF_PASS)
+        submit_turn(match, _DEF_PASS, guard)
+        line = next(line for line in _turn_lines(match, 2) if "Capacitor Totem discharges!" in line)
+        assert line.endswith(f"discharges! {reason}"), f"{guard}: {line}"
+        assert not _has_effect(champion, "capacitor_totem_stun"), f"{guard} should block the stun"
+        # Each target is checked on its own.
+        assert _has_effect(champion.pets["test_imp"], "capacitor_totem_stun"), f"{guard} should not cover the pet"
+        assert not _has_effect(champion.pets["warded_imp"], "capacitor_totem_stun")
+        assert not shaman.pets, "The totem is used up even when its target is protected"
+    return True
+
+
+def scenario_charged_pet_special_is_data_driven() -> bool:
+    # Any pet or boss add can charge an effect against the enemy side from data.
+    howl = {
+        "timing": "pre_action", "charge_turns": 2, "charge_text": "draws breath", "action_text": "howls",
+        "target": "enemies", "effect_id": "feared", "effect_overrides": {"duration": 1},
+    }
+    add = {
+        "id": "test_add", "template_id": "test_add", "name": "Test Add", "entity_type": "beast",
+        "hp": 30, "resources": {"hp": 30}, "stats": {}, "behavior_id": "charge_special",
+        "special_id": "howl", "specials": {"howl": howl},
+    }
+
+    def events(match: Any) -> list[str]:
+        return [
+            next((word for word in ("draws breath", "howls", "cannot act") if word in line and "Test Add" in line), "")
+            for turn in range(1, match.turn + 1)
+            for line in _turn_lines(match, turn)
+            if "Test Add" in line
+        ]
+
+    with patch.dict(PETS, {"test_add": add}):
+        match = make_match("warrior", "warrior", seed=7012)
+        owner, enemy = (match.state[sid] for sid in match.players)
+        _add_pet(owner, "test_add", "test_add")
+        run_turns(match, [(_DEF_PASS, "basic_attack")] * 6)
+        assert events(match) == ["draws breath", "draws breath", "howls"] * 2, "One charge per turn, then repeat"
+        for turn, denied in ((1, False), (2, False), (3, True), (4, False), (5, False), (6, True)):
+            assert any("is feared and cannot act" in line for line in _turn_lines(match, turn)) is denied
+        assert owner.pets["test_add"].hp == 30, "Only consumes_self uses up the pet"
+
+        # Crowd control holds the charge unless the data says otherwise.
+        for ignores_control, expected in (
+            (False, ["draws breath", "cannot act", "draws breath", "howls"]),
+            (True, ["draws breath", "draws breath", "howls", "draws breath"]),
+        ):
+            howl["allow_while_crowd_control"] = ignores_control
+            match = make_match("warrior", "warrior", seed=7012)
+            owner = match.state[match.players[0]]
+            _add_pet(owner, "test_add", "test_add")
+            submit_turn(match, _DEF_PASS, _DEF_PASS)
+            effects.apply_effect_by_id(owner.pets["test_add"], "feared", overrides={"duration": 1})
+            run_turns(match, [(_DEF_PASS, _DEF_PASS)] * 3)
+            assert events(match) == expected, f"{ignores_control}: {events(match)}"
+
+        # Charging and firing never roll, so they cannot shift later results.
+        class NoRolls:
+            def __getattr__(self, name: str) -> Any:
+                raise AssertionError("a charged special must not use RNG")
+
+        for _ in range(3):
+            PET_AI.prepare_pet_pre_action_effects(match, NoRolls())
     return True
 
 
