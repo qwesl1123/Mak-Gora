@@ -440,6 +440,14 @@ def test_effects_on_enemies_are_marked_harmful() -> None:
         )
 
 
+def test_crowd_control_on_enemies_is_tagged() -> None:
+    # Total immunity ends crowd control by this tag, so an untagged stun would outlast Ice Block.
+    for source, effect in _hostile_effects():
+        assert effects.is_crowd_control_effect(effect) == effects.effect_has_tag(effect, "incapacitating_cc"), (
+            f"{source}: {effect['id']} needs the incapacitating_cc tag exactly when it stops its target from acting."
+        )
+
+
 def test_effect_panel_lists_debuffs_under_their_school() -> None:
     for source, effect in _hostile_effects():
         match = make_match("warrior", "warrior", seed=1)
@@ -474,6 +482,7 @@ def run_all() -> list[tuple[str, bool, str]]:
         test_phase_c_resolution_layer_helper_api_template_and_live_effects,
         test_phase_c_resolution_layer_guardrails,
         test_effects_on_enemies_are_marked_harmful,
+        test_crowd_control_on_enemies_is_tagged,
         test_effect_panel_lists_debuffs_under_their_school,
     ]
     results: list[tuple[str, bool, str]] = []

@@ -789,7 +789,7 @@ def _apply_effect_entries_stage(
                                  + status_cue(actor, *cleared))
             continue
         if entry.get("type") == "remove_crowd_control":
-            ended = remove_crowd_control(actor, entry["reasons"])
+            ended = remove_crowd_control(actor)
             if ended:
                 names = dict.fromkeys(str(fx.get("source_ability_name") or fx.get("name")) for fx in ended)
                 log_parts.append(f"{', '.join(names)} removed by {ability['name']}!"

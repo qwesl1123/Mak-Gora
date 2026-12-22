@@ -696,7 +696,7 @@ unless the object type is explicit and constrained.
 * A weaker harmful effect cast on that turn, such as Typhoon or Mindgames, always misses, whoever is player 1.
 * A `priority_defensive` goes off even when a stun it cannot block lands on the same turn, such as Kidney Shot on a Rogue casting Cloak of Shadows, whoever is player 1. A fear that gets through still stops it.
 * Immunity beats crowd control and debuffs cast on the same turn, whoever is player 1. That includes an immunity cast while already crowd controlled (`allow_while_crowd_control`), such as Ice Block.
-* A `remove_crowd_control` self effect ends the crowd control its caster is in, by `cant_act_reason`. Cyclone has no reason, so it stays.
+* A `remove_crowd_control` self effect ends all crowd control its caster is in, Cyclone included. It goes by the `incapacitating_cc` tag, which every effect that stops an enemy from acting must have.
 
 ## Damage-over-time data
 

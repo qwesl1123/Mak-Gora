@@ -453,7 +453,7 @@ def scenario_typhoon_respects_protection_and_redirect() -> bool:
 
 
 def scenario_immunity_beats_crowd_control() -> bool:
-    def defend(attacker_class: str, harmful: str, defender_class: str, defensive: str, held_by: str, order: int) -> tuple[Any, Any, list[str]]:
+    def defend(attacker_class: str, harmful: str, defender_class: str, defensive: str, held_by: str | None, order: int) -> tuple[Any, Any, list[str]]:
         match = make_match(*(attacker_class, defender_class)[::order], seed=123)
         attacker, defender = _player_states(match)[::order]
         if attacker_class == "druid":
@@ -462,7 +462,8 @@ def scenario_immunity_beats_crowd_control() -> bool:
             submit_turn(match, *(harmful, _DEF_PASS)[::order])
         effects.remove_stealth(attacker)
         defender.res.hp = 40
-        effects.apply_effect_by_id(defender, held_by, overrides={"duration": 3})
+        if held_by:
+            effects.apply_effect_by_id(defender, held_by, overrides={"duration": 3})
         submit_turn(match, *(_DEF_PASS if harmful == "capacitor_totem" else harmful, defensive)[::order])
         return match, defender, _turn_lines(match, match.turn)
 
@@ -476,31 +477,30 @@ def scenario_immunity_beats_crowd_control() -> bool:
     # The outcome never depends on who is player 1.
     for order in (1, -1):
         for defender_class, immunity in (("mage", "iceblock"), ("paladin", "divine_shield"), ("warlock", "unending_resolve")):
-            for held_by in ("stunned", "feared", "ring_of_ice_freeze", "capacitor_totem_stun"):
+            # Every turn below ends as if the caster had been free and the enemy had passed.
+            _match, defender, _lines = defend("rogue", _DEF_PASS, defender_class, immunity, None, order)
+            expected = outcome(defender)
+            for held_by in ("stunned", "feared", "ring_of_ice_freeze", "capacitor_totem_stun", "cyclone"):
                 where = f"{immunity} while {held_by}, attacker is player {1 if order == 1 else 2}"
                 match, defender, lines = defend("rogue", _DEF_PASS, defender_class, immunity, held_by, order)
                 # The cast ends the crowd control its caster is in, and the log names it.
                 removed = f"{effects.effect_template(held_by)['name']} removed by {ABILITIES[immunity]['name']}!"
-                assert any(removed in line for line in lines) and not _has_effect(defender, held_by), f"{where}: {lines}"
-                expected = outcome(defender)
+                assert any(removed in line for line in lines), f"{where}: {lines}"
+                assert outcome(defender) == expected, f"{where}: {outcome(defender)} instead of {expected}"
                 submit_turn(match, *(_DEF_PASS, "basic_attack")[::order])
                 acted = any("cast Basic Attack." in line for line in _turn_lines(match, match.turn))
                 assert acted is (immunity != "iceblock"), f"{where}: only Ice Block itself should stop the next action"
-                # Nothing new lands on that turn, so it ends as if the enemy had passed.
+                # Nothing new lands on that turn.
                 for attacker_class, harmful in casts:
                     _match, defender, lines = defend(attacker_class, harmful, defender_class, immunity, held_by, order)
                     assert outcome(defender) == expected, f"{harmful} into {where}: {outcome(defender)} instead of {expected}"
                     assert harmful == "capacitor_totem" or any("mmune!" in line for line in lines), f"{harmful} into {where}: {lines}"
 
-        # Cyclone is no stun, freeze or fear. The data decides what a cast ends.
-        shield = {"id": "divine_shield", "duration": 3}
-        for reasons, ended in ((None, {"stunned", "feared"}), (["feared"], {"feared"})):
-            changes = {"self_effects": [shield, {"type": "remove_crowd_control", "reasons": reasons}]} if reasons else {}
-            with patch.dict(ABILITIES["divine_shield"], changes):
-                for held_by in ("stunned", "feared", "cyclone"):
-                    _match, paladin, lines = defend("rogue", _DEF_PASS, "paladin", "divine_shield", held_by, order)
-                    assert _has_effect(paladin, "divine_shield"), f"{held_by}, order {order}: {lines}"
-                    assert _has_effect(paladin, held_by) is (held_by not in ended), f"{held_by}, {reasons}, order {order}: {lines}"
+        # The data decides which casts end crowd control.
+        with patch.dict(ABILITIES["divine_shield"], {"self_effects": [{"id": "divine_shield", "duration": 3}]}):
+            for held_by in ("stunned", "cyclone"):
+                _match, paladin, lines = defend("rogue", _DEF_PASS, "paladin", "divine_shield", held_by, order)
+                assert _has_effect(paladin, "divine_shield") and _has_effect(paladin, held_by), f"{held_by}, order {order}: {lines}"
 
         # A defensive that crowd control stops protects nobody. The data decides which ones it stops.
         for allowed in (False, True):
