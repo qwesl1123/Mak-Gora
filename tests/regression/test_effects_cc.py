@@ -452,6 +452,49 @@ def scenario_typhoon_respects_protection_and_redirect() -> bool:
     return True
 
 
+def scenario_immunity_cast_while_stunned_beats_new_control() -> bool:
+    def defend(attacker_class: str, harmful: str, defender_class: str, defensive: str, held_by: str, order: int) -> tuple[Any, list[str]]:
+        match = make_match(*(attacker_class, defender_class)[::order], seed=123)
+        attacker, defender = _player_states(match)[::order]
+        if attacker_class == "druid":
+            effects.apply_form(attacker, "moonkin_form")
+        if harmful == "capacitor_totem":  # Goes off next turn, before any action.
+            submit_turn(match, *(harmful, _DEF_PASS)[::order])
+        effects.remove_stealth(attacker)
+        defender.res.hp = 40
+        effects.apply_effect_by_id(defender, held_by, overrides={"duration": 3})
+        submit_turn(match, *(_DEF_PASS if harmful == "capacitor_totem" else harmful, defensive)[::order])
+        return defender, _turn_lines(match, match.turn)
+
+    def outcome(ps: Any) -> tuple[Any, ...]:
+        return ps.res.hp, ps.res.mp, dict(ps.cooldowns), [(fx["id"], fx["duration"]) for fx in ps.effects]
+
+    casts = (
+        ("rogue", "kidney_shot"), ("warlock", "fear"), ("priest", "psychic_scream"), ("mage", "ring_of_ice"),
+        ("druid", "typhoon"), ("priest", "mindgames"), ("shaman", "capacitor_totem"),
+    )
+    # The outcome never depends on who is player 1.
+    for order in (1, -1):
+        for defender_class, immunity in (("mage", "iceblock"), ("paladin", "divine_shield"), ("warlock", "unending_resolve")):
+            for held_by in ("stunned", "feared", "ring_of_ice_freeze"):
+                for attacker_class, harmful in casts:
+                    where = f"{harmful} into {immunity} while {held_by}, attacker is player {1 if order == 1 else 2}"
+                    # The turn ends as if the enemy had passed, so the first control also keeps its duration.
+                    expected, _lines = defend(attacker_class, _DEF_PASS, defender_class, immunity, held_by, order)
+                    defender, lines = defend(attacker_class, harmful, defender_class, immunity, held_by, order)
+                    assert defender.cooldowns.get(immunity) and _has_effect(defender, held_by), where
+                    assert outcome(defender) == outcome(expected), f"{where}: {outcome(defender)} instead of {outcome(expected)}"
+                    assert harmful == "capacitor_totem" or any("mmune!" in line for line in lines), f"{where}: {lines}"
+
+        # A defensive that crowd control stops protects nobody. The data decides which ones it stops.
+        for allowed in (False, True):
+            with patch.dict(ABILITIES["turtle"], {"allow_while_crowd_control": allowed}):
+                hunter, lines = defend("rogue", "kidney_shot", "hunter", "turtle", "stunned", order)
+            stuns = sum(1 for fx in hunter.effects if fx["id"] == "stunned")
+            assert (_has_effect(hunter, "aspect_of_turtle"), stuns) == ((True, 1) if allowed else (False, 2)), f"order {order}: {lines}"
+    return True
+
+
 def scenario_debuffs_miss_a_same_turn_dodge() -> bool:
     debuffs = (("druid", "typhoon", "Typhoon"), ("priest", "mindgames", "Mindgames"))
     dodges = (

@@ -379,6 +379,7 @@ from .test_pets import (
 from .test_effects_cc import (
     scenario_cloak_of_shadows_interactions,
     scenario_cloak_goes_off_through_a_same_turn_stun,
+    scenario_immunity_cast_while_stunned_beats_new_control,
     scenario_protection_reads_flags_not_effect_names,
     scenario_stealth_priority_over_stun,
     scenario_immunity_priority_over_stuns,
@@ -695,6 +696,7 @@ SCENARIOS = [
     scenario_mass_dispel_can_remove_pain_suppression_and_devouring_plague,
     scenario_cloak_of_shadows_interactions,
     scenario_cloak_goes_off_through_a_same_turn_stun,
+    scenario_immunity_cast_while_stunned_beats_new_control,
     scenario_protection_reads_flags_not_effect_names,
     scenario_shield_of_vengeance_duration_counts_current_turn,
     scenario_shield_of_vengeance_ordinary_cascade_p1_first,

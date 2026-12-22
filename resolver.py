@@ -4160,8 +4160,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         ability = ctx.get("ability")
         if not ability or not ability.get("priority_defensive"):
             return
-        if turn_ctx.start_of_turn_cant_act.get(actor_sid, False):
-            return
+        # A cast that crowd control stops is resolved by now. One that gets here
+        # despite it, such as Ice Block, still protects before anything lands.
         actor = match.state[actor_sid]
         pre_applied: dict[str, str] = {}
         for entry in ability.get("self_effects", []) or []:
