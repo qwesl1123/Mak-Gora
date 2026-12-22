@@ -2393,7 +2393,9 @@ def trigger_on_hit_passives(
 
         if passive_type == "burn":
             burn_value = int(passive.get("value", 0) or 0)
-            if burn_value > 0:
+            # The hit may land on an immune target for zero damage. The burn is
+            # its own magical effect, so it needs its own protection check.
+            if burn_value > 0 and not harmful_effect_block(target, build_effect("burn")):
                 apply_burn(
                     target,
                     value=burn_value,

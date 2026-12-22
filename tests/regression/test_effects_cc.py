@@ -266,6 +266,42 @@ def scenario_area_attack_that_misses_carries_no_on_hit_effects() -> bool:
     return True
 
 
+def scenario_weapon_burn_respects_protection() -> bool:
+    wand = {"weapon": "wand_of_fire"}
+    for defender, guard, burns in (
+        ("paladin", "divine_shield", False),
+        ("mage", "iceblock", False),
+        ("rogue", "cloak", False),
+        ("hunter", "turtle", False),
+        ("warlock", "unending_resolve", False),
+        ("druid", "barkskin", True),  # Only reduces damage.
+        ("mage", _DEF_PASS, True),
+    ):
+        match = make_match("warrior", defender, p1_items=wand, seed=123)
+        attacker, target = _player_states(match)
+        attacker.stats["acc"] = 1000
+        submit_turn(match, "basic_attack", guard)
+        scorched = any("scorches the target" in line for line in _turn_lines(match, 1))
+        assert _has_effect(target, "burn") is burns, f"{guard}: burn should {'land' if burns else 'be blocked'}"
+        assert scorched is burns, f"{guard}: the log should agree with the burn"
+        if burns:
+            continue
+        # Nothing was left behind to tick once the protection runs out.
+        hp_after_hit = target.res.hp
+        run_turns(match, [(_DEF_PASS, _DEF_PASS)] * 3)
+        assert target.res.hp >= hp_after_hit, f"{guard}: a blocked burn should never tick"
+
+    # An existing burn is not refreshed through immunity either.
+    match = make_match("warrior", "paladin", p1_items=wand, seed=123)
+    attacker, paladin = _player_states(match)
+    attacker.stats["acc"] = 1000
+    effects.apply_burn(paladin, value=2, source_item="Wand of Fire", duration=2, source_sid=attacker.sid)
+    submit_turn(match, "basic_attack", "divine_shield")
+    submit_turn(match, _DEF_PASS, _DEF_PASS)
+    assert not _has_effect(paladin, "burn"), "Hitting an immune champion should not extend an old burn"
+    return True
+
+
 def scenario_iceblock_blocks_same_turn_stun_and_next_turn_attack() -> bool:
     match = make_match("rogue", "mage", seed=123)
     submit_turn(match, "kidney_shot", "iceblock")
