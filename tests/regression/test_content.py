@@ -32,6 +32,10 @@ def _positive(path, value):
     )
 
 
+def _flag(path, value):
+    assert type(value) is bool, f"{path}: expected a boolean, got {value!r}"
+
+
 def _ref(path, value, choices):
     assert isinstance(value, str) and value in choices, f"{path}: unknown identifier {value!r}"
 
@@ -162,8 +166,19 @@ def _check_ability(path, data):
         _effect_fields(sub, entry)
         if field == "dot":
             _ref(f"{sub}.id", entry.get("id"), EFFECT_TEMPLATES)
+            assert EFFECT_TEMPLATES[entry["id"]].get("category") == "dot", f"{sub}.id: not a DoT effect"
+            _integer(f"{sub}.duration", entry.get("duration"), 1)
+            if "tick_damage" in entry:
+                _integer(f"{sub}.tick_damage", entry["tick_damage"], 1)
+            _flag(f"{sub}.skip_first_tick", entry.get("skip_first_tick", False))
+            formula = entry if resolver.ability_has_direct_damage(data) else data
+            assert formula.get("scaling") or {"tick_damage", "from_dealt_damage"} & set(entry), (
+                f"{sub}: no tick damage formula"
+            )
         if "effect_id" in entry:
             _ref(f"{sub}.effect_id", entry.get("effect_id"), EFFECT_TEMPLATES)
+    _flag(f"{path}.reject_if_active", data.get("reject_if_active", False))
+    assert "dot" in data or not data.get("reject_if_active"), f"{path}.reject_if_active: requires a dot"
 
     for field in ("self_effects", "target_effects", "on_hit_effects", "stealth_on_hit_effects",
                   "self_effects_on_hit", "target_effects_on_hit"):
@@ -260,7 +275,7 @@ def _check_pet(path, data):
                 f"{sub}.effect_id: an effect on enemies must be marked harmful"
             )
         for flag in ("allow_while_crowd_control", "consumes_self"):
-            assert type(special.get(flag, False)) is bool, f"{sub}.{flag}: expected a boolean"
+            _flag(f"{sub}.{flag}", special.get(flag, False))
         if "charge_turns" in special:
             _integer(f"{sub}.charge_turns", special["charge_turns"], 1)
             assert pre_action, f"{sub}.charge_turns: requires pre_action timing"
@@ -296,6 +311,10 @@ def _check_record(table, key, data):
             ))
             assert "duration" in data or effects.is_permanent(data), f"{path}.duration: required"
             _effect_fields(path, data)
+            _flag(f"{path}.ignore_mitigation", data.get("ignore_mitigation", False))
+            if "tick_ramp" in data:
+                for field in ("step", "max"):
+                    _integer(f"{path}.tick_ramp.{field}", data["tick_ramp"].get(field), 1)
         elif table == "ITEMS":
             _check_item(path, key, data)
         elif table == "PETS":
@@ -382,7 +401,12 @@ def scenario_malformed_content_diagnostics():
         ("ABILITIES", ABILITIES, "fireball", {"target_mode": "invalid"}, "target_mode"),
         ("ABILITIES", ABILITIES, "fireball", {"on_hit_effects": [{"id": "absent"}]}, "on_hit_effects[0].id"),
         ("ABILITIES", ABILITIES, "fireball", {"dice": {"type": "d0"}}, "dice.type"),
+        ("ABILITIES", ABILITIES, "agony", {"dot": {"id": "stunned", "duration": 1}}, "dot.id"),
+        ("ABILITIES", ABILITIES, "agony", {"dot": {"id": "agony"}}, "dot.duration"),
+        ("ABILITIES", ABILITIES, "agony", {"dot": {"id": "agony", "duration": 10}}, "dot"),
+        ("ABILITIES", ABILITIES, "fireball", {"reject_if_active": True}, "reject_if_active"),
         ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "agony", {"duration": -1}, "duration"),
+        ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "agony", {"tick_ramp": {"step": 1}}, "tick_ramp.max"),
         ("ITEMS", ITEMS, "rage_crystal", {"passive": {"type": "missing"}}, "passive[0].type"),
         ("PETS", PETS, "imp", {"behavior_id": "missing"}, "behavior_id"),
         ("PETS", PETS, "imp", {"behavior_id": "charge_special", "behavior": "charge_special"}, "behavior_id"),

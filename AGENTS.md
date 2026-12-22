@@ -691,6 +691,14 @@ unless the object type is explicit and constrained.
 * An area effect asks once per target, so a protected champion never shields their pets.
 * A control ability that stops its target from acting still lands on the turn a dodge is cast, and denies the dodge.
 
+## Damage-over-time data
+
+`ability["dot"]` describes a DoT, so never branch on a DoT's ID. `effects.apply_ability_dot()` puts it on a champion or pet and `effects.advance_dot_tick()` moves it by one turn:
+
+* An ability without direct damage is only its DoT. It rolls the tick from its own `dice` and `scaling`, or uses a flat `dot.tick_damage`. A DoT attached to a hit keeps its formula inside `dot`.
+* `skip_first_tick` starts the ticks on the next turn without losing one, and `log` replaces the "applies" text. `reject_if_active` on the ability refuses a recast while the DoT runs.
+* On the effect template, `tick_ramp` (`step`, `max`) raises every tick, `ignore_mitigation` skips all mitigation and `lifesteal_pct` heals the caster.
+
 ## Pets, totems, redirects, and AoE
 
 Pets and totems are gameplay entities, but they do not automatically inherit all player item passives.

@@ -217,7 +217,8 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "subschool": "shadow",
         "dispellable": False,
         "tick_damage": 1,
-        "dot_mode": "ramp",
+        "tick_ramp": {"step": 1, "max": 10},
+        "ignore_mitigation": True,
         "tags": ["dot"],
         "resolution_layer": "end_of_turn",
     },
@@ -2180,6 +2181,35 @@ def refresh_dot_effect(
     return False
 
 
+def apply_ability_dot(target: Any, ability: Mapping[str, Any], *, tick_damage: int, source_sid: str) -> bool:
+    """Put the DoT described by ``ability["dot"]`` on a champion or pet.
+
+    Returns True when it refreshed a copy that was already running.
+    """
+    dot = ability["dot"]
+    dot_id = dot["id"]
+    template = effect_template(dot_id)
+    school = normalize_school(dot.get("school") or ability.get("school") or template.get("school") or "magical")
+    subschool = dot.get("subschool") or ability.get("subschool") or template.get("subschool")
+    fields = {
+        "duration": int(dot["duration"]),
+        "tick_damage": int(tick_damage),
+        "source_sid": source_sid,
+        "school": school,
+        "subschool": subschool if school == "magical" else None,
+    }
+    refreshed = refresh_dot_effect(target, dot_id, **fields)
+    if not refreshed:
+        if dot.get("skip_first_tick"):
+            # The skipped cast turn uses up a turn of duration, not one of the ticks.
+            fields.update(skip_first_tick=True, duration=fields["duration"] + 1)
+        apply_effect_by_id(target, dot_id, overrides=fields)
+    # Ability DoTs are player-produced. Pet upkeep uses this marker to avoid
+    # inferring eligibility from a pet owner's state.
+    get_effect(target, dot_id)["mindgames_player_produced"] = True
+    return refreshed
+
+
 def add_absorb(
     ps: PlayerState,
     amount: int,
@@ -2942,33 +2972,39 @@ def apply_player_hp_sacrifice(
     return actual_cost
 
 
+def advance_dot_tick(effect: Dict[str, Any]) -> int:
+    """Advance one DoT on a champion or pet by one end of turn and return its raw damage.
+
+    Call it even when the target is immune: the skipped first tick and the
+    ramp keep moving, only the damage is lost.
+    """
+    if effect.get("skip_first_tick"):
+        effect["skip_first_tick"] = False
+        return 0
+    raw_damage = max(0, int(effect.get("tick_damage", effect.get("value", 0)) or 0))
+    ramp = effect.get("tick_ramp")
+    if ramp:
+        effect["tick_damage"] = min(int(ramp["max"]), raw_damage + int(ramp["step"]))
+    return raw_damage
+
+
 def tick_dots(ps: PlayerState, log: List[str], label: str) -> list[dict[str, Any]]:
     """Advance scheduled DoTs and queue only eligible damage for the resolver."""
     immune_all = is_immune_all(ps)
     damage_sources: list[dict[str, Any]] = []
     for effect in ps.effects:
-        effect_id = effect.get("id")
         effect_type = effect.get("type")
         category = effect.get("category")
         if effect_type != "burn" and category != "dot":
             continue
 
-        if effect.get("skip_first_tick"):
-            effect["skip_first_tick"] = False
-            continue
-
-        if effect_id == "agony":
-            raw_damage = max(0, int(effect.get("tick_damage", 1) or 1))
-            effect["tick_damage"] = min(10, raw_damage + 1)
-        else:
-            raw_damage = max(0, int(effect.get("tick_damage", effect.get("value", 0)) or 0))
-
+        raw_damage = advance_dot_tick(effect)
         # Immunity suppresses the packet after the scheduled skip or ramp advances.
         if immune_all or raw_damage <= 0:
             continue
 
         school = normalize_school(effect.get("school") or "physical") or "physical"
-        if effect_id == "agony":
+        if effect.get("ignore_mitigation"):
             reduced = raw_damage
         else:
             reduced = mitigate_damage(
@@ -3163,7 +3199,7 @@ def end_of_turn_pet(pet, log: List[str], label: str) -> dict[str, Any]:
     overhealing_done = 0
     for effect in pet.effects:
         if effect.get("category") == "dot":
-            raw_damage = max(0, int(effect.get("tick_damage", effect.get("value", 0)) or 0))
+            raw_damage = advance_dot_tick(effect)
             if raw_damage > 0:
                 damage_source = {
                     "source_sid": effect.get("source_sid"),
@@ -3175,6 +3211,9 @@ def end_of_turn_pet(pet, log: List[str], label: str) -> dict[str, Any]:
                     "effect_name": effect.get("name", "DoT"),
                     "school": effect.get("school", "magical"),
                     "subschool": effect.get("subschool"),
+                    "lifesteal_pct": float(effect.get("lifesteal_pct", 0) or 0),
+                    # Pet packets are mitigated once, when the resolver applies them.
+                    "ignore_mitigation": bool(effect.get("ignore_mitigation")),
                 }
                 if effect.get("mindgames_player_produced"):
                     damage_source["mindgames_player_produced"] = True

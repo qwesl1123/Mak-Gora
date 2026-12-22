@@ -136,7 +136,7 @@ from .effects import (
     absorb_total,
     build_effect,
     dispel_effects,
-    refresh_dot_effect,
+    apply_ability_dot,
     tick_player_effects,
     FORM_EFFECT_IDS,
     current_form_id,
@@ -1792,6 +1792,17 @@ def consume_next_offense_empowerments(
         remove_effect(actor, snapshot.effect_id)
 
 
+def dot_tick_damage(actor: PlayerState, formula: Mapping[str, Any], rng: Any, multiplier: float) -> int:
+    """Return a DoT's tick: a flat ``tick_damage``, or dice plus Attack or Intellect scaling."""
+    raw = int(formula.get("tick_damage", 0))
+    dice_type = (formula.get("dice") or {}).get("type")
+    if dice_type:
+        raw += roll(dice_type, rng)
+    for stat, scale in (formula.get("scaling") or {}).items():
+        raw = base_damage(modify_stat(actor, stat, actor.stats.get(stat, 0)), scale, raw)
+    return max(1, int(raw * multiplier))
+
+
 def resolve_accuracy_stage(
     *,
     rng: Any,
@@ -1931,6 +1942,34 @@ def resolve_end_of_turn_stage(
         while trigger_shield_of_vengeance_explosion(owner_sid, enemy_sid):
             owner_sid, enemy_sid = enemy_sid, owner_sid
 
+    def credit_dot_tick(source_sid: str, source: Mapping[str, Any], damage: int) -> None:
+        """Credit the HP a tick really took from a champion or pet, then its lifesteal."""
+        if damage <= 0:
+            return
+        totals = combat_totals_entry(match.combat_totals, source_sid)
+        totals["damage"] += damage
+        lifesteal_pct = float(source.get("lifesteal_pct", 0) or 0)
+        if lifesteal_pct > 0 and source_sid in match.state:
+            healer = match.state[source_sid]
+            heal_value = int(damage * lifesteal_pct)
+            effect_id = source.get("effect_id")
+            source_name = effect_name(effect_id) if effect_id else "DoT"
+            healing_result = resolve_player_produced_healing(
+                healer,
+                healer,
+                heal_value,
+                source_name=source_name,
+            )
+            gained = int(healing_result.get("healing_gained", 0) or 0)
+            totals["healing"] += gained
+            totals["overhealing"] += int(
+                healing_result.get("overhealing", 0) or 0
+            )
+            if healing_result.get("twisted_by_mindgames"):
+                match.log.append(str(healing_result.get("log") or ""))
+            elif gained > 0:
+                match.log.append(f"{participant_ref(source_sid)} heals {gained} HP{healing_result.get('resource_cue', '')} from {source_name}.")
+
     # end_of_turn: pet_phase (active pet actions)
     run_pet_phase(
         match,
@@ -1959,32 +1998,7 @@ def resolve_end_of_turn_stage(
             source_sid = source.get("source_sid")
             if not source_sid:
                 continue
-            damage = resolve_dot_tick(source_sid, sid, source)
-            if damage <= 0:
-                continue
-            totals = combat_totals_entry(match.combat_totals, source_sid)
-            totals["damage"] += damage
-            lifesteal_pct = float(source.get("lifesteal_pct", 0) or 0)
-            if lifesteal_pct > 0 and source_sid in match.state:
-                healer = match.state[source_sid]
-                heal_value = int(damage * lifesteal_pct)
-                effect_id = source.get("effect_id")
-                source_name = effect_name(effect_id) if effect_id else "DoT"
-                healing_result = resolve_player_produced_healing(
-                    healer,
-                    healer,
-                    heal_value,
-                    source_name=source_name,
-                )
-                gained = int(healing_result.get("healing_gained", 0) or 0)
-                totals["healing"] += gained
-                totals["overhealing"] += int(
-                    healing_result.get("overhealing", 0) or 0
-                )
-                if healing_result.get("twisted_by_mindgames"):
-                    match.log.append(str(healing_result.get("log") or ""))
-                elif gained > 0:
-                    match.log.append(f"{participant_ref(source_sid)} heals {gained} HP{healing_result.get('resource_cue', '')} from {source_name}.")
+            credit_dot_tick(source_sid, source, resolve_dot_tick(source_sid, sid, source))
 
         # Marked player HoTs are collected by effects.end_of_turn() but applied
         # here, after every incoming champion DoT packet and its damage-derived
@@ -2056,6 +2070,7 @@ def resolve_end_of_turn_stage(
                     school=source.get("school") or "magical",
                     subschool=source.get("subschool"),
                     allow_redirect=False,
+                    resolve_non_player_mitigation=not source.get("ignore_mitigation"),
                     source_kind=source_kind,
                 )
                 damage = int(dealt.get("hp_damage", 0) or 0)
@@ -2064,8 +2079,7 @@ def resolve_end_of_turn_stage(
                 )
                 if damage > 0:
                     match.log.append(f"{pet_label} suffers {damage_phrase(damage, dealt)} from {source.get('effect_name') or 'DoT'}.")
-                    totals = combat_totals_entry(match.combat_totals, source_sid)
-                    totals["damage"] += damage
+                    credit_dot_tick(source_sid, source, damage)
                 elif converted_healing > 0:
                     match.log.append(
                         f"{pet_target_label} suffers {damage_phrase(converted_healing, dealt)} "
@@ -2480,8 +2494,8 @@ def ability_selection_error(
     if ability.get("requires_circle") and not has_circle(actor):
         return "Demonic Circle is required."
 
-    if ability_id == "agony" and has_effect(target, "agony"):
-        return "Agony is not stackable."
+    if ability.get("reject_if_active") and has_effect(target, ability["dot"]["id"]):
+        return f"{name} is not stackable."
 
     if ability.get("requires_active_pet") and _active_live_pet(actor) is None:
         if private:
@@ -3481,116 +3495,21 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 "extra_logs": extra_logs,
             }
 
-        if ability_id in ("corruption", "unstable_affliction"):
-            dot_template = build_effect((ability.get("dot") or {}).get("id", ""))
-            blocked_log = harmful_effect_block(target, dot_template)
+        if ability.get("dot") and not has_direct_damage:
+            # The spell is only a DoT. It deals no packet of its own, so the
+            # DoT is applied here instead of after a direct hit.
+            dot_data = ability["dot"]
+            dot_id = dot_data["id"]
+            blocked_log = harmful_effect_block(target, build_effect(dot_id))
             if blocked_log:
                 log_parts.append(blocked_log)
                 set_cooldown(actor, ability_id, ability)
                 return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
-            intellect = modify_stat(actor, "int", actor.stats.get("int", 0))
-            dice_type = str((ability.get("dice") or {}).get("type") or "d4")
-            roll_power = roll(dice_type, r)
-            scale = float((ability.get("scaling") or {}).get("int", 0.0) or 0.0)
-            dot_data = ability.get("dot", {})
-            duration = int(dot_data.get("duration", 1) or 1)
-            tick_damage = max(1, int((int(intellect * scale) + int(roll_power)) * action_passive_damage_multiplier))
-            dot_id = dot_data.get("id")
-            dot_school = normalize_school(dot_data.get("school") or ability.get("school") or "magical") or "magical"
-            dot_subschool = (dot_data.get("subschool") or ability.get("subschool")) if dot_school == "magical" else None
-            if dot_id and refresh_dot_effect(
-                target,
-                dot_id,
-                duration=duration,
-                tick_damage=tick_damage,
-                source_sid=actor.sid,
-                school=dot_school,
-                subschool=dot_subschool,
-            ):
-                log_parts.append(f"refreshes {effect_name(dot_id)}." + status_cue(target, dot_id))
-            elif dot_id:
-                apply_effect_by_id(
-                    target,
-                    dot_id,
-                    overrides={
-                        "duration": duration,
-                        "tick_damage": tick_damage,
-                        "source_sid": actor.sid,
-                        "school": dot_school,
-                        "subschool": dot_subschool,
-                    },
-                )
-                log_parts.append(f"applies {effect_name(dot_id)}." + status_cue(target, dot_id))
-            set_cooldown(actor, ability_id, ability)
-            return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
-
-        if ability_id == "agony":
-            blocked_log = harmful_effect_block(target, build_effect("agony"))
-            if blocked_log:
-                log_parts.append(blocked_log)
-                set_cooldown(actor, ability_id, ability)
-                return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
-            apply_effect_by_id(
-                target,
-                "agony",
-                overrides={
-                    "duration": 11, "tick_damage": 1, "source_sid": actor.sid,
-                    "dot_mode": "ramp", "skip_first_tick": True,
-                    "school": ability["school"], "subschool": ability["subschool"],
-                },
-            )
-            log_parts.append("inflicts Agony." + status_cue(target, "agony"))
-            set_cooldown(actor, ability_id, ability)
-            return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
-
-        if ability_id in ("vampiric_touch", "devouring_plague"):
-            dot_template = build_effect((ability.get("dot") or {}).get("id", ""))
-            blocked_log = harmful_effect_block(target, dot_template)
-            if blocked_log:
-                log_parts.append(blocked_log)
-                set_cooldown(actor, ability_id, ability)
-                return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
-            intellect = modify_stat(actor, "int", actor.stats.get("int", 0))
-            dice_type = str((ability.get("dice") or {}).get("type") or "d4")
-            roll_power = roll(dice_type, r)
-            scale = float((ability.get("scaling") or {}).get("int", 0.0) or 0.0)
-            dot_data = ability.get("dot", {})
-            duration = int(dot_data.get("duration", 1) or 1)
-            tick_damage = max(1, int((int(intellect * scale) + int(roll_power)) * action_passive_damage_multiplier))
-            dot_id = dot_data.get("id")
-            dot_template = effect_template(dot_id) if dot_id else {}
-            lifesteal_pct = float(dot_template.get("lifesteal_pct", 0) or 0)
-            dispellable = bool(dot_template.get("dispellable", False))
-            dot_school = normalize_school(dot_data.get("school") or ability.get("school") or dot_template.get("school") or "magical") or "magical"
-            dot_subschool = (
-                dot_data.get("subschool") or ability.get("subschool") or dot_template.get("subschool")
-            ) if dot_school == "magical" else None
-            if dot_id and refresh_dot_effect(
-                target,
-                dot_id,
-                duration=duration,
-                tick_damage=tick_damage,
-                source_sid=actor.sid,
-                school=dot_school,
-                subschool=dot_subschool,
-            ):
-                for fx in target.effects:
-                    if fx.get("id") == dot_id:
-                        fx["lifesteal_pct"] = lifesteal_pct
-                        fx["dispellable"] = dispellable
-                        break
-                log_parts.append(f"refreshes {effect_name(dot_id)}." + status_cue(target, dot_id))
-            elif dot_id:
-                apply_effect_by_id(target, dot_id, overrides={
-                    "duration": duration,
-                    "tick_damage": tick_damage,
-                    "source_sid": actor.sid,
-                    "school": dot_school,
-                    "subschool": dot_subschool,
-                    "dispellable": dispellable,
-                    "lifesteal_pct": lifesteal_pct,
-                })
-                log_parts.append(f"applies {effect_name(dot_id)}." + status_cue(target, dot_id))
+            formula = dot_data if "tick_damage" in dot_data else ability
+            tick_damage = dot_tick_damage(actor, formula, r, action_passive_damage_multiplier)
+            refreshed = apply_ability_dot(target, ability, tick_damage=tick_damage, source_sid=actor.sid)
+            verb = "refreshes" if refreshed else "applies"
+            log_parts.append((dot_data.get("log") or f"{verb} {effect_name(dot_id)}.") + status_cue(target, dot_id))
             if ability.get("consume_effect"):
                 remove_effect(actor, ability["consume_effect"])
                 log_parts[0] += status_cue(actor, ability["consume_effect"])
@@ -5195,62 +5114,16 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         trigger_total = int(damage_data.get("hp_damage", 0) or 0) + int(damage_data.get("mindgames_healing", 0) or 0)
         if trigger_total <= 0:
             return
-        actor = match.state[actor_sid]
         target = target_entity or match.state[target_sid]
-        dot_id = dot_data.get("id")
-        duration = int(dot_data.get("duration", 1) or 1)
-        dot_template = effect_template(dot_id) if dot_id else {}
-        school = normalize_school(dot_data.get("school") or ability.get("school") or dot_template.get("school") or "magical") or "magical"
-        subschool = (
-            dot_data.get("subschool")
-            or ability.get("subschool")
-            or dot_template.get("subschool")
-        ) if school == "magical" else None
+        dot_id = dot_data["id"]
         if dot_data.get("from_dealt_damage"):
-            tick_damage = max(1, int(trigger_total // max(1, duration)))
+            tick_damage = max(1, trigger_total // int(dot_data["duration"]))
         else:
-            dot_scaling = dot_data.get("scaling", {}) or {}
-            dot_dice = dot_data.get("dice", {}) or {}
-            dot_roll = roll(dot_dice.get("type", "d0"), r) if dot_dice.get("type") else 0
-            if "atk" in dot_scaling:
-                tick_damage = base_damage(
-                    modify_stat(actor, "atk", actor.stats.get("atk", 0)),
-                    dot_scaling["atk"],
-                    dot_roll,
-                )
-            elif "int" in dot_scaling:
-                tick_damage = base_damage(
-                    modify_stat(actor, "int", actor.stats.get("int", 0)),
-                    dot_scaling["int"],
-                    dot_roll,
-                )
-            else:
-                tick_damage = int(dot_data.get("tick_damage", 0) or 0)
-            tick_damage = max(1, int(tick_damage * float(result.get("passive_damage_multiplier", 1.0) or 1.0)))
-        refreshed = False
-        if dot_id and refresh_dot_effect(
-            target,
-            dot_id,
-            duration=duration,
-            tick_damage=tick_damage,
-            source_sid=actor_sid,
-            school=school,
-            subschool=subschool,
-        ):
-            refreshed = True
-        elif dot_id:
-            apply_effect_by_id(
-                target,
-                dot_id,
-                overrides={"duration": duration, "tick_damage": tick_damage, "source_sid": actor_sid, "school": school, "subschool": subschool},
+            tick_damage = dot_tick_damage(
+                match.state[actor_sid], dot_data, r, float(result.get("passive_damage_multiplier", 1.0) or 1.0)
             )
-        if not dot_id:
-            return
+        refreshed = apply_ability_dot(target, ability, tick_damage=tick_damage, source_sid=actor_sid)
         applied_dot = get_effect(target, dot_id)
-        if applied_dot is not None:
-            # Attached action DoTs are player-produced. Pet upkeep uses this
-            # marker to avoid inferring eligibility from a pet owner's state.
-            applied_dot["mindgames_player_produced"] = True
         cue = status_cue(target, dot_id)
         resolved_target_label = _entity_log_label(target)
         if dot_id == "dragon_roar_bleed":

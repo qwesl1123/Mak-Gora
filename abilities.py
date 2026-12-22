@@ -775,7 +775,7 @@ ABILITIES = {
         "subschool": "shadow",
         "cooldown": 20,
         "classes": ["warlock"],
-        "dot": {"id": "agony", "duration": 10},
+        "dot": {"id": "agony", "duration": 10, "tick_damage": 1, "skip_first_tick": True, "log": "inflicts Agony."},
         "reject_if_active": True,
     },
     "dark_pact": {
