@@ -610,6 +610,8 @@ Preserve existing duration semantics.
 
 Current-turn application, expiry timing, cooldown ticking, and crowd-control duration behavior are gameplay-sensitive. Do not change them incidentally.
 
+Copies of a non-stacking effect run side by side, and each expires on its own. `on_reapply: "refresh"` on the template makes a new application replace the running copy instead, which absorbs always do. `persists_until_consumed` stops the duration from ticking.
+
 When modifying effect duration behavior, add regression tests for:
 
 * same-turn application

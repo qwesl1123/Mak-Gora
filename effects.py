@@ -250,6 +250,8 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "type": "status",
         "name": "Demonic Circle",
         "duration": 999,
+        "persists_until_consumed": True,
+        "on_reapply": "refresh",
         "flags": {"demonic_circle": True},
         "resolution_layer": "pre_action_state",
     },
@@ -310,6 +312,7 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "type": "stealth",
         "name": "Stealth",
         "duration": 3,
+        "on_reapply": "refresh",
         "dispellable": True,
         "school": "magical",
         "flags": {"stealthed": True},
@@ -1570,7 +1573,6 @@ def is_permanent(effect: Dict[str, Any]) -> bool:
     """Effects we do not tick down with durations (until you add cleanse/removal)."""
     return (
         effect.get("type") == "item_passive"
-        or effect.get("id") == "demonic_circle"
         or bool(effect.get("persists_until_consumed"))
     )
 
@@ -1591,20 +1593,21 @@ def tick_durations(effects: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def tick_player_effects(ps: PlayerState) -> None:
-    """Tick effect durations while ensuring expiry goes through remove_effect()."""
-    expired_ids: List[str] = []
+    """Tick effect durations. Each copy of an effect expires on its own."""
+    expired: List[Dict[str, Any]] = []
     for effect in list(ps.effects):
         if is_permanent(effect):
             continue
         next_duration = int(effect.get("duration", 0) or 0) - 1
         if next_duration > 0:
             effect["duration"] = next_duration
-            continue
-        effect_id = effect.get("id")
-        if effect_id:
-            expired_ids.append(effect_id)
-    for effect_id in expired_ids:
-        remove_effect(ps, effect_id)
+        elif effect.get("id"):
+            expired.append(effect)
+    for effect in expired:
+        ps.effects = [other for other in ps.effects if other is not effect]
+        if not has_effect(ps, effect["id"]):
+            # The last copy takes its absorb layer with it.
+            remove_effect(ps, effect["id"])
 
 
 def build_effect(effect_id: str, overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -1723,7 +1726,7 @@ def apply_effect_by_id(
             target.effects.append(effect)
             granted_new_stack = effect_stack_count(effect) > 0
     else:
-        if effect.get("category") == "absorb":
+        if effect.get("category") == "absorb" or effect.get("on_reapply") == "refresh":
             remove_effect(target, effect_id)
         target.effects.append(effect)
         granted_new_stack = True

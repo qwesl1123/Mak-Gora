@@ -312,6 +312,10 @@ def _check_record(table, key, data):
             assert "duration" in data or effects.is_permanent(data), f"{path}.duration: required"
             _effect_fields(path, data)
             _flag(f"{path}.ignore_mitigation", data.get("ignore_mitigation", False))
+            _flag(f"{path}.persists_until_consumed", data.get("persists_until_consumed", False))
+            if "on_reapply" in data:
+                _ref(f"{path}.on_reapply", data["on_reapply"], ("refresh",))
+                assert not effects.is_effect_stackable(data), f"{path}.on_reapply: stacks already share one copy"
             if "tick_ramp" in data:
                 for field in ("step", "max"):
                     _integer(f"{path}.tick_ramp.{field}", data["tick_ramp"].get(field), 1)
@@ -407,6 +411,7 @@ def scenario_malformed_content_diagnostics():
         ("ABILITIES", ABILITIES, "fireball", {"reject_if_active": True}, "reject_if_active"),
         ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "agony", {"duration": -1}, "duration"),
         ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "agony", {"tick_ramp": {"step": 1}}, "tick_ramp.max"),
+        ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "stealth", {"on_reapply": "extend"}, "on_reapply"),
         ("ITEMS", ITEMS, "rage_crystal", {"passive": {"type": "missing"}}, "passive[0].type"),
         ("PETS", PETS, "imp", {"behavior_id": "missing"}, "behavior_id"),
         ("PETS", PETS, "imp", {"behavior_id": "charge_special", "behavior": "charge_special"}, "behavior_id"),

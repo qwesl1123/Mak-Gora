@@ -688,6 +688,60 @@ def scenario_break_on_damage_cc_no_damage_turn_preserves_lockout() -> bool:
     return True
 
 
+def scenario_vanish_always_lasts_three_turns() -> bool:
+    # The Rogue opens in a 3-turn Stealth, so an early Vanish overlaps it.
+    for cast_turn in (1, 2, 3, 4):
+        match = make_match("rogue", "warrior", seed=123)
+        rogue, warrior = _player_states(match)
+        warrior.stats["acc"] = 1000
+        rogue.res.hp = 20
+        run_turns(match, [(_DEF_PASS, _DEF_PASS)] * (cast_turn - 1))
+        for left in (2, 1, 0):
+            submit_turn(match, "vanish" if left == 2 else _DEF_PASS, "basic_attack")
+            assert [fx["duration"] for fx in rogue.effects if fx["id"] == "stealth"] == ([left] if left else []), f"Vanish on turn {cast_turn}"
+            assert any("Target is stealthed — Miss!" in line for line in _turn_lines(match, match.turn)), f"Vanish on turn {cast_turn}"
+        assert rogue.res.hp == 20 + 3 * 15, f"Vanish on turn {cast_turn} should heal on each of its turns"
+        submit_turn(match, _DEF_PASS, "basic_attack")
+        assert rogue.res.hp < 20 + 3 * 15, "The Rogue should be exposed again once Vanish ends"
+
+    # Damage that breaks Stealth leaves no older copy behind.
+    match = make_match("rogue", "warrior", seed=123)
+    rogue, warrior = _player_states(match)
+    warrior.res.rage = warrior.res.rage_max
+    submit_turn(match, "vanish", _DEF_PASS)
+    submit_turn(match, _DEF_PASS, "dragon_roar")
+    assert not _has_effect(rogue, "stealth"), "Dragon Roar should still break a refreshed Stealth"
+    return True
+
+
+def scenario_effect_copies_expire_on_their_own() -> bool:
+    # A short stun landing on a longer one must not end it early.
+    match = make_match("rogue", "warrior", seed=123)
+    _rogue, warrior = _player_states(match)
+    for duration in (3, 1):
+        effects.apply_effect_by_id(warrior, "stunned", overrides={"duration": duration})
+    for turn, stunned in ((1, True), (2, True), (3, True), (4, False)):
+        submit_turn(match, _DEF_PASS, "basic_attack")
+        denied = any("is stunned and cannot act" in line for line in _turn_lines(match, turn))
+        assert denied is stunned, f"turn {turn}: the longer stun should run its full length and no further"
+
+    # Damage still breaks every copy at once.
+    match = make_match("rogue", "warrior", seed=123)
+    rogue, warrior = _player_states(match)
+    rogue.stats["acc"] = 1000
+    for duration in (4, 2):
+        effects.apply_effect_by_id(warrior, "feared", overrides={"duration": duration})
+    submit_turn(match, "basic_attack", _DEF_PASS)
+    assert not _has_effect(warrior, "feared"), "A hit should break both fears"
+
+    # A recast Demonic Circle replaces the old one and never runs out.
+    match = make_match("warlock", "warrior", seed=123)
+    warlock, _warrior = _player_states(match)
+    run_turns(match, [("demonic_circle", _DEF_PASS)] * 3)
+    assert [fx["duration"] for fx in warlock.effects if fx["id"] == "demonic_circle"] == [999]
+    return True
+
+
 def scenario_break_on_damage_cc_dot_tick_breaks() -> bool:
     for effect_id, effect_name, _ in _BREAK_ON_DAMAGE_CC_CASES:
         match = make_match("hunter", "warrior", seed=123)
