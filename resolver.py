@@ -109,6 +109,7 @@ from .effects import (
     end_of_turn,
     end_of_turn_pet,
     apply_effect_by_id,
+    resource_cue,
     status_cue,
     status_playback,
     FORM_CLEAR_EFFECT_IDS,
@@ -211,12 +212,16 @@ class DamageApplicationResult(TypedDict, total=False):
     # Per-hit results, each {"hp_damage": int, "absorbed": int,
     # "absorbed_breakdown": list} so logs can render real per-hit values.
     instances: List[Dict[str, Any]]
+    # Playback reference for the packet's actual HP/shield change, for logs that
+    # show one total. Per-hit logs use the same key on each instance.
+    resource_cue: str
     # Nominal converted damage on a Mindgames flip. Direct-DoT application uses
     # it as evidence the source hit resolved; do not rename or redefine it.
     mindgames_healing: int
     # Actual HP the flip target gained (capped at hp_max). Healing/overhealing
     # totals and flip-log wording use this, never the nominal amount.
     mindgames_healing_gained: int
+    mindgames_healing_cue: str  # playback reference for that gain
     # Entity-aware visible label for the player or pet healed by the flip.
     mindgames_healing_target_label: str
     # SID of the player the flip healed; omitted for pet recipients.
@@ -238,6 +243,7 @@ class PlayerHealingApplicationResult(TypedDict, total=False):
 
     requested_healing: int
     healing_gained: int
+    resource_cue: str  # playback reference for the actual gain
     overhealing: int
     twisted_by_mindgames: bool
     twisted_hp_damage: int
@@ -271,7 +277,7 @@ def format_mindgames_twisted_healing_log(
     prefix = (
         f"Mindgames twists {requested} healing from {source_name} into Shadow damage; "
     )
-    damage = damage_phrase(hp_damage, result["damage_data"])
+    damage = damage_phrase(hp_damage, result["damage_data"]) + result["damage_data"].get("resource_cue", "")
     if result.get("twisted_immune"):
         return f"{prefix}{recipient_label} is immune and takes {damage}."
 
@@ -337,6 +343,7 @@ def resolve_player_produced_healing(
             recipient.hp = min(int(recipient.hp_max), hp_before + requested)
             gained = max(0, int(recipient.hp) - hp_before)
         result["healing_gained"] = gained
+        result["resource_cue"] = resource_cue(recipient, hp=gained)
         result["overhealing"] = max(0, requested - gained)
         return result
 
@@ -517,7 +524,11 @@ def _apply_damage_application_stage(
             remaining, absorbed, breakdown = value, 0, []
         total_absorbed += absorbed
         total_remaining += remaining
-        instance_results.append({"absorbed": absorbed, "hp_damage": remaining, "absorbed_breakdown": breakdown})
+        instance_results.append({
+            "absorbed": absorbed, "hp_damage": remaining, "absorbed_breakdown": breakdown,
+            "resource_cue": "".join(entry.get("resource_cue", "") for entry in breakdown)
+                            + resource_cue(target_entity, hp=-remaining),
+        })
         total_breakdown.extend(breakdown)
 
     if total_remaining > 0:
@@ -635,7 +646,7 @@ def _resolve_actor_post_damage_reactions_stage(
         if healing_result.get("twisted_by_mindgames"):
             log.append(str(healing_result.get("log") or ""))
         elif gained > 0:
-            log.append(f"{participant_ref(actor_sid)} heals {gained} HP from {source_name}.")
+            log.append(f"{participant_ref(actor_sid)} heals {gained} HP{healing_result.get('resource_cue', '')} from {source_name}.")
 
     if ability_id == "death" and target.res.hp > 0 and dealt > 0:
         backlash = int(dealt * 1.0)
@@ -654,7 +665,8 @@ def _resolve_actor_post_damage_reactions_stage(
                 source_kind=DAMAGE_SOURCE_SELF,
             )
             log.append(
-                f"{participant_ref(actor_sid)} suffers {damage_phrase(backlash, backlash_result)} "
+                f"{participant_ref(actor_sid)} suffers {damage_phrase(backlash, backlash_result)}"
+                f"{backlash_result.get('resource_cue', '')} "
                 f"from the backlash of Shadow Word: Death."
                 f"{absorb_suffix(backlash_result['absorbed'], backlash_result['absorbed_breakdown'])}"
             )
@@ -676,7 +688,7 @@ def _resolve_actor_post_damage_reactions_stage(
         if healing_result.get("twisted_by_mindgames"):
             log.append(str(healing_result.get("log") or ""))
         elif gained > 0:
-            log.append(f"{participant_ref(actor_sid)} drains {gained} HP.")
+            log.append(f"{participant_ref(actor_sid)} drains {gained} HP{healing_result.get('resource_cue', '')}.")
 
     # Damage-based resource gains resolve here, after the primary hit AND every
     # queued proc / strike-again event has actually landed, so ``dealt`` reflects
@@ -1404,7 +1416,7 @@ def _handle_healthstone_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, 
     if healing_result.get("twisted_by_mindgames"):
         ctx.log_parts.append(str(healing_result.get("log") or ""))
     else:
-        ctx.log_parts.append(f"Healthstone restores {healed} HP.")
+        ctx.log_parts.append(f"Healthstone restores {healed} HP{healing_result.get('resource_cue', '')}.")
     ctx.set_cooldown(ctx.actor, ctx.ability_id, ctx.ability)
     return {
         "damage": 0,
@@ -1416,8 +1428,9 @@ def _handle_healthstone_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, 
 
 
 def _handle_innervate_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, Any]:
+    restored = ctx.actor.res.mp_max - ctx.actor.res.mp
     ctx.actor.res.mp = ctx.actor.res.mp_max
-    ctx.log_parts.append("restores their mana to full.")
+    ctx.log_parts.append("restores their mana to full." + resource_cue(ctx.actor, mp=restored))
     ctx.set_cooldown(ctx.actor, ctx.ability_id, ctx.ability)
     return {"damage": 0, "healing": 0, "log": " ".join(ctx.log_parts)}
 
@@ -1435,7 +1448,7 @@ def _handle_holy_light_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, A
     if healing_result.get("twisted_by_mindgames"):
         ctx.log_parts.append(str(healing_result.get("log") or ""))
     else:
-        ctx.log_parts.append(f"Holy Light restores {healed} HP.")
+        ctx.log_parts.append(f"Holy Light restores {healed} HP{healing_result.get('resource_cue', '')}.")
     ctx.set_cooldown(ctx.actor, ctx.ability_id, ctx.ability)
     return {
         "damage": 0,
@@ -1460,7 +1473,7 @@ def _handle_flash_heal_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, A
     if healing_result.get("twisted_by_mindgames"):
         ctx.log_parts.append(str(healing_result.get("log") or ""))
     else:
-        ctx.log_parts.append(f"Flash Heal restores {healed} HP.")
+        ctx.log_parts.append(f"Flash Heal restores {healed} HP{healing_result.get('resource_cue', '')}.")
     ctx.set_cooldown(ctx.actor, ctx.ability_id, ctx.ability)
     return {
         "damage": 0,
@@ -1483,7 +1496,7 @@ def _handle_lay_on_hands_special(ctx: SpecialAbilityHandlerContext) -> Dict[str,
     if healing_result.get("twisted_by_mindgames"):
         ctx.log_parts.append(str(healing_result.get("log") or ""))
     else:
-        ctx.log_parts.append(f"Lay on Hands restores {healed} HP, restoring health to full.")
+        ctx.log_parts.append(f"Lay on Hands restores {healed} HP{healing_result.get('resource_cue', '')}, restoring health to full.")
     _apply_cooldown_resets_on_cast(ctx.actor, ctx.ability, ctx.log_parts, ctx.reset_cooldown)
     ctx.set_cooldown(ctx.actor, ctx.ability_id, ctx.ability)
     # missing_hp always fits below hp_max (even from negative HP), so Lay on
@@ -1558,6 +1571,8 @@ def _handle_frenzied_regeneration_special(ctx: SpecialAbilityHandlerContext) -> 
     total_heal = int(ctx.actor.res.rage)
     per_tick = total_heal // 4
     ctx.actor.res.rage = 0
+    # This handler spends its variable cost outside consume_costs().
+    ctx.log_parts[0] += resource_cue(ctx.actor, rage=-total_heal)
     apply_effect_by_id(
         ctx.actor,
         "frenzied_regeneration",
@@ -1593,7 +1608,7 @@ def _handle_wild_growth_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, 
         if healing_result.get("twisted_by_mindgames"):
             ctx.log_parts.append(str(healing_result.get("log") or ""))
         else:
-            ctx.log_parts.append(f"Wild Growth heals {healing_done} HP.")
+            ctx.log_parts.append(f"Wild Growth heals {healing_done} HP{healing_result.get('resource_cue', '')}.")
     else:
         # Cyclone suppresses the healing event entirely, so there is no
         # conversion and no overhealing.
@@ -1884,13 +1899,13 @@ def resolve_end_of_turn_stage(
                 match.log.append(twisted_log)
             recovered_parts: list[str] = []
         else:
-            recovered_parts = [f"{gained} HP"]
+            recovered_parts = [f"{gained} HP{healing_result.get('resource_cue', '')}"]
         mp_recovered = int(resource_recoveries.get("mp", 0) or 0)
         energy_recovered = int(resource_recoveries.get("energy", 0) or 0)
         if mp_recovered > 0:
-            recovered_parts.append(f"{mp_recovered} Mana")
+            recovered_parts.append(f"{mp_recovered} Mana" + resource_cue(recipient, mp=mp_recovered))
         if energy_recovered > 0:
-            recovered_parts.append(f"{energy_recovered} Energy")
+            recovered_parts.append(f"{energy_recovered} Energy" + resource_cue(recipient, energy=energy_recovered))
         append_recovery_log(
             str(
                 event.get("recipient_label")
@@ -1965,7 +1980,7 @@ def resolve_end_of_turn_stage(
                 if healing_result.get("twisted_by_mindgames"):
                     match.log.append(str(healing_result.get("log") or ""))
                 elif gained > 0:
-                    match.log.append(f"{participant_ref(source_sid)} heals {gained} HP from {source_name}.")
+                    match.log.append(f"{participant_ref(source_sid)} heals {gained} HP{healing_result.get('resource_cue', '')} from {source_name}.")
 
         # Marked player HoTs are collected by effects.end_of_turn() but applied
         # here, after every incoming champion DoT packet and its damage-derived
@@ -2092,7 +2107,8 @@ def resolve_end_of_turn_stage(
                     effect_id="ancestral_guidance_shield",
                 )
                 match.log.append(
-                    f"{participant_ref(sid)} gains {guidance_absorb} absorb from Ancestral Guidance."
+                    f"{participant_ref(sid)} gains {guidance_absorb} absorb"
+                    f"{resource_cue(ps, 'ancestral_guidance_shield')} from Ancestral Guidance."
                     + status_cue(ps, "ancestral_guidance_shield")
                 )
         if absorb_total(ps) > 0:
@@ -2127,7 +2143,7 @@ def resolve_end_of_turn_stage(
                         healing_result.get("overhealing", 0) or 0
                     )
                     if gained > 0:
-                        match.log.append(f"{participant_ref(sid)} restores {gained} HP from Ancestral Knowledge.")
+                        match.log.append(f"{participant_ref(sid)} restores {gained} HP{healing_result.get('resource_cue', '')} from Ancestral Knowledge.")
                         totals["healing"] += int(gained)
             int_gain = max(1, int(current_int * 0.03))
             ps.stats["int"] = current_int + int_gain
@@ -2585,14 +2601,18 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         template = effect_template(effect_id) if effect_id else {}
         return str(effect.get("name") or template.get("name") or effect_name(effect_id or "effect"))
 
-    def consume_costs(ps: PlayerState, costs: Dict[str, int], *, challenger_mode: str | None = None) -> None:
+    def consume_costs(ps: PlayerState, costs: Dict[str, int], *, challenger_mode: str | None = None) -> str:
+        """Spend the adjusted costs and return the playback cue for the cast text."""
         res = ps.res
+        changes: Dict[str, int] = {}
         for key, value in adjusted_resource_costs(ps, costs, challenger_mode=challenger_mode).items():
             new_value = getattr(res, key) - value
             cap = getattr(res, f"{key}_max", None)
             if cap is not None:
                 new_value = max(0, min(new_value, cap))
+            changes[key] = new_value - getattr(res, key)
             setattr(res, key, new_value)
+        return resource_cue(ps, **changes)
 
     def set_cooldown(ps: PlayerState, ability_id: str, ability: Dict[str, Any]) -> None:
         cooldown = int(ability.get("cooldown", 0) or 0)
@@ -2810,7 +2830,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
         source_name = ability.get("name") or "ability"
         log_parts.append(
-            f"{participant_ref(actor.sid)} sacrifices {sacrificed_hp} HP and gains {absorb_value} absorb from {source_name}."
+            f"{participant_ref(actor.sid)} sacrifices {sacrificed_hp} HP{resource_cue(actor, hp=-sacrificed_hp)} "
+            f"and gains {absorb_value} absorb{resource_cue(actor, effect_id)} from {source_name}."
             + status_cue(actor, effect_id)
         )
 
@@ -3250,7 +3271,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         # generic ActionResult path, so capture the producer state once here.
         mindgames_flip_damage = bool(has_effect(actor, "mindgames"))
 
-        consume_costs(actor, ability.get("cost", {}), challenger_mode=action_challenger_mode)
+        log_parts[0] += consume_costs(actor, ability.get("cost", {}), challenger_mode=action_challenger_mode)
         clarity_consumed = _consume_clarity_of_mind_on_cast(actor, ability_id)
         # The stack is already spent by the committed cast, so the log belongs
         # here — it must survive an ordinary miss or an immune target too.
@@ -3402,8 +3423,10 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             breakdown = []
             if absorbed_pool > 0:
                 _, consumed_absorb, breakdown = consume_absorbs(actor, absorbed_pool)
+            detonation_cue = "".join(entry.get("resource_cue", "") for entry in breakdown)
 
             if not enemy_pets:
+                log_parts[0] += detonation_cue  # Still spent, but nothing detonates.
                 log_parts.append("No enemy pets are present.")
                 set_cooldown(actor, ability_id, ability)
                 return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
@@ -3460,7 +3483,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 totals["damage"] += total_damage
             set_cooldown(actor, ability_id, ability)
             log_parts.append(
-                f"Detonates {consumed_absorb} absorb into nearby enemy pets."
+                f"Detonates {consumed_absorb} absorb{detonation_cue} into nearby enemy pets."
                 + "".join(entry.get("status_cue", "") for entry in breakdown)
             )
             return {
@@ -3635,7 +3658,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                         f"Hit {hit_index}: {healing_result.get('log') or ''}"
                     )
                 else:
-                    log_parts.append(f"Hit {hit_index}: Restores {gained} HP.")
+                    log_parts.append(f"Hit {hit_index}: Restores {gained} HP{healing_result.get('resource_cue', '')}.")
             set_cooldown(actor, ability_id, ability)
             return {"damage": 0, "healing": healing, "overhealing": overhealing, "log": " ".join(log_parts), "ability_id": ability_id}
 
@@ -3988,7 +4011,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                             "energy": f"restores {gained} energy.",
                             "rage": f"generates {gained} rage.",
                         }.get(resource, str(gain["log"]))
-                        log_parts.append(f"{prefix}{resource_log}")
+                        log_parts.append(f"{prefix}{resource_log}" + resource_cue(actor, **{resource: gained}))
             heal_on_hit = int(ability.get("heal_on_hit", 0) or 0)
             heal_scaling = ability.get("heal_scaling", {}) or {}
             heal_dice = ability.get("heal_dice")
@@ -4025,7 +4048,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     total_overhealing += int(
                         healing_result.get("overhealing", 0) or 0
                     )
-                    log_parts.append(f"{prefix}Heals {healed} HP.")
+                    log_parts.append(f"{prefix}Heals {healed} HP{healing_result.get('resource_cue', '')}.")
 
             total_damage += reduced
 
@@ -4432,7 +4455,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return
 
         action_challenger_mode = turn_ctx.challenger_mode_by_sid.get(actor_sid)
-        consume_costs(actor, ability.get("cost", {}), challenger_mode=action_challenger_mode)
+        log_parts[0] += consume_costs(actor, ability.get("cost", {}), challenger_mode=action_challenger_mode)
 
         if ability.get("target_effects"):
             protection_log = resolve_immediate_target_protection(
@@ -4638,10 +4661,13 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             if absorbed > 0:
                 absorb_notes.append(absorb_suffix(absorbed, instance.get("absorbed_breakdown", [])).strip())
             replacement = damage_phrase(total_incoming, damage_breakdown, critical=idx in critical_instances)
+            cue = instance.get("resource_cue", "")
             if token_with_damage in updated:
-                updated = updated.replace(token_with_damage, replacement, 1)
+                updated = updated.replace(token_with_damage, replacement + cue, 1)
+            elif token in updated:
+                updated = updated.replace(token, str(total_incoming) + cue, 1)
             else:
-                updated = updated.replace(token, str(total_incoming), 1)
+                updated += cue
         if absorb_notes:
             updated = f"{updated} {' '.join(absorb_notes)}"
         return updated
@@ -4656,7 +4682,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             if not healed_label:
                 healed_sid = dealt_data.get("mindgames_healing_target_sid")
                 healed_label = participant_ref(str(healed_sid)) if healed_sid else "the target"
-            return f" Mindgames flips {damage_phrase(flipped_heal, dealt_data)} into healing; {healed_label} restores {gained} HP."
+            return f" Mindgames flips {damage_phrase(flipped_heal, dealt_data)} into healing; {healed_label} restores {gained} HP{dealt_data.get('mindgames_healing_cue', '')}."
         return ""
 
     # Apply damage
@@ -4832,6 +4858,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             }
             if is_player_target:
                 flip_result["mindgames_healing_target_sid"] = target.sid
+                flip_result["mindgames_healing_cue"] = resource_cue(target, hp=actual_gained)
             return flip_result
 
         instance_results, total_absorbed, total_remaining, total_breakdown = _apply_damage_application_stage(
@@ -4855,6 +4882,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             "absorbed": total_absorbed,
             "absorbed_breakdown": total_breakdown,
             "instances": instance_results,
+            "resource_cue": "".join(instance["resource_cue"] for instance in instance_results),
             "mindgames_healing": 0,
             "mindgames_healing_gained": 0,
             "redirected_to": redirected_to,
@@ -4979,7 +5007,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 champion_hp_damage = int(champion_dealt_data.get("hp_damage", 0) or 0)
                 if champion_log_template:
                     flipped_heal = int(champion_dealt_data.get("mindgames_healing", 0) or 0)
-                    if champion_hp_damage <= 0 and flipped_heal <= 0 and champion_immune_log:
+                    absorbed = int(champion_dealt_data.get("absorbed", 0) or 0)
+                    # A fully absorbed hit still landed and spent shield, so it is not immunity.
+                    if champion_hp_damage <= 0 and absorbed <= 0 and flipped_heal <= 0 and champion_immune_log:
                         log.append(champion_immune_log)
                     else:
                         champion_log = format_damage_log(champion_log_template, champion_dealt_data)

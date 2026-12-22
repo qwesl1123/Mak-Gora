@@ -11,6 +11,7 @@ from .damage_types import DAMAGE_SOURCE_PERIODIC_ITEM
 from .dice import roll
 from .effects import (
     apply_effect_by_id,
+    resource_cue,
     status_cue,
     apply_player_hp_sacrifice,
     damage_multiplier_from_passives,
@@ -231,7 +232,7 @@ def periodic_self_heal(
         context.match.log.append(str(healing_result.get("log") or ""))
     else:
         context.match.log.append(
-            f"{participant_ref(owner.sid)} heals {gained} HP from {item_name}."
+            f"{participant_ref(owner.sid)} heals {gained} HP{healing_result.get('resource_cue', '')} from {item_name}."
         )
 
 
@@ -336,7 +337,7 @@ def periodic_self_sacrifice_empower(
             f"effect_id '{effect_id}'"
         )
     context.match.log.append(
-        f"{participant_ref(owner.sid)}'s {item_name} devours {actual_cost} HP "
+        f"{participant_ref(owner.sid)}'s {item_name} devours {actual_cost} HP{resource_cue(owner, hp=-actual_cost)} "
         "and empowers their next attack!" + status_cue(owner, effect_id)
     )
 
@@ -429,7 +430,7 @@ def periodic_global_damage(
         total_hp_damage += hp_damage
         context.match.log.append(
             f"{item_name} hits {target_label} for "
-            f"{damage_phrase(hp_damage + absorbed + converted_healing, target_damage)}."
+            f"{damage_phrase(hp_damage + absorbed + converted_healing, target_damage)}{target_damage.get('resource_cue', '')}."
             f"{_periodic_absorb_suffix(target_damage)}"
             f"{context.mindgames_flip_suffix(target_damage)}"
         )

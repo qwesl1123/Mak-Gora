@@ -1410,11 +1410,20 @@ def champion_effects(ps: PlayerState, class_id_for):
 
 
 class _StatusPlayback:
-    """Project only logged changes, in presentation order, onto turn-start effects."""
+    """Project only logged changes, in presentation order, onto turn-start state."""
 
     def __init__(self, players):
+        self.players = players
         self.pending = []
         self.views = {}
+        # Engine-order shield values. Each cue takes only its own layers' change.
+        self.layers = {sid: {key: self.remaining(player, key) for key in player.res.absorbs}
+                       for sid, player in players.items()}
+        self.values = {
+            sid: {"hp": player.res.hp, "mp": player.res.mp, "energy": player.res.energy,
+                  "rage": player.res.rage, "absorb": absorb_total(player)}
+            for sid, player in players.items()
+        }
         self.class_ids = {sid: player.build.class_id for sid, player in players.items()}
         self.last = {}
         for sid, player in players.items():
@@ -1422,12 +1431,45 @@ class _StatusPlayback:
             view.effects = [dict(fx) for fx in player.effects]
             view.res = copy(player.res)
             view.res.absorbs = {key: dict(layer) for key, layer in player.res.absorbs.items()}
+        self.last_resources = {sid: self.resources(sid) for sid in players}
+
+    @staticmethod
+    def remaining(player, layer_id):
+        return max(0, int(player.res.absorbs.get(layer_id, {}).get("remaining", 0) or 0))
+
+    def absorb_change(self, target, layer_ids):
+        layers = self.layers[target.sid]
+        change = 0
+        for layer_id in layer_ids:
+            remaining = self.remaining(target, layer_id)
+            change += remaining - layers.get(layer_id, 0)
+            layers[layer_id] = remaining
+        return change
+
+    def mark(self, *entry):
+        self.pending.append(entry)
+        return f"\ue004{len(self.pending) - 1}\ue005"
 
     def capture(self, target, ids):
         effects = [dict(fx) for fx in target.effects if fx.get("id") in ids]
         absorbs = {key: dict(layer) for key, layer in target.res.absorbs.items() if key in ids}
-        self.pending.append((target.sid, ids, effects, absorbs))
-        return f"\ue004{len(self.pending) - 1}\ue005"
+        return self.mark(target.sid, ids, effects, absorbs, {"absorb": self.absorb_change(target, ids)})
+
+    def capture_resources(self, target, layer_ids, changes):
+        changes = {**changes, "absorb": self.absorb_change(target, layer_ids)}
+        return self.mark(target.sid, (), [], {}, changes) if any(changes.values()) else ""
+
+    def resources(self, sid):
+        # Logs can present a gain before the loss that made room for it. Keep
+        # the running value exact and bound only what the viewer sees. HP may
+        # be negative until the end-of-turn winner check.
+        values, res = self.values[sid], self.players[sid].res
+        payload = {"hp": min(values["hp"], res.hp_max), "hp_max": res.hp_max,
+                   "absorb": max(0, values["absorb"])}
+        for key in ("mp", "energy", "rage"):
+            cap = getattr(res, f"{key}_max")
+            payload.update({key: max(0, min(values[key], cap)), f"{key}_max": cap})
+        return {"form": current_form_id(self.views[sid]), "res": payload}
 
     def payload(self, view):
         return {
@@ -1437,7 +1479,21 @@ class _StatusPlayback:
         }
 
     def reveal(self, index):
-        sid, ids, effects, absorbs = self.pending[index]
+        sid, ids, effects, absorbs, changes = self.pending[index]
+        cues = []
+        if ids and (status := self.reveal_status(sid, ids, effects, absorbs)) is not None:
+            cues.append((sid, "log_status", status))
+        # Deltas follow presentation order and can be spent only once.
+        for key, change in changes.items():
+            self.values[sid][key] += change
+        changes.clear()
+        after = self.resources(sid)
+        if self.last_resources[sid] != after:
+            self.last_resources[sid] = after
+            cues.append((sid, "log_resources", after))
+        return cues
+
+    def reveal_status(self, sid, ids, effects, absorbs):
         view = self.views[sid]
         if sid not in self.last:
             self.last[sid] = self.payload(view)
@@ -1447,9 +1503,9 @@ class _StatusPlayback:
         view.res.absorbs.update(absorbs)
         after = self.payload(view)
         if self.last[sid] == after:
-            return sid, None
+            return None
         self.last[sid] = after
-        return sid, after
+        return after
 
 
 @contextmanager
@@ -1468,6 +1524,14 @@ def status_cue(target, *effect_ids):
     if changes is None or not isinstance(target, PlayerState) or not effect_ids:
         return ""
     return changes.capture(target, effect_ids)
+
+
+def resource_cue(target, *layer_ids, **changes):
+    """Attach a champion's actual HP/resource deltas or changed shield layers to a log fragment."""
+    playback = status_changes.get()
+    if playback is None or not isinstance(target, PlayerState):
+        return ""
+    return playback.capture_resources(target, layer_ids, changes)
 
 
 def build_champion_mouseover_payload(ps: PlayerState) -> Dict[str, Any]:
@@ -2212,8 +2276,13 @@ def consume_absorbs(ps: PlayerState, incoming: int) -> tuple[int, int, List[Dict
                 shield_fx = get_effect(ps, "shield_of_vengeance")
                 if shield_fx:
                     shield_fx["absorbed"] = int(shield_fx.get("absorbed", 0) or 0) + int(absorbed)
-        if int(layer.get("remaining", 0) or 0) <= 0:
+        depleted = int(layer.get("remaining", 0) or 0) <= 0
+        if depleted:
             del ps.res.absorbs[effect_id]
+        # The hit spends the shield. Its later absorb note only updates status.
+        if absorbed > 0 and (cue := resource_cue(ps, effect_id)):
+            breakdown[-1]["resource_cue"] = cue
+        if depleted:
             if effect_id != "shield_of_vengeance":
                 remove_effect(ps, effect_id)
             if absorbed > 0 and status_changes.get() is not None:
@@ -2461,7 +2530,8 @@ def trigger_on_hit_passives(
                     log_lines.append(str(healing_result.get("log") or ""))
                 else:
                     log_lines.append(
-                        f"{participant_ref(attacker.sid)} draws strength from {effect.get('source_item', 'item')}, healing {gained} HP."
+                        f"{participant_ref(attacker.sid)} draws strength from {effect.get('source_item', 'item')}, "
+                        f"healing {gained} HP{healing_result.get('resource_cue', '')}."
                     )
         elif passive_type == "empower_next_offense":
             chance = float(passive.get("chance", 0) or 0)
@@ -2959,11 +3029,11 @@ def trigger_end_of_turn_effects(
         if should_log_recovery and log is not None:
             recovered_parts: list[str] = []
             if hp_gain > 0:
-                recovered_parts.append(f"{hp_recovered} HP")
+                recovered_parts.append(f"{hp_recovered} HP" + resource_cue(ps, hp=hp_recovered))
             if mp_recovered > 0:
-                recovered_parts.append(f"{mp_recovered} Mana")
+                recovered_parts.append(f"{mp_recovered} Mana" + resource_cue(ps, mp=mp_recovered))
             if energy_recovered > 0:
-                recovered_parts.append(f"{energy_recovered} Energy")
+                recovered_parts.append(f"{energy_recovered} Energy" + resource_cue(ps, energy=energy_recovered))
             if recovered_parts:
                 if len(recovered_parts) == 1:
                     recovered_text = recovered_parts[0]

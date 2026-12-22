@@ -255,6 +255,21 @@ def apply_item_fx_markup(text):
     return formatted
 
 
+def _primary_resource(class_id, form_id):
+    """The bar shown for a class, or for the druid form it is currently in."""
+    if form_id == "bear_form":
+        return {"id": "rage", "label": "Rage", "color": "var(--rage-red)"}
+    if form_id == "cat_form":
+        return {"id": "energy", "label": "Energy", "color": "#FFF468"}
+    config = CLASSES.get(class_id or "", {}).get("resource_display", {})
+    primary = config.get("primary", {})
+    return {
+        "id": primary.get("id", "mp"),
+        "label": primary.get("label", "Mana"),
+        "color": primary.get("color", "var(--mana-blue)"),
+    }
+
+
 def _combat_log_payload(match, viewer_sid, *, after=None):
     """Under turn_lock, format a snapshot tail or the retained suffix after a cursor."""
     p1, p2 = match.players
@@ -306,20 +321,24 @@ def _combat_log_payload(match, viewer_sid, *, after=None):
     start = max(retained_start, latest - SNAPSHOT_LOG_ENTRY_LIMIT + 1 if after is None else after + 1)
     lines = []
     damage_ranges = {}
-    status_ranges = {}
+    # Champion updates by row, separate because status and bars change independently.
+    cue_ranges = {"log_status": {}, "log_resources": {}}
     for line in log[start - retained_start:]:
         index = len(lines)
         cues = log.status_cues.get(start + index) if after is None else None
         if cues:
             # Resolve names once, then count visible code points before item
             # wrappers are added. Damage ranges still include those wrappers.
-            for offset, _, _ in reversed(cues):
+            for offset, *_ in reversed(cues):
                 line = line[:offset] + "\ue004" + line[offset:]
             parts = format_log_line(line).split("\ue004")
             end = 0
-            for part, (_, sid, view) in zip(parts[:-1], cues):
+            for part, (_, sid, kind, view) in zip(parts[:-1], cues):
                 end += len(damage_text(part)[0])
-                status_ranges.setdefault(index, []).append({
+                if kind == "log_resources":
+                    view = {"res": view["res"],
+                            "resource": _primary_resource(_picked_class_id(match, sid), view["form"])}
+                cue_ranges[kind].setdefault(index, []).append({
                     "end": end, "side": "you" if sid == you else "enemy", **view,
                 })
             formatted = "".join(parts)
@@ -336,7 +355,7 @@ def _combat_log_payload(match, viewer_sid, *, after=None):
         "log_length": latest,
         "log": lines,
         "log_damage": damage_ranges,
-        **({"log_status": status_ranges} if status_ranges else {}),
+        **{kind: ranges for kind, ranges in cue_ranges.items() if ranges},
     }
     if after is not None:
         return {**payload, "after": after}
@@ -420,12 +439,6 @@ def snapshot_for(match, viewer_sid):
 
     def class_name_for(sid):
         return class_display_name(visible_class_id(sid), default="Unselected")
-
-    def resource_config_for(sid):
-        class_data = CLASSES.get(visible_class_id(sid) or "", {})
-        return class_data.get("resource_display", {
-            "primary": {"id": "mp", "label": "Mana", "color": "var(--mana-blue)"},
-        })
     
     def get_equipped_items(sid):
         """Get the equipped item names for display"""
@@ -599,19 +612,7 @@ def snapshot_for(match, viewer_sid):
         return packed
 
     def primary_resource_for(sid):
-        form_id = form_for(sid)
-        if form_id == "bear_form":
-            primary = {"id": "rage", "label": "Rage", "color": "var(--rage-red)"}
-        elif form_id == "cat_form":
-            primary = {"id": "energy", "label": "Energy", "color": "#FFF468"}
-        else:
-            config = resource_config_for(sid)
-            primary = config.get("primary", {"id": "mp", "label": "Mana", "color": "var(--mana-blue)"})
-        return {
-            "id": primary.get("id", "mp"),
-            "label": primary.get("label", "Mana"),
-            "color": primary.get("color", "var(--mana-blue)"),
-        }
+        return _primary_resource(visible_class_id(sid), form_for(sid))
 
     friendly_cooldowns = {}
     viewer_state = match.state.get(you)

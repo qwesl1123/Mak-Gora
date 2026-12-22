@@ -1,5 +1,5 @@
 // One already-sequenced live turn. The socket cursor never waits for presentation.
-function createLogPlayback(mount, extend, applyStatus) {
+function createLogPlayback(mount, extend, applyCue) {
   let active = null;
 
   // The renderer has already escaped the text and stamped names, FX, hits and
@@ -52,7 +52,7 @@ function createLogPlayback(mount, extend, applyStatus) {
       line.classList.add("log-playing");
       if (line.matches(".log-reminder, .logLineTurnHeader")) {
         mount(line);
-        cues.forEach(applyStatus);
+        cues.forEach(applyCue);
         yield line.matches(".log-reminder") ? 750 : 330;
         continue;
       }
@@ -75,7 +75,7 @@ function createLogPlayback(mount, extend, applyStatus) {
         // Use the same reveal step as the text, including grouped tips and hits.
         if (nextCue < cues.length) {
           end += Array.from(space + unit.textContent).length;
-          while (nextCue < cues.length && cues[nextCue].end <= end) applyStatus(cues[nextCue++]);
+          while (nextCue < cues.length && cues[nextCue].end <= end) applyCue(cues[nextCue++]);
         }
         // As in v4, the line break replaces the last component's delay.
         const delay = hit ? 350 : unit.textContent.endsWith(".") ? 220 : 95;

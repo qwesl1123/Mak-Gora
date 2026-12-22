@@ -180,6 +180,9 @@ function testForms() {
   const shifts = Object.keys(fixture.forms);
   const buttons = () => [...document.querySelectorAll(".mg-tile")];
   check(buttons().length === shifts.length && shifts.every(tile), "unshifted");
+  // The first shift is a live turn, so its bars follow playback. Settle it here.
+  receive("duel_snapshot", fixture.forms[shifts[0]]);
+  playback.finish();
   for (const [from, initial] of Object.entries(fixture.forms)) {
     for (const [to, next] of Object.entries(fixture.forms)) {
       if (from === to) continue;
@@ -513,6 +516,133 @@ function testStatusPlayback(timers) {
   status("--");
 }
 
+function testResourcePlayback(timers) {
+  const send = data => receive("duel_snapshot", data);
+  const bars = {
+    you: [friendlyHpText, friendlyHpBar, friendlyAbsorbBar, friendlyPrimaryText, friendlyPrimaryBar, friendlyPrimaryLabel],
+    enemy: [enemyHpText, enemyHpBar, enemyAbsorbBar, enemyPrimaryText, enemyPrimaryBar, enemyPrimaryLabel],
+  };
+  const near = (style, percent) => Math.abs(parseFloat(style) - percent) < 0.01;
+  function shows(side, res, resource, label, dead = false) {
+    const [hp, hpBar, absorbBar, primary, primaryBar, name] = bars[side];
+    const shield = res.absorb > 0 && !dead ? " (+" + res.absorb + ")" : "";
+    const value = res[resource.id], max = res[resource.id + "_max"];
+    check(hp.textContent === res.hp + " / " + res.hp_max + shield, label + " " + side + " HP " + hp.textContent);
+    // Text and width come from one update.
+    check(near(hpBar.style.width, dead ? 100 : Math.max(0, res.hp) / res.hp_max * 100), label + " HP width");
+    check(hpBar.classList.contains("hp-dead") === dead, label + " defeat styling");
+    check((parseFloat(absorbBar.style.width) > 0) === Boolean(shield), label + " shield width");
+    check(primary.textContent === value + " / " + max && near(primaryBar.style.width, max ? value / max * 100 : 0) &&
+      name.textContent === resource.label && primaryBar.classList.contains(
+        { mp: "mana", rage: "rage", energy: "energy" }[resource.id]), label + " " + side + " resource");
+    check(getComputedStyle(hpBar).transitionProperty === "width" &&
+      getComputedStyle(hpBar).transitionDuration === "0.3s", label + " transition");
+  }
+  const final = (data, label) => ["you", "enemy"].forEach(side =>
+    shows(side, data[side], data[side + "_resource"], label, data[side].hp <= 0));
+  function step() {
+    check(timers.size === 1, "expected a single pending reveal");
+    const fn = timers.keys().next().value;
+    timers.delete(fn);
+    fn();
+  }
+  function begin(name) {
+    const [initial, turn] = fixture.resourceTurns[name];
+    receive("duel_role", "P1", name);
+    send(initial);
+    final(initial, name + " initial");
+    send(turn);
+    send(turn); // Duplicates must not reveal the result.
+    return { initial, turn, rows: logDiv.childElementCount };
+  }
+
+  for (const name of Object.keys(fixture.resourceTurns)) {
+    const { initial, turn, rows } = begin(name);
+    const current = Object.fromEntries(["you", "enemy"].map(side =>
+      [side, { res: initial[side], resource: initial[side + "_resource"] }]));
+    const first = turn.log.lastIndexOf("Turn " + turn.turn);
+    let applied = 0, steps = 0;
+    // Derive the expected state from the text already on screen at every step.
+    while (true) {
+      const index = first + logDiv.childElementCount - rows;
+      const length = Array.from(logDiv.lastElementChild.textContent).length;
+      const before = applied;
+      for (const [row, cues] of Object.entries(turn.log_resources)) {
+        for (const cue of cues) {
+          if (cue.shown || +row > index || (+row === index && cue.end > length)) continue;
+          cue.shown = true;
+          current[cue.side] = cue;
+          applied++;
+        }
+      }
+      check(applied - before <= 2, name + " revealed several events together");
+      for (const side of ["you", "enemy"]) shows(side, current[side].res, current[side].resource, name + " step " + steps);
+      const settling = timers.values().next().value === 850;
+      if (settling) break;
+      step();
+      steps++;
+      // The last component's step also reaches the authoritative boundary.
+      if (timers.values().next().value === 850) break;
+    }
+    const total = Object.values(turn.log_resources).flat();
+    check(applied === total.length && total.length > 1, name + " missed a cue " + applied + "/" + total.length);
+    total.forEach(cue => delete cue.shown);
+    final(turn, name + " boundary");
+    step();
+    final(turn, name + " settled");
+    check(!timers.size, name + " left a timer");
+  }
+
+  // Three hits are three updates: shield, shield and HP, then HP.
+  begin("multihit");
+  const seen = new Set([enemyHpText.textContent]);
+  while (timers.values().next().value !== 850) {
+    step();
+    seen.add(enemyHpText.textContent);
+  }
+  check(seen.size === 4, "multi-hit updates " + [...seen]);
+  step();
+
+  // A mana cost must not flash the HP bar, including at widths the browser rounds.
+  const flash = friendlyHpBar.parentElement;
+  begin("drain");
+  flash.classList.remove("hit-flash");
+  while (!logDiv.lastElementChild.textContent.endsWith("cast Drain Life.")) step();
+  check(!flash.classList.contains("hit-flash"), "cost flashed HP");
+  while (friendlyHpText.textContent.startsWith("40 ")) step();
+  check(flash.classList.contains("hit-flash"), "damage lost its existing flash");
+
+  // A newer turn settles this one first and then starts from its result.
+  const { turn } = begin("multihit");
+  while (enemyHpText.textContent.includes("(+12)")) step();
+  let stale = timers.keys().next().value;
+  const next = fixture.resourceTurns.multihit[2];
+  send(next);
+  final(turn, "interrupted");
+  stale();
+  final(turn, "stale timer");
+  while (timers.size) step();
+  final(next, "newer turn");
+
+  // Skipped playback, reconnects and fresh history are immediate and never replay.
+  begin("multihit");
+  step();
+  window.dispatchEvent(new Event("pagehide"));
+  final(turn, "skipped");
+  check(!timers.size, "skipped playback left a timer");
+  begin("multihit");
+  step();
+  stale = timers.keys().next().value;
+  receive("disconnect");
+  final(turn, "disconnect");
+  receive("duel_role", "P1", "drain");
+  send(fixture.resourceTurns.drain[1]);
+  stale();
+  final(fixture.resourceTurns.drain[1], "reconnected");
+  check(!timers.size, "history replayed bars");
+  receive("duel_role", "P1", "mage");
+}
+
 function testPlayback(input) {
   start("mage");
   mode(input);
@@ -614,6 +744,7 @@ function testPlayback(input) {
     snap(3, "ended");
     check(!timers.size && row().textContent.includes("DUEL ENDED!"), "reconnected history replayed");
     testStatusPlayback(timers);
+    testResourcePlayback(timers);
     testStatusTransitions();
   } finally {
     window.setTimeout = schedule;
