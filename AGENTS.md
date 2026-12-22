@@ -40,7 +40,8 @@ invalidate a bounded per-process cache. Keep revalidation scoped to the
 HTML that references these assets and preserve Flask's static validators.
 Deploy the route and template together, then replace assets by atomic rename
 as described in README.md. Run `python tests/test_app_config.py` separately
-from the standard suite when changing this behavior.
+from the standard suite when changing this behavior. It also fails when a page
+uses a `/static/` file that is not in the repository.
 
 ## Non-goals
 

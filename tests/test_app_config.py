@@ -24,6 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "app.py" if (ROOT / "app.py").is_file() else ROOT.parent.parent / "app.py"
 KEY = hashlib.sha256(b"test only").hexdigest()
 ORIGIN = "https://arena.example"
+# Images the pages show that are not in the repository yet.
+MISSING_ART = {f"/static/art/{name}.webp" for name in ("duel", "mak-home-art", "home-pvp-card")}
 
 
 def start(**overrides):
@@ -171,6 +173,18 @@ class AssetTests(unittest.TestCase):
             path.write_bytes(b"/* A */")
             os.utime(path, ns=(stamp, stamp + 2_000_000_000))
             self.assertEqual(self.urls(), [css, js])
+
+    def test_pages_only_use_files_that_are_shipped(self):
+        self.app.static_folder = str(APP.parent / "static")
+        missing = set()
+        for page in ("/", "/duel"):
+            urls = set(re.findall(r"""/static/[^"')\s]+""", self.client.get(page).get_data(as_text=True)))
+            self.assertTrue(urls, page)
+            for url in urls:
+                with self.client.get(url) as response:
+                    if response.status_code != 200:
+                        missing.add(url)
+        self.assertEqual(missing - MISSING_ART, set())
 
     def test_missing_and_unsafe_paths(self):
         self.css.unlink()
