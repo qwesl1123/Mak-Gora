@@ -94,7 +94,7 @@ def is_entity_type(target: PlayerState | PetState | None, entity_type: str) -> b
         return False
     return entity_type_of(target) == expected
 
-from .pet_ai import run_pet_phase, cleanup_pets, prepare_pet_pre_action_effects, trigger_pre_action_special, apply_pet_resource_regen
+from .pet_ai import run_pet_phase, cleanup_pets, living_pet_labels, prepare_pet_pre_action_effects, trigger_pre_action_special, apply_pet_resource_regen
 
 # Centralized mechanics (passives/DoTs/mitigation/regen) live here.
 from .effects import (
@@ -4864,10 +4864,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         if max_targets is not None:
             target_cap = max(0, int(max_targets or 0))
             aoe_targets = aoe_targets[:target_cap]
-        pet_targets = [entity for kind, entity in aoe_targets if kind == "pet"]
-        alive_imp_ids = [pet.id for pet in pet_targets if pet and pet.hp > 0 and pet.template_id == "imp"]
-        imp_ordinal_by_id = {pid: idx + 1 for idx, pid in enumerate(alive_imp_ids)}
-        target_owner_name = participant_ref(target_sid)
+        pet_labels = living_pet_labels(target)
         instances = damage_instances or [incoming]
 
         for target_kind, target_entity in aoe_targets:
@@ -4905,14 +4902,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             pet = target_entity
             if not pet or pet.hp <= 0:
                 continue
-            if pet.template_id == "imp":
-                imp_ordinal = imp_ordinal_by_id.get(pet.id)
-                if imp_ordinal:
-                    pet_label = f"{target_owner_name}'s {pet.name} (imp{imp_ordinal})"
-                else:
-                    pet_label = f"{target_owner_name}'s {pet.name}"
-            else:
-                pet_label = f"{target_owner_name}'s {pet.name}"
+            pet_label = pet_labels[pet.id]
             pet_result = apply_damage(
                 actor,
                 pet,

@@ -1416,8 +1416,10 @@ def scenario_capacitor_totem_respects_protection() -> bool:
         effects.apply_effect_by_id(champion.pets["warded_imp"], "unending_resolve", overrides={"duration": 9})
         submit_turn(match, "capacitor_totem", _DEF_PASS)
         submit_turn(match, _DEF_PASS, guard)
-        line = next(line for line in _turn_lines(match, 2) if "Capacitor Totem discharges!" in line)
-        assert line.endswith(f"discharges! {reason}"), f"{guard}: {line}"
+        assert [line for line in _turn_lines(match, 2) if "discharge" in line.lower()] == [
+            f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges! {reason}",
+            f"Capacitor Totem's Discharge stuns {participant_ref(champion.sid)}'s Imp (imp1).",
+        ], guard
         assert not _has_effect(champion, "capacitor_totem_stun"), f"{guard} should block the stun"
         # Each target is checked on its own.
         assert _has_effect(champion.pets["test_imp"], "capacitor_totem_stun"), f"{guard} should not cover the pet"
@@ -1426,10 +1428,83 @@ def scenario_capacitor_totem_respects_protection() -> bool:
     return True
 
 
+def _charged_totem(defender: str, shaman_first: bool, opening: str = _DEF_PASS) -> tuple[Any, Any, Any, Any]:
+    """A duel whose Capacitor Totem goes off on the next turn, with the Shaman in either seat."""
+    order = 1 if shaman_first else -1
+    match = make_match(*("shaman", defender)[::order], seed=7015)
+    shaman, champion = _player_states(match)[::order]
+
+    def act(shaman_action: str, champion_action: str) -> list[str]:
+        shaman.res.mp = shaman.res.mp_max
+        submit_turn(match, *(shaman_action, champion_action)[::order])
+        return _turn_lines(match, match.turn)
+
+    act("capacitor_totem", opening)
+    return match, shaman, champion, act
+
+
+def scenario_capacitor_totem_names_each_target() -> bool:
+    def discharge_lines(lines: list[str]) -> list[str]:
+        """The turn's opening lines about the discharge. None may follow later."""
+        opening = [line for line in lines if "ischarge" in line]
+        assert lines[:len(opening)] == opening, lines
+        return opening
+
+    for shaman_first in (True, False):
+        # Living Imps get numbered lines, as area damage already names them.
+        match, shaman, warlock, act = _charged_totem("warlock", shaman_first)
+        for number in (1, 2, 3):
+            _add_pet(warlock, f"imp_{number}")
+        warlock.pets["imp_2"].hp = 0
+        act(_DEF_PASS, _DEF_PASS)
+        for viewer, me, them in ((shaman, "(you)", ""), (warlock, "", "(you)")):
+            snap = SOCKETS.snapshot_for(match, viewer.sid)
+            start = snap["log"].index("Turn 2") + 1
+            assert discharge_lines(snap["log"][start:]) == [
+                f"Shaman{me}'s Capacitor Totem discharges!",
+                f"Capacitor Totem's Discharge stuns Warlock{them}.",
+                f"Capacitor Totem's Discharge stuns Warlock{them}'s Imp (imp1).",
+                f"Capacitor Totem's Discharge stuns Warlock{them}'s Imp (imp2).",
+            ], snap["log"]
+            # The status panel changes with the line that says so.
+            assert [row for row, cues in snap["log_status"].items() if cues] == [start + 1], snap["log_status"]
+
+        # A Blink that is already up covers the Mage but not their pet.
+        match, shaman, mage, act = _charged_totem("mage", shaman_first)
+        effects.apply_effect_by_id(mage, "blink", overrides={"duration": 1})
+        _add_pet(mage, "pet", "frostsaber")
+        assert discharge_lines(act(_DEF_PASS, "ice_barrier")) == [
+            f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges! Target blinks away — Miss.",
+            f"Capacitor Totem's Discharge stuns {participant_ref(mage.sid)}'s Frostsaber.",
+        ]
+        assert _has_effect(mage, "ice_barrier") and not _has_effect(mage, "capacitor_totem_stun")
+
+        # Two totems that go off together stun both Shamans, and neither line
+        # claims to have stopped the other totem.
+        match, _shaman, _rival, act = _charged_totem("shaman", shaman_first, "capacitor_totem")
+        first, second = (participant_ref(sid) for sid in match.players)
+        lines = act("healing_stream", "healing_stream")
+        assert discharge_lines(lines) == [
+            f"{first}'s Capacitor Totem discharges!", f"Capacitor Totem's Discharge stuns {second}.",
+            f"{second}'s Capacitor Totem discharges!", f"Capacitor Totem's Discharge stuns {first}.",
+        ]
+        assert all(f"{sid} tries to use Healing Stream but is stunned and cannot act." in lines for sid in (first, second))
+
+    # A charged pet that crowd control can hold is stunned like any other.
+    with patch.dict(PETS["capacitor_totem"]["specials"]["discharge"], {"allow_while_crowd_control": False}):
+        *_duel, act = _charged_totem("shaman", True, "capacitor_totem")
+        assert discharge_lines(act(_DEF_PASS, _DEF_PASS)) == [
+            f"{first}'s Capacitor Totem discharges!", f"Capacitor Totem's Discharge stuns {second}.",
+            f"Capacitor Totem's Discharge stuns {second}'s Capacitor Totem.",
+        ]
+    return True
+
+
 def scenario_charged_pet_special_is_data_driven() -> bool:
     # Any pet or boss add can charge an effect against the enemy side from data.
     howl = {
         "timing": "pre_action", "charge_turns": 2, "charge_text": "draws breath", "action_text": "howls",
+        "hit_text": "Howl frightens",
         "target": "enemies", "effect_id": "feared", "effect_overrides": {"duration": 1},
     }
     add = {
@@ -1440,7 +1515,7 @@ def scenario_charged_pet_special_is_data_driven() -> bool:
 
     def events(match: Any) -> list[str]:
         return [
-            next((word for word in ("draws breath", "howls", "cannot act") if word in line and "Test Add" in line), "")
+            next((word for word in ("draws breath", "howls", "Howl frightens", "cannot act") if word in line), "")
             for turn in range(1, match.turn + 1)
             for line in _turn_lines(match, turn)
             if "Test Add" in line
@@ -1451,15 +1526,15 @@ def scenario_charged_pet_special_is_data_driven() -> bool:
         owner, enemy = (match.state[sid] for sid in match.players)
         _add_pet(owner, "test_add", "test_add")
         run_turns(match, [(_DEF_PASS, "basic_attack")] * 6)
-        assert events(match) == ["draws breath", "draws breath", "howls"] * 2, "One charge per turn, then repeat"
+        assert events(match) == ["draws breath", "draws breath", "howls", "Howl frightens"] * 2, "One charge per turn, then repeat"
         for turn, denied in ((1, False), (2, False), (3, True), (4, False), (5, False), (6, True)):
             assert any("is feared and cannot act" in line for line in _turn_lines(match, turn)) is denied
         assert owner.pets["test_add"].hp == 30, "Only consumes_self uses up the pet"
 
         # Crowd control holds the charge unless the data says otherwise.
         for ignores_control, expected in (
-            (False, ["draws breath", "cannot act", "draws breath", "howls"]),
-            (True, ["draws breath", "draws breath", "howls", "draws breath"]),
+            (False, ["draws breath", "cannot act", "draws breath", "howls", "Howl frightens"]),
+            (True, ["draws breath", "draws breath", "howls", "Howl frightens", "draws breath"]),
         ):
             howl["allow_while_crowd_control"] = ignores_control
             match = make_match("warrior", "warrior", seed=7012)

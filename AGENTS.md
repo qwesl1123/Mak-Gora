@@ -715,9 +715,11 @@ Be explicit when an owner’s modifier should or should not apply to pet/totem b
 Timed pet specials are data in the pet's `specials` entry, never a check for one pet ID:
 
 * `timing: "pre_action"` fires `effect_id` before actions, on the `owner` (default) or on `enemies`.
-* `target: "enemies"` covers the enemy champion and each living pet, with one `harmful_effect_block()` check per target.
+* `target: "enemies"` covers the enemy champion and each living pet, with one `harmful_effect_block()` check per target. `hit_text` words the log line that each target it lands on gets, right after `action_text`.
 * `charge_turns` and `charge_text` make the pet charge one turn at a time. This replaces the `special_chance` roll and uses no RNG.
 * Crowd control holds the charge unless `allow_while_crowd_control` is set. `consumes_self` uses the pet up when it fires.
+
+Name pets hit by an area effect with `living_pet_labels()`. It numbers the kinds that come in groups, such as Imps.
 
 Redirect behavior must be resolved before final target-specific mitigation whenever possible.
 
@@ -868,7 +870,8 @@ position. Never serialize the internal log directly.
 Keep resolution, queued damage, attached DoT rolls and RNG in their existing
 order. Before appending to the bounded log, stably order completed action
 lines by submitted ability and effect metadata, including denied attempts.
-Place proc reminders directly under the turn header in player order.
+A pet special aimed at `enemies` opens the turn with its own lines. Place proc
+reminders after it, otherwise directly under the turn header, in player order.
 Show crowd control first, then Blink, protection and immediate forced misses,
 then ordinary actions including heals. A dodge that stops a same-turn debuff
 comes before it. On-hit forced misses leave committed attacks in player order.

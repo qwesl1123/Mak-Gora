@@ -219,20 +219,37 @@ def _pet_stat(pet, stat_key: str, default: int = 0) -> int:
     return int(template.get(stat_key, default) or default)
 
 
-def _apply_effect_to_enemies(enemy, effect_id: str, overrides: dict) -> str | None:
+def living_pet_labels(owner) -> dict[str, str]:
+    """Name each living pet for the log, numbering kinds that come in groups, such as Imps."""
+    labels: dict[str, str] = {}
+    counts: dict[str, int] = {}
+    for pet_id, pet in sorted((owner.pets or {}).items()):
+        if pet.hp <= 0:
+            continue
+        labels[pet_id] = f"{participant_ref(owner.sid)}'s {pet.name}"
+        if PETS.get(pet.template_id, {}).get("max_count", 1) > 1:
+            counts[pet.template_id] = counts.get(pet.template_id, 0) + 1
+            labels[pet_id] += f" ({pet.template_id}{counts[pet.template_id]})"
+    return labels
+
+
+def _apply_effect_to_enemies(enemy, effect_id: str, overrides: dict) -> tuple[str | None, list]:
     """Apply an area effect to a champion and each living pet beside them.
 
     Every target is checked on its own, so a protected champion never covers
-    for their pets. Returns why the champion avoided the effect, if they did.
+    for their pets. Returns why the champion avoided the effect, if they did,
+    and each target it landed on with their name for the log.
     """
     effect = build_effect(effect_id, overrides=overrides)
     champion_blocked = harmful_effect_block(enemy, effect)
-    if not champion_blocked:
-        apply_effect_by_id(enemy, effect_id, overrides=overrides)
-    for _pet_id, enemy_pet in sorted((enemy.pets or {}).items()):
-        if enemy_pet.hp > 0 and not harmful_effect_block(enemy_pet, effect):
-            apply_effect_by_id(enemy_pet, effect_id, overrides=overrides)
-    return champion_blocked
+    hits = [] if champion_blocked else [(enemy, participant_ref(enemy.sid))]
+    for pet_id, label in living_pet_labels(enemy).items():
+        enemy_pet = enemy.pets[pet_id]
+        if not _spent_regardless(enemy_pet) and not harmful_effect_block(enemy_pet, effect):
+            hits.append((enemy_pet, label))
+    for target, _label in hits:
+        apply_effect_by_id(target, effect_id, overrides=overrides)
+    return champion_blocked, hits
 
 
 def _apply_effect_special(owner, pet, owner_sid, match, special_id: str, *, deferred_logs: list[str] | None = None) -> bool:
@@ -245,10 +262,12 @@ def _apply_effect_special(owner, pet, owner_sid, match, special_id: str, *, defe
     action_text = _template_action_text(pet, special_id=special_id, fallback="acts")
     if special_data.get("target") == "enemies":
         enemy = next(match.state[sid] for sid in match.players if sid != owner_sid)
-        blocked_log = _apply_effect_to_enemies(enemy, effect_id, {**overrides, "source_sid": owner_sid})
-        cue = "" if blocked_log else status_cue(enemy, effect_id)
-        # A hostile special shows before the actions it can deny.
-        match.log.append(_pet_log(owner_sid, pet, action_text, blocked_log) + cue)
+        blocked_log, hits = _apply_effect_to_enemies(enemy, effect_id, {**overrides, "source_sid": owner_sid})
+        # A hostile special shows before the actions it can deny, followed by
+        # one line for each champion or pet it landed on.
+        match.log.append(_pet_log(owner_sid, pet, action_text, blocked_log))
+        for target, label in hits:
+            match.log.append(f"{pet.name}'s {special_data['hit_text']} {label}.{status_cue(target, effect_id)}")
     else:
         apply_effect_by_id(owner, effect_id, overrides=overrides or None)
         _append_pet_log(match, _pet_log(owner_sid, pet, action_text) + status_cue(owner, effect_id), deferred_logs)
@@ -259,6 +278,14 @@ def _apply_effect_special(owner, pet, owner_sid, match, special_id: str, *, defe
 
 def _special_locked(pet, special_data: dict) -> bool:
     return bool(get_cant_act_reason(pet)) and not special_data.get("allow_while_crowd_control")
+
+
+def _spent_regardless(pet) -> bool:
+    """True for a pet, such as a second totem, that goes off and is gone this turn whatever hits it."""
+    special_data = _pet_special(pet)[1]
+    if not special_data.get("consumes_self") or not special_data.get("allow_while_crowd_control"):
+        return False
+    return 0 < int(special_data.get("charge_turns", 0) or 0) <= pet.special_charge
 
 
 def _charge_special(pet, owner_sid, match) -> bool:

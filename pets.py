@@ -232,6 +232,7 @@ PETS = {
                 "charge_turns": 1,
                 "charge_text": "is charging",
                 "action_text": "discharges!",
+                "hit_text": "Discharge stuns",
                 "target": "enemies",
                 "effect_id": "capacitor_totem_stun",
                 "effect_overrides": {"source_ability_name": "Capacitor Totem Stun"},

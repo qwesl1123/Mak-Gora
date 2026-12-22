@@ -18,7 +18,7 @@ _RESOURCES = {"mp", "energy", "rage"}
 _PET_RESOURCES = _RESOURCES | {"hp", "mp_regen", "energy_regen"}
 _PET_SPECIAL_FIELDS = {
     "action_text", "allow_while_crowd_control", "charge_text", "charge_turns", "consumes_self", "cost",
-    "effect_id", "effect_overrides", "school", "subschool", "target", "timing",
+    "effect_id", "effect_overrides", "hit_text", "school", "subschool", "target", "timing",
 }
 
 
@@ -281,6 +281,7 @@ def _check_pet(path, data):
             assert effects.is_harmful_effect(effects.build_effect(special["effect_id"])), (
                 f"{sub}.effect_id: an effect on enemies must be marked harmful"
             )
+            assert str(special.get("hit_text") or "").strip(), f"{sub}.hit_text: required"
         for flag in ("allow_while_crowd_control", "consumes_self"):
             _flag(f"{sub}.{flag}", special.get(flag, False))
         if "charge_turns" in special:
@@ -430,6 +431,7 @@ def scenario_malformed_content_diagnostics():
               ({"charge_turns": 0}, ".charge_turns"), ({"charge_text": " "}, ".charge_text"),
               ({"timing": "later"}, ".timing"), ({"target": "everyone"}, ".target"),
               ({"consumes_self": 1}, ".consumes_self"), ({"effect_id": "divine_shield"}, ".effect_id"),
+              ({"hit_text": " "}, ".hit_text"),
               ({"charge_turn": 1}, ""),
           )),
     ):
