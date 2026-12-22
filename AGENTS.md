@@ -804,13 +804,13 @@ For visual/frontend changes:
 
 Static docs should match backend behavior. If a mechanic has an intentional exception, document it clearly.
 
-Effect-panel text never repeats a number that its item or effect data already
-has. Put the field in braces, such as `{damage_mult}`, and `_fill_panel_text()`
-shows the multiplier as a percentage. Rows for equipped items are listed by
-passive type in `_ITEM_PASSIVE_PANEL_ROWS`, so a new item with a known passive
-needs no engine change. A regression compares every Codex ability card with
-`ABILITIES`, so keep the cards' `Cost: 10 Mana`, `Cooldown: 6`, `Type: Fire`
-and `[Intellect (0.4x) + d6]` notation.
+In effect-panel text, write a multiplier as its data field in braces, such as
+`{damage_mult}`, instead of typing the percentage. `_fill_panel_text()` fills it
+in from the item or effect. Rows for equipped items are listed by passive type
+in `_ITEM_PASSIVE_PANEL_ROWS`, so a new item with a known passive needs no
+engine change. A regression compares every Codex ability card with `ABILITIES`,
+so keep the cards' `Cost: 10 Mana`, `Cooldown: 6`, `Type: Fire` and
+`[Intellect (0.4x) + d6]` notation.
 
 Keep one duel template and DOM. Use Flask's static URLs for both phone assets.
 Reuse the template's renderers, tooltip data, FX and command handlers. Keep
