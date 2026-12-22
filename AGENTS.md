@@ -716,7 +716,11 @@ Redirect behavior must be resolved before final target-specific mitigation whene
 
 AoE should not accidentally use single-target redirect logic.
 
-`resolve_action()` works out once who an attack lands on (`hit_recipient`). Weapon procs, strike-again and ability on-hit effects read it and nothing else. It is `None` when an area attack misses a blinked champion, even though the area still damages pets.
+`resolve_action()` works out once who an attack lands on (`hit_recipient`): the champion, the pet guarding them, or `None` when an area attack misses a blinked champion, even though the area still damages pets. Weapon procs, strike-again, ability on-hit effects, DoTs and immunity checks read it and nothing else. Dodges, hit chance and target HP conditions stay with the champion who was aimed at.
+
+Look up a guarding pet only with `effects.single_target_redirect_pet()`. A guarded hit, from a champion or a pet, stays unmitigated until `apply_damage()` mitigates it once for whoever takes it, so never apply the champion's armor first. The result's `recipient` is where an attached DoT goes, and a DoT ends with a pet that the hit killed.
+
+Pets obey effects that stop or spoil an attack, such as crowd control and `forced_miss`, like champions do.
 
 Queued proc damage must resolve against the actual final target at application time, not the originally assumed target.
 

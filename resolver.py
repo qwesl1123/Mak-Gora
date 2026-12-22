@@ -127,6 +127,7 @@ from .effects import (
     is_immune_all,
     is_damage_immune,
     is_crowd_control_effect,
+    single_target_redirect_pet,
     harmful_effect_block,
     EVADED_MISS_LOG,
     untargetable_miss_log,
@@ -187,6 +188,10 @@ class ActionResult(TypedDict, total=False):
     aoe_incoming_damage: int
     aoe_raw_damage: int
     aoe_raw_damage_instances: List[int]
+    # True when a guarding pet takes the hit: damage is still unmitigated and
+    # apply_damage() mitigates it for whoever the packet lands on.
+    requires_mitigation: bool
+    redirect_log: Optional[str]  # interception line of a cast that deals no packet
     damage_type: str  # legacy alias of school kept for older consumers
     school: str
     subschool: Optional[str]
@@ -206,8 +211,8 @@ class DamageApplicationResult(TypedDict, total=False):
     Documentation only — damage application keeps returning plain dicts and
     consumers (resolver stages, pet_ai, log formatting) read keys with
     ``.get(...)``. All keys below are present on every current return path
-    except ``redirected_to``, which only the full application path attaches —
-    hence ``total=False``.
+    except ``redirected_to`` and ``recipient``, which only the full application
+    path attaches — hence ``total=False``.
     """
 
     hp_damage: int  # actual HP dealt after absorbs; 0 when flipped by Mindgames
@@ -231,6 +236,7 @@ class DamageApplicationResult(TypedDict, total=False):
     # SID of the player the flip healed; omitted for pet recipients.
     mindgames_healing_target_sid: Optional[str]
     redirected_to: Optional[str]  # redirect pet name; only on the full path
+    recipient: PlayerState | PetState  # who took the packet; only on the full path
     redirect_log: Optional[str]
     school: str
     subschool: Optional[str]
@@ -2685,25 +2691,12 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         allow_redirect: bool = True,
     ) -> tuple[PlayerState | PetState, str, bool, str | None, str | None]:
         is_player_entity = hasattr(target_entity, "res") and target_entity.res is not None
-        redirected_pet_name: str | None = None
-        redirect_log: str | None = None
-        if is_player_entity and allow_redirect and has_flag(target_entity, "redirect_single_target_to_pet"):
-            redirect_effect = next(
-                (
-                    fx for fx in reversed(target_entity.effects)
-                    if (fx.get("flags", {}) or {}).get("redirect_single_target_to_pet")
-                ),
-                None,
-            )
-            pet_id = (redirect_effect or {}).get("redirect_to_pet_id")
-            pet = target_entity.pets.get(pet_id) if pet_id else None
-            if pet and pet.hp > 0:
-                redirected_pet_name = pet.name
-                owner_label = participant_ref(target_entity.sid)
-                pet_label = f"{owner_label}'s {pet.name}"
-                redirect_log = f"{pet.name} intercepts {source_ability_name} for {owner_label}."
-                return pet, pet_label, False, redirected_pet_name, redirect_log
-        return target_entity, target_label, is_player_entity, redirected_pet_name, redirect_log
+        pet = single_target_redirect_pet(target_entity) if is_player_entity and allow_redirect else None
+        if pet is not None:
+            owner_label = participant_ref(target_entity.sid)
+            redirect_log = f"{pet.name} intercepts {source_ability_name} for {owner_label}."
+            return pet, f"{owner_label}'s {pet.name}", False, pet.name, redirect_log
+        return target_entity, target_label, is_player_entity, None, None
 
     # Resolution layer: pre_resolution_protection
     def resolve_target_effect_pre_resolution_protection(
@@ -3178,32 +3171,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         )
         return result.missed, result.miss_log, result.skip_aoe_champion, result.aoe_immune_log
 
-    def single_target_redirect_pet(target: PlayerState | PetState) -> PetState | None:
-        if not hasattr(target, "pets") or not has_flag(target, "redirect_single_target_to_pet"):
-            return None
-        redirect_effect = next(
-            (fx for fx in target.effects if (fx.get("flags", {}) or {}).get("redirect_single_target_to_pet")),
-            None,
-        )
-        pet_id = (redirect_effect or {}).get("redirect_to_pet_id")
-        pet = target.pets.get(pet_id) if pet_id and getattr(target, "pets", None) else None
-        return pet if pet and pet.hp > 0 else None
-
-    def target_challenger_mode_for_single_target(
-        target_sid: str,
-        target: PlayerState | PetState,
-        *,
-        allow_redirect: bool = True,
-    ) -> str | None:
-        # Challenger is player-only; only drop the owner's stance when this specific
-        # damage event will actually be redirected to a pet (single-target Blocking
-        # Defence). AoE / on-hit passive procs bypass redirect and still hit the
-        # champion, so they must keep the champion's start-of-turn stance.
-        if allow_redirect and single_target_redirect_pet(target) is not None:
-            return None
-        return turn_ctx.challenger_mode_by_sid.get(target_sid)
-
-
     def resolve_action(actor_sid: str, target_sid: str, action: Dict[str, Any]) -> ActionResult:
         selection = resolve_action_selection_modifiers(turn_ctx, actor_sid, target_sid, action)
         if selection.get("resolved"):
@@ -3370,10 +3337,21 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     log_parts[onslaught_index] += status_cue(actor, "onslaught")
                 return {"damage": 0, "healing": 0, "log": " ".join(log_parts)}
 
-        # Who the attack lands on: nobody when an area attack misses a blinked
-        # champion. Pets caught in the area take their own packets later, so
-        # nothing "on hit" may reach the champion from here on.
-        hit_recipient = None if aoe_skip_champion else target
+        # Who the attack lands on: the champion, the pet guarding them, or nobody
+        # when an area attack misses a blinked champion (pets caught in the area
+        # take their own packets later). Everything "on hit" from here on reads
+        # this. Dodges and hit chance stay with the champion who was aimed at.
+        hit_recipient, _, _, _, redirect_log = resolve_target_resolution(
+            target,
+            target_label=target_sid,
+            source_ability_name=ability["name"],
+            allow_redirect=ability_target_mode(ability) != "aoe_enemy",
+        )
+        if aoe_skip_champion:
+            hit_recipient = None
+        guarded = isinstance(hit_recipient, PetState)
+        # Challenger is player-only, so a guarding pet never borrows its owner's stance.
+        target_challenger_mode = None if guarded else turn_ctx.challenger_mode_by_sid.get(target_sid)
 
         effect_application_result = resolve_effect_application(
             actor_sid,
@@ -3500,21 +3478,22 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             # DoT is applied here instead of after a direct hit.
             dot_data = ability["dot"]
             dot_id = dot_data["id"]
-            blocked_log = harmful_effect_block(target, build_effect(dot_id))
+            blocked_log = harmful_effect_block(target, build_effect(dot_id), recipient=hit_recipient)
             if blocked_log:
                 log_parts.append(blocked_log)
                 set_cooldown(actor, ability_id, ability)
                 return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
             formula = dot_data if "tick_damage" in dot_data else ability
             tick_damage = dot_tick_damage(actor, formula, r, action_passive_damage_multiplier)
-            refreshed = apply_ability_dot(target, ability, tick_damage=tick_damage, source_sid=actor.sid)
+            refreshed = apply_ability_dot(hit_recipient, ability, tick_damage=tick_damage, source_sid=actor.sid)
             verb = "refreshes" if refreshed else "applies"
-            log_parts.append((dot_data.get("log") or f"{verb} {effect_name(dot_id)}.") + status_cue(target, dot_id))
+            log_parts.append((dot_data.get("log") or f"{verb} {effect_name(dot_id)}.") + status_cue(hit_recipient, dot_id))
             if ability.get("consume_effect"):
                 remove_effect(actor, ability["consume_effect"])
                 log_parts[0] += status_cue(actor, ability["consume_effect"])
             set_cooldown(actor, ability_id, ability)
-            return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
+            return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id,
+                    "redirect_log": redirect_log}
 
         if ability_id == "penance_self":
             intellect = modify_stat(actor, "int", actor.stats.get("int", 0))
@@ -3735,7 +3714,13 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             )
             incoming_for_hit = raw_for_hit
             secondary_proc_base_without_next_offense = raw_for_secondary_proc
-            if not is_aoe_enemy:
+            if guarded:
+                # apply_damage() mitigates this packet once, for whoever takes it,
+                # so the bases stay raw. The pet's own armor only decides here
+                # whether the hit does anything.
+                if resolve_incoming_damage(raw_for_hit, hit_recipient, ability_school, subschool=ability_subschool) <= 0:
+                    incoming_for_hit = 0
+            elif not is_aoe_enemy:
                 incoming_for_hit = resolve_damage_modification_stage(
                     raw_damage=raw,
                     target=target,
@@ -3747,7 +3732,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     empower_multiplier=empower_multiplier,
                     outgoing_multiplier=outgoing_mult,
                     death_doubled=death_doubled,
-                    target_challenger_mode=target_challenger_mode_for_single_target(target_sid, target),
+                    target_challenger_mode=target_challenger_mode,
                 )
                 secondary_proc_base_without_next_offense = resolve_damage_modification_stage(
                     raw_damage=raw,
@@ -3760,7 +3745,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     empower_multiplier=1.0,
                     outgoing_multiplier=outgoing_mult,
                     death_doubled=death_doubled,
-                    target_challenger_mode=target_challenger_mode_for_single_target(target_sid, target),
+                    target_challenger_mode=target_challenger_mode,
                 )
             elif raw_for_hit > 0:
                 aoe_raw_damage += raw_for_hit
@@ -3789,7 +3774,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     challenger_mode=turn_ctx.challenger_mode_by_sid.get(target_sid),
                 )
 
-            if is_damage_immune(target, "physical" if ability_school == "physical" else "magic"):
+            if is_damage_immune(hit_recipient or target, "physical" if ability_school == "physical" else "magic"):
                 reduced = 0
                 on_hit_effects_allowed = False
                 log_parts.append(f"{prefix}Immune!")
@@ -3860,8 +3845,11 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     chance = float(entry.get("chance", 1.0) or 1.0)
                     if r.random() > chance:
                         continue
+                    # The hit may land where its effect cannot, so ask again.
+                    if harmful_effect_block(target, build_effect(effect_id), recipient=hit_recipient):
+                        continue
                     apply_effect_by_id(
-                        target,
+                        hit_recipient,
                         effect_id,
                         overrides={
                             **({"duration": int(entry["duration"])} if entry.get("duration") is not None else {}),
@@ -3870,13 +3858,13 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                         },
                     )
                     if (
-                        isinstance(target, PlayerState)
+                        isinstance(hit_recipient, PlayerState)
                         and actor_sid in turn_ctx.committed_action_sids
-                        and target.sid in turn_ctx.committed_action_sids
+                        and hit_recipient.sid in turn_ctx.committed_action_sids
                     ):
-                        mark_committed_on_hit_rider(target.sid, effect_id)
+                        mark_committed_on_hit_rider(hit_recipient.sid, effect_id)
                     if entry.get("log"):
-                        log_parts.append(str(entry["log"]) + status_cue(target, effect_id))
+                        log_parts.append(str(entry["log"]) + status_cue(hit_recipient, effect_id))
                 for gain in ability.get("on_hit_resource_gains", []) or []:
                     chance = float(gain.get("chance", 1.0) or 1.0)
                     if r.random() > chance:
@@ -3942,7 +3930,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 # raw_incoming means the producer supplied pre-mitigation damage that
                 # must still go through target mitigation when the queued event is
                 # applied. Otherwise incoming is already resolved and should only go
-                # through absorb/HP application.
+                # through absorb/HP application. A guarded hit has raw bases, so
+                # strike-again built from them still needs mitigation as well.
                 #
                 # Producers tag their own source_kind (strike-again vs raw proc);
                 # untagged legacy events default to on-hit proc damage inside
@@ -3952,7 +3941,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     make_queued_damage_event(
                         source_name=ability.get("name", "attack"),
                         incoming=incoming,
-                        requires_player_mitigation=bool(event.get("raw_incoming") is not None),
+                        requires_player_mitigation=guarded or event.get("raw_incoming") is not None,
                         source_kind=event.get("source_kind"),
                         school=event.get("school", "physical"),
                         subschool=event.get("subschool"),
@@ -3973,11 +3962,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 r,
                 ability=ability,
                 include_strike_again=False,
-                target_challenger_mode=target_challenger_mode_for_single_target(
-                    target_sid,
-                    target,
-                    allow_redirect=ability_target_mode(ability) != "aoe_enemy",
-                ),
+                target_challenger_mode=target_challenger_mode,
                 attacker_challenger_mode=action_challenger_mode,
                 attacker_outgoing_multiplier=action_passive_damage_multiplier,
                 resolve_player_produced_healing=resolve_current_player_produced_healing,
@@ -4005,11 +3990,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 ability=ability,
                 include_strike_again=True,
                 only_strike_again=True,
-                target_challenger_mode=target_challenger_mode_for_single_target(
-                    target_sid,
-                    target,
-                    allow_redirect=ability_target_mode(ability) != "aoe_enemy",
-                ),
+                target_challenger_mode=target_challenger_mode,
                 attacker_challenger_mode=action_challenger_mode,
                 attacker_outgoing_multiplier=action_passive_damage_multiplier,
                 secondary_proc_base_damage=strike_again_base_damage,
@@ -4096,6 +4077,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             "aoe_incoming_damage": aoe_incoming_damage,
             "aoe_raw_damage": aoe_raw_damage,
             "aoe_raw_damage_instances": aoe_raw_damage_instances,
+            "requires_mitigation": guarded,
             "damage_type": ability_school,
             "school": ability_school,
             "subschool": ability_subschool,
@@ -4648,7 +4630,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     for value in damage_instances
                     if int(value or 0) > 0
                 ]
-                instance_values = [value for value in instance_values if value > 0]
                 incoming = sum(instance_values)
             else:
                 incoming = resolve_incoming_damage(
@@ -4681,7 +4662,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     for value in damage_instances
                     if int(value or 0) > 0
                 ]
-                instance_values = [value for value in instance_values if value > 0]
                 incoming = sum(instance_values)
             else:
                 incoming = resolve_incoming_damage(
@@ -4732,6 +4712,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 "mindgames_healing_gained": actual_gained,
                 "mindgames_healing_target_label": healing_target_label,
                 "redirected_to": redirected_to,
+                "recipient": target,
                 "school": normalized_school,
                 "subschool": subschool,
                 "source_kind": source_kind,
@@ -4767,6 +4748,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             "mindgames_healing": 0,
             "mindgames_healing_gained": 0,
             "redirected_to": redirected_to,
+            "recipient": target,
             "redirect_log": redirect_log,
             "school": normalized_school,
             "subschool": subschool,
@@ -4855,7 +4837,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
         champion_dealt_data = {"hp_damage": 0, "mindgames_healing": 0}
         pet_total_damage = 0
-        pet_hits: list[Dict[str, Any]] = []
+        pet_hits: list[DamageApplicationResult] = []
         aoe_targets = build_aoe_enemy_target_list(target)
         if max_targets is not None:
             target_cap = max(0, int(max_targets or 0))
@@ -4938,7 +4920,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 pet_total_damage += remaining
             resolved_hit_total = remaining + flipped_heal
             if resolved_hit_total > 0 and pet.hp > 0:
-                pet_hits.append({"pet": pet, "damage_data": pet_result})
+                pet_hits.append(pet_result)
             if pet.hp <= 0:
                 handle_pet_defeat(target, pet, log=log)
 
@@ -5060,6 +5042,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             school=result1.get("school") or "physical",
             subschool=result1.get("subschool"),
             allow_redirect=ability_target_mode(ABILITIES.get(result1.get("ability_id", ""), {})) != "aoe_enemy",
+            resolve_player_mitigation=bool(result1.get("requires_mitigation")),
             source_kind=normalize_damage_source_kind(
                 result1.get("source_kind"), default=DAMAGE_SOURCE_DIRECT_ABILITY
             ),
@@ -5079,6 +5062,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             school=result2.get("school") or "physical",
             subschool=result2.get("subschool"),
             allow_redirect=ability_target_mode(ABILITIES.get(result2.get("ability_id", ""), {})) != "aoe_enemy",
+            resolve_player_mitigation=bool(result2.get("requires_mitigation")),
             source_kind=normalize_damage_source_kind(
                 result2.get("source_kind"), default=DAMAGE_SOURCE_DIRECT_ABILITY
             ),
@@ -5100,12 +5084,10 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
     def apply_direct_damage_dot(
         actor_sid: str,
-        target_sid: str,
         result: Dict[str, Any],
         damage_data: Dict[str, Any],
         *,
         log: list[str],
-        target_entity: Any | None = None,
     ) -> None:
         ability = ABILITIES.get(result.get("ability_id", ""), {})
         dot_data = ability.get("dot") or {}
@@ -5114,7 +5096,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         trigger_total = int(damage_data.get("hp_damage", 0) or 0) + int(damage_data.get("mindgames_healing", 0) or 0)
         if trigger_total <= 0:
             return
-        target = target_entity or match.state[target_sid]
+        target = damage_data["recipient"]
+        if isinstance(target, PetState) and target.hp <= 0:
+            return
         dot_id = dot_data["id"]
         if dot_data.get("from_dealt_damage"):
             tick_damage = max(1, trigger_total // int(dot_data["duration"]))
@@ -5187,12 +5171,12 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         result_log = format_damage_log(result["log"], dealt_data, result.get("critical_instances"))
         result_log = f"{result_log}{mindgames_flip_suffix(dealt_data)}"
         action_logs[actor_sid].append(result_log)
-        if dealt_data.get("redirect_log"):
-            action_logs[actor_sid].append(str(dealt_data.get("redirect_log")))
+        redirect_log = dealt_data.get("redirect_log") or result.get("redirect_log")
+        if redirect_log:
+            action_logs[actor_sid].append(str(redirect_log))
         append_extra_logs(actor_sid, target_sid, result)
         apply_direct_damage_dot(
             actor_sid,
-            target_sid,
             result,
             dealt_data,
             log=action_logs[actor_sid],
@@ -5250,18 +5234,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             totals["damage"] += pet_damage
             total_dealt_by_actor[actor_sid] = int(total_dealt_by_actor.get(actor_sid, 0) or 0) + pet_damage
         if ability.get("dot"):
-            for pet_hit in aoe_result.get("pet_hits", []):
-                pet = pet_hit.get("pet")
-                if not pet:
-                    continue
-                apply_direct_damage_dot(
-                    actor_sid,
-                    target_sid,
-                    result,
-                    pet_hit.get("damage_data", {}),
-                    log=secondary_logs[actor_sid],
-                    target_entity=pet,
-                )
+            for pet_result in aoe_result.get("pet_hits", []):
+                apply_direct_damage_dot(actor_sid, result, pet_result, log=secondary_logs[actor_sid])
 
     for actor_sid, target_sid, result in ((sids[0], sids[1], result1), (sids[1], sids[0], result2)):
         ability_id = str(result.get("ability_id", "") or "")

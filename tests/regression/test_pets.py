@@ -12,12 +12,14 @@ from typing import Any
 from unittest.mock import patch
 
 from harness import (
+    ABILITIES,
     CLASSES,
     PETS,
     PET_AI,
     PetState,
     SOCKETS,
     _has_effect,
+    _player_states,
     _turn_lines,
     effects,
     make_match,
@@ -31,6 +33,8 @@ from .helpers import (
     _DEF_PASS,
     _active_pet,
     _add_pet,
+    _expected_mitigated,
+    _guard_with_boar,
     _redirected_boar_damage_taken,
 )
 
@@ -522,6 +526,128 @@ def scenario_hunter_raptor_strike_forces_boar_redirect() -> bool:
     assert hunter.res.hp == hunter_hp_before, "Forced Barrens Boar special should keep same-turn single-target damage off the Hunter"
     assert boar.hp < boar_hp_before, "Forced redirect should damage the boar instead"
     assert not _has_effect(hunter, "raptor_strike_proc"), "Raptor Strike should consume its proc after use"
+    return True
+
+
+def scenario_guarding_boar_mitigates_a_hit_once() -> bool:
+    def boar_damage(enemy_class: str, action: str, *, weapon: str | None = None, enemy_pet: str | None = None, hunter_armor: int = 0, boar_armor: int = 10) -> int:
+        match = make_match(enemy_class, "hunter", p1_items={"weapon": weapon} if weapon else None, seed=123)
+        enemy, hunter = _player_states(match)
+        enemy.stats["acc"] = 1000
+        hunter.stats.update({"def": hunter_armor, "magic_resist": hunter_armor})
+        for effect in enemy.effects:
+            if effect.get("type") == "item_passive":
+                effect["passive"] = {**effect["passive"], "chance": 1.0}
+        if enemy_pet:
+            _add_pet(enemy, "attacker", enemy_pet)
+            enemy.pets["attacker"].stats["acc"] = 1000
+        boar = _guard_with_boar(hunter)
+        boar.stats.update({"def": boar_armor, "magic_resist": 0})
+        submit_turn(match, action, _DEF_PASS)
+        assert hunter.res.hp == hunter.res.hp_max, f"{action}: the boar should take the whole hit"
+        return boar.hp_max - boar.hp
+
+    # The Hunter's own armor never helps the boar, whatever the hit is made of.
+    for source in (
+        {"enemy_class": "warrior", "action": "basic_attack"},
+        {"enemy_class": "mage", "action": "fireball"},
+        {"enemy_class": "warrior", "action": "basic_attack", "weapon": "twin_blades_azzinoth"},
+        {"enemy_class": "warrior", "action": "basic_attack", "weapon": "void_blades"},
+        {"enemy_class": "warrior", "action": "basic_attack", "weapon": "thunderfury"},
+        {"enemy_class": "mage", "action": "fireball", "weapon": "dragonwrath"},
+        {"enemy_class": "warlock", "action": _DEF_PASS, "enemy_pet": "imp"},
+        {"enemy_class": "priest", "action": _DEF_PASS, "enemy_pet": "shadowfiend"},
+        {"enemy_class": "hunter", "action": _DEF_PASS, "enemy_pet": "barrens_boar"},
+    ):
+        taken = boar_damage(**source)
+        assert taken > 0 and boar_damage(**source, hunter_armor=400) == taken, f"{source}: Hunter armor should not protect the boar"
+        assert boar_damage(**source, boar_armor=120) < taken, f"{source}: the boar's own armor should still count"
+
+    # One mitigation step means the plain formula, and the log shows that number.
+    with patch.dict(ABILITIES["basic_attack"], {"flat_damage": 40, "dice": None}):
+        assert boar_damage("warrior", "basic_attack", hunter_armor=60) == _expected_mitigated(40, 10)
+    return True
+
+
+def scenario_guarding_boar_takes_on_hit_effects() -> bool:
+    def hit(enemy_class: str, action: str, *, weapon: str | None = None, boar_hp: int = 500):
+        match = make_match(enemy_class, "hunter", p1_items={"weapon": weapon} if weapon else None, seed=123)
+        enemy, hunter = _player_states(match)
+        enemy.stats["acc"] = 1000
+        boar = _guard_with_boar(hunter, hp=boar_hp)
+        submit_turn(match, action, _DEF_PASS)
+        return match, hunter, boar
+
+    for enemy_class, action, weapon, effect_id in (
+        ("shaman", "frost_shock", None, "frost_shock_freeze"),
+        ("shaman", "earth_shock", None, "earth_shock"),
+        ("warrior", "basic_attack", "wand_of_fire", "burn"),
+        ("hunter", "wildfire_bomb", None, "wildfire_burn"),
+    ):
+        match, hunter, boar = hit(enemy_class, action, weapon=weapon)
+        assert _has_effect(boar, effect_id), f"{action}: {effect_id} should land on the boar that took the hit"
+        assert not _has_effect(hunter, effect_id), f"{action}: {effect_id} should not reach the guarded Hunter"
+        hunter_hp, boar_hp = hunter.res.hp, boar.hp
+        submit_turn(match, _DEF_PASS, _DEF_PASS)
+        assert hunter.res.hp == hunter_hp, f"{action}: nothing should tick on the Hunter"
+        assert (boar.hp < boar_hp) is (effect_id in ("burn", "wildfire_burn")), f"{action}: only burns should tick on the boar"
+
+    # A killing blow ends there. Its burn does not jump to the Hunter.
+    match, hunter, boar = hit("hunter", "wildfire_bomb", boar_hp=1)
+    assert "guard" not in hunter.pets and not _has_effect(hunter, "wildfire_burn")
+    assert not any("Wildfire Burn" in line for line in match.log)
+
+    # Immunity belongs to whoever takes the hit.
+    for immune, damaged in (("hunter", True), ("boar", False)):
+        match = make_match("warrior", "hunter", seed=123)
+        enemy, hunter = _player_states(match)
+        enemy.stats["acc"] = 1000
+        boar = _guard_with_boar(hunter)
+        entity = hunter if immune == "hunter" else boar
+        entity.effects.append({"id": "test_ward", "name": "Test Ward", "duration": 5, "flags": {"immune_physical": True}})
+        submit_turn(match, "basic_attack", _DEF_PASS)
+        assert (boar.hp < boar.hp_max) is damaged and hunter.res.hp == hunter.res.hp_max, f"{immune} immune"
+        assert any("Immune!" in line for line in match.log) is not damaged, f"{immune} immune"
+    return True
+
+
+def scenario_guard_lost_before_the_hit_lands() -> bool:
+    # The attack is aimed at a guarded Hunter, but a Mindgames-twisted Kill
+    # Command kills the boar first. The Hunter takes the hit with their own
+    # armor, and every strike keeps its own number even when one is reduced to 0.
+    match = make_match("warrior", "hunter", seed=3)
+    warrior, hunter = _player_states(match)
+    warrior.stats.update({"acc": 1000, "crit": 0})
+    hunter.stats["def"] = 200
+    _guard_with_boar(hunter, hp=1).stats["def"] = 0
+    effects.apply_effect_by_id(hunter, "mindgames", overrides={"duration": 2, "source_sid": warrior.sid})
+    strikes = {"hits": 4, "scaling": {"atk": 0}, "dice": {"type": "d20", "power_on": "roll"}}
+    with patch.dict(ABILITIES["basic_attack"], strikes):
+        submit_turn(match, "basic_attack", "kill_command")
+    line = damage_text(next(line for line in match.log if "cast Basic Attack." in line))[0]
+    rolls = [int(value) for value in re.findall(r"Roll d20 = (\d+)", line)]
+    shown = [int(value) for value in re.findall(r"Deals (\d+) Physical damage", line)]
+    assert len(rolls) == 4 and shown == [_expected_mitigated(roll, 200) for roll in rolls], line
+    assert 0 in shown[:-1] and max(shown) > 0, "The rolls should cover a strike that armor stops completely"
+    assert hunter.res.hp_max - hunter.res.hp == sum(shown), "The Hunter should lose exactly what the log shows"
+    return True
+
+
+def scenario_pets_obey_miss_debuffs() -> bool:
+    for owner_class, template_id in (("hunter", "barrens_boar"), ("priest", "shadowfiend"), ("warlock", "imp")):
+        for debuff in ("earth_shock", "typhoon_disoriented"):
+            match = make_match(owner_class, "warrior", seed=123)
+            owner, warrior = _player_states(match)
+            _add_pet(owner, "pet", template_id)
+            pet = owner.pets["pet"]
+            pet.stats["acc"] = 1000
+            effects.apply_effect_by_id(pet, debuff, overrides={"duration": 2, "source_sid": warrior.sid})
+            for turn, misses in ((1, True), (2, True), (3, False)):
+                hp_before = warrior.res.hp
+                submit_turn(match, _DEF_PASS, _DEF_PASS)
+                attack = next(line for line in _turn_lines(match, turn) if f"{pet.name} " in line)
+                assert attack.endswith("Miss!") is misses, f"{template_id}/{debuff} turn {turn}: {attack}"
+                assert (warrior.res.hp == hp_before) is misses, f"{template_id}/{debuff} turn {turn}: {attack}"
     return True
 
 

@@ -357,6 +357,22 @@ def scenario_weapon_burn_respects_protection() -> bool:
     return True
 
 
+def scenario_on_hit_effect_needs_its_own_protection_check() -> bool:
+    # A physical hit goes through Cloak of Shadows. The spell riding on it does not.
+    rider = {"target_effects_on_hit": [{"id": "earth_shock", "duration": 2, "log": "shakes the target's aim."}]}
+    for guard, lands in ((_DEF_PASS, True), ("cloak", False)):
+        with patch.dict(ABILITIES["basic_attack"], rider):
+            match = make_match("warrior", "rogue", seed=123)
+            warrior, rogue = _player_states(match)
+            warrior.stats["acc"] = 1000
+            effects.remove_stealth(rogue)
+            submit_turn(match, "basic_attack", guard)
+        assert rogue.res.hp < rogue.res.hp_max, f"{guard}: the physical hit should land"
+        assert _has_effect(rogue, "earth_shock") is lands, f"{guard}: the magical rider should {'land' if lands else 'be blocked'}"
+        assert any("shakes the target's aim." in line for line in match.log) is lands, f"{guard}: the log should agree"
+    return True
+
+
 def scenario_typhoon_respects_protection_and_redirect() -> bool:
     def cast(defender: str, guard: str) -> tuple[Any, Any, list[str]]:
         match = make_match("druid", defender, seed=123)

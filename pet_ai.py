@@ -11,10 +11,10 @@ from .effects import (
     modify_stat,
     has_flag,
     get_cant_act_reason,
-    is_immune_all,
     is_damage_immune,
     apply_effect_by_id,
     build_effect,
+    single_target_redirect_pet,
     harmful_effect_block,
     resource_cue,
     status_cue,
@@ -139,6 +139,9 @@ def _resolve_pet_targeting_and_hit(
     if has_flag(enemy, "evade_all") and can_evasion_force_miss(ability, True):
         match.log.append(_pet_log(owner_sid, pet, action_text, "Target evades the attack — Miss!"))
         return False
+    if has_flag(pet, "forced_miss"):
+        match.log.append(_pet_log(owner_sid, pet, action_text, "Miss!"))
+        return False
     accuracy = hit_chance(modify_stat(pet, "acc", _pet_stat(pet, "acc", 95)), modify_stat(enemy, "eva", enemy.stats.get("eva", 0)))
     if rng.randint(1, 100) > accuracy:
         match.log.append(_pet_log(owner_sid, pet, action_text, "Miss!"))
@@ -163,16 +166,13 @@ def _resolve_pet_damage_and_log(
     absorb_suffix,
 ) -> dict:
     normalized_school = "magical" if school == "magic" else school
-    if is_immune_all(enemy):
+    guard = single_target_redirect_pet(enemy)
+    if is_damage_immune(guard or enemy, "physical" if normalized_school == "physical" else "magic"):
         match.log.append(_pet_log(owner_sid, pet, action_text, "Immune!"))
         return {"hp_damage": 0, "absorbed": 0, "total_incoming": 0, "source_kind": DAMAGE_SOURCE_PET}
-    if normalized_school == "physical" and is_damage_immune(enemy, "physical"):
-        match.log.append(_pet_log(owner_sid, pet, action_text, "Immune!"))
-        return {"hp_damage": 0, "absorbed": 0, "total_incoming": 0, "source_kind": DAMAGE_SOURCE_PET}
-    if normalized_school != "physical" and is_damage_immune(enemy, "magic"):
-        match.log.append(_pet_log(owner_sid, pet, action_text, "Immune!"))
-        return {"hp_damage": 0, "absorbed": 0, "total_incoming": 0, "source_kind": DAMAGE_SOURCE_PET}
-    reduced = _damage_after_reduction(
+    # apply_damage() mitigates a redirected packet for the guarding pet, so the
+    # champion's own armor must not reduce it first.
+    incoming = raw_damage if guard else _damage_after_reduction(
         raw_damage,
         enemy,
         normalized_school,
@@ -181,7 +181,7 @@ def _resolve_pet_damage_and_log(
     dealt = apply_damage(
         owner,
         enemy,
-        reduced,
+        incoming,
         enemy_sid,
         label,
         school=normalized_school,
@@ -385,29 +385,12 @@ def _run_shadowfiend_melee_mana(
 ):
     ability = _build_pet_attack_ability(school="physical")
     action_text = _template_action_text(pet, fallback="melees the target")
-    misses = False
-    if should_miss_due_to_stealth(owner, enemy, ability, stealth_targeting):
-        match.log.append(_pet_log(owner_sid, pet, action_text, "Target is stealthed — Miss!"))
-        misses = True
-    elif has_flag(enemy, "untargetable"):
-        match.log.append(_pet_log(owner_sid, pet, action_text, untargetable_miss_log(enemy)))
-        misses = True
-    elif single_target_miss_active(enemy, ability):
-        match.log.append(_pet_log(owner_sid, pet, action_text, single_target_miss_log()))
-        misses = True
-    elif has_flag(enemy, "evade_all") and can_evasion_force_miss(ability, True):
-        match.log.append(_pet_log(owner_sid, pet, action_text, "Target evades the attack — Miss!"))
-        misses = True
-    else:
-        accuracy = hit_chance(
-            modify_stat(pet, "acc", _pet_stat(pet, "acc", 95)),
-            modify_stat(enemy, "eva", enemy.stats.get("eva", 0)),
-        )
-        if rng.randint(1, 100) > accuracy:
-            match.log.append(_pet_log(owner_sid, pet, action_text, "Miss!"))
-            misses = True
-
-    if misses:
+    if not _resolve_pet_targeting_and_hit(
+        owner=owner, enemy=enemy, pet=pet, owner_sid=owner_sid, action_text=action_text, ability=ability, rng=rng, match=match,
+        stealth_targeting=stealth_targeting, should_miss_due_to_stealth=should_miss_due_to_stealth,
+        untargetable_miss_log=untargetable_miss_log, can_evasion_force_miss=can_evasion_force_miss,
+        single_target_miss_active=single_target_miss_active, single_target_miss_log=single_target_miss_log,
+    ):
         return
     fiend_roll = roll("d4", rng)
     raw = base_damage(modify_stat(pet, "atk", _pet_stat(pet, "atk")), 1.0, fiend_roll)

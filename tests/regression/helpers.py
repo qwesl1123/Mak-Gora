@@ -43,6 +43,15 @@ def _add_pet(owner, pet_id: str, template_id: str = "imp") -> None:
     )
 
 
+def _guard_with_boar(hunter, *, hp: int = 500):
+    """Give the Hunter a Barrens Boar that intercepts this turn, and return it."""
+    _add_pet(hunter, "guard", "barrens_boar")
+    boar = hunter.pets["guard"]
+    boar.hp = boar.hp_max = hp
+    effects.apply_effect_by_id(hunter, "blocking_defence", overrides={"duration": 1, "redirect_to_pet_id": boar.id})
+    return boar
+
+
 def _pet_took_damage_or_died(owner, pet_id: str, hp_before: int) -> bool:
     pet = owner.pets.get(pet_id)
     return pet is None or pet.hp < hp_before

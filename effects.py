@@ -1959,6 +1959,16 @@ def untargetable_miss_log(target) -> str:
     return "Target blinks away — Miss."
 
 
+def single_target_redirect_pet(target) -> Optional[PetState]:
+    """Return the living pet that takes single-target hits for this champion, if any."""
+    for effect in reversed(target.effects):
+        if (effect.get("flags", {}) or {}).get("redirect_single_target_to_pet"):
+            pet = (getattr(target, "pets", None) or {}).get(effect.get("redirect_to_pet_id"))
+            if pet and pet.hp > 0:
+                return pet
+    return None
+
+
 def harmful_effect_block(
     target,
     effect: Dict[str, Any],
