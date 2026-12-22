@@ -693,6 +693,7 @@ unless the object type is explicit and constrained.
 * An effect only counts as harmful when its template says so (a `debuff`, `dot` or `cc` category, or `harmful`). The effect-tag suite checks this for everything abilities and pet specials put on enemies.
 * An area effect asks once per target, so a protected champion never shields their pets.
 * A control ability that stops its target from acting still lands on the turn a dodge is cast, and denies the dodge.
+* A weaker harmful effect cast on that turn, such as Typhoon, always misses, whoever is player 1. Only `priority_control` abilities still follow player order.
 
 ## Damage-over-time data
 
@@ -866,8 +867,10 @@ order. Before appending to the bounded log, stably order completed action
 lines by submitted ability and effect metadata, including denied attempts.
 Place proc reminders directly under the turn header in player order.
 Show crowd control first, then Blink, protection and immediate forced misses,
-then ordinary actions including heals. On-hit forced misses leave committed
-attacks in player order. Keep redirects and direct DoT applications with their casts.
+then ordinary actions including heals. Show casts of equal rank in the order
+they resolved, which is player order unless a dodge had to go first. On-hit
+forced misses leave committed attacks in player order. Keep redirects and
+direct DoT applications with their casts.
 Show triggered events in player order before end-of-turn processing. Preserve
 causal exceptions such as pre-action interceptions and deferred dispels.
 Never infer priority from log text or reorder an already sequenced entry.

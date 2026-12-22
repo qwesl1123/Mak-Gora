@@ -127,6 +127,7 @@ from .effects import (
     is_immune_all,
     is_damage_immune,
     is_crowd_control_effect,
+    is_harmful_effect,
     single_target_redirect_pet,
     harmful_effect_block,
     EVADED_MISS_LOG,
@@ -2882,13 +2883,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
     def is_harmful_target_effect_entry(entry: Dict[str, Any]) -> bool:
         effect_id = entry.get("id")
-        if not effect_id:
-            return False
-        effect = build_effect(effect_id, overrides=entry.get("overrides"))
-        if not effect:
-            return False
-        flags = effect.get("flags", {}) or {}
-        return bool(is_magical_harmful_effect(effect) or effect.get("harmful") or flags.get("stunned") or effect.get("cant_act_reason"))
+        return bool(effect_id) and is_harmful_effect(build_effect(effect_id, overrides=entry.get("overrides")))
 
     def is_harmful_single_target_action(ability: Dict[str, Any]) -> bool:
         if not is_single_target_ability(ability):
@@ -4445,18 +4440,34 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 return True
         return False
 
+    def immediate_context_applies_debuff(ctx: Dict[str, Any]) -> bool:
+        """True when this context aims a harmful effect that is not control,
+        such as Typhoon's forced miss, at the enemy."""
+        if ctx.get("resolved") or not ctx.get("immediate_only"):
+            return False
+        ability = ctx.get("ability") or {}
+        if ability.get("priority_control") or immediate_context_applies_crowd_control(ctx):
+            return False
+        return any(is_harmful_target_effect_entry(entry) for entry in ability.get("target_effects") or [])
+
     # Immediate crowd control is denied (or allowed) by the phase-start
     # prediction above, so it must also resolve against that state. Swap the
-    # two resolutions only when the first-submitted context would newly
-    # protect its actor from crowd control the prediction already resolved
-    # (e.g. routed to a redirecting pet) -- otherwise a same-phase Disengage
-    # would retroactively shield the champion mid-phase. Every other pair,
-    # including plain utility actions such as Flare, keeps submission order.
+    # two resolutions when the first-submitted context would newly protect its
+    # actor from crowd control the prediction already resolved (e.g. routed to
+    # a redirecting pet) -- otherwise a same-phase Disengage would
+    # retroactively shield the champion mid-phase. A dodge does stop weaker
+    # effects such as Typhoon, so it goes first even when it was submitted
+    # second. Every other pair, including utility such as Flare and
+    # ``priority_control`` casts such as Mindgames, keeps submission order.
     first_sid, second_sid = sids
+    first_ctx, second_ctx = (turn_ctx.immediate_contexts[sid] for sid in sids)
     if (
-        immediate_context_adds_incoming_target_protection(turn_ctx.immediate_contexts[first_sid])
-        and not immediate_context_applies_crowd_control(turn_ctx.immediate_contexts[first_sid])
-        and immediate_context_applies_crowd_control(turn_ctx.immediate_contexts[second_sid])
+        immediate_context_adds_incoming_target_protection(first_ctx)
+        and not immediate_context_applies_crowd_control(first_ctx)
+        and immediate_context_applies_crowd_control(second_ctx)
+    ) or (
+        immediate_context_applies_debuff(first_ctx)
+        and immediate_context_adds_incoming_target_protection(second_ctx)
     ):
         first_sid, second_sid = second_sid, first_sid
     resolve_immediate_effects(first_sid, second_sid, turn_ctx.immediate_contexts[first_sid])
@@ -5191,7 +5202,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         ability_id = turn_ctx.submitted_actions[sid].get("ability_id")
         return _action_log_priority(ABILITIES.get(ability_id, {}))
 
-    for sid in sorted(sids, key=display_priority):
+    # Casts of equal rank are shown in the order they resolved, so a dodge that
+    # went first comes before the Typhoon it stopped.
+    for sid in sorted((first_sid, second_sid), key=display_priority):
         match.log.extend(action_logs[sid])
 
     # Deferred dispels must follow the same-turn effects they can remove.
