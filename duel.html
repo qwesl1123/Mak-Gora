@@ -2402,7 +2402,7 @@
             <h4 class="doc-item-name">Spirit Light Sword</h4>
             <p><span class="stat">Command: <span class="kbd">/item weapon spirit_light_sword</span></span></p>
             <p><span class="stat">+3 Physical Attack</span></p>
-            <p><span class="stat">Passive: Heal 3 HP every turn</span></p>
+            <p><span class="stat">Passive: Heal 3% of max HP every turn</span></p>
             <p>Blessed by the Light. Provides sustain through regeneration.</p>
           </div>
           
@@ -2418,7 +2418,7 @@
             <h4 class="doc-item-name">Staff of Immortality</h4>
             <p><span class="stat">Command: <span class="kbd">/item weapon staff_of_immortality</span></span></p>
             <p><span class="stat">+3 Intellect</span></p>
-            <p><span class="stat">Passive: Heal 4 HP every turn</span></p>
+            <p><span class="stat">Passive: Heal 4% of max HP every turn</span></p>
             <p>Ancient artifact of life magic. Grants powerful regeneration.</p>
           </div>
 
@@ -2697,7 +2697,7 @@
             <h4>Ice Block</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 20</span></p>
             <p><span class="stat">Command: <span class="kbd">iceblock</span></span></p>
-            <p>Become immune to all damage, crowd control and debuffs for 3 turns. Restores 10 HP and 25 Mana each turn, but you cannot act. Also dispels your magical DoTs (does not remove physical bleeds/poisons). Can cast while crowd controlled. This ends any stun, freeze, fear or Cyclone on you.</p>
+            <p>Become immune to all damage, crowd control and debuffs for 3 turns. Restores 11% of max HP and 25 Mana each turn, but you cannot act. Also dispels your magical DoTs (does not remove physical bleeds/poisons). Can cast while crowd controlled. This ends any stun, freeze, fear or Cyclone on you.</p>
           </div>
 
           <div class="doc-item">
@@ -2735,7 +2735,7 @@
             <h4>Vanish</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 15</span></p>
             <p><span class="stat">Command: <span class="kbd">vanish</span></span></p>
-            <p>Enter Stealth for 3 turns, restoring 15 HP and 5 Energy each turn. Stealth breaks if total damage taken in a turn exceeds 5.</p>
+            <p>Enter Stealth for 3 turns, restoring 16% of max HP and 5 Energy each turn. Stealth breaks if total damage taken in a turn exceeds 5.</p>
           </div>
 
           <div class="doc-item">
@@ -2806,7 +2806,7 @@
               <h4>Frenzied Regeneration</h4>
               <p><span class="stat">Cost: all current Rage</span> | <span class="stat">Cooldown: 30</span></p>
               <p><span class="stat">Command: <span class="kbd">frenzied_regeneration</span></span></p>
-              <p>Heals over 4 turns based on consumed Rage.</p>
+              <p>Consumes all Rage and heals over 4 turns, for a total of 1% of max HP per Rage.</p>
             </div>
             <div class="doc-item">
               <h4>Barkskin</h4>
@@ -3320,7 +3320,7 @@
         <div class="doc-content">
           <p><strong>Damage Types:</strong> Physical damage is reduced by DEF + Armor. Magical damage (Holy, Fire, Nature, Frost, Shadow or Arcane) is normally reduced by DEF + Magic Resist + the matching school resistance.</p>
           
-          <p><strong>Critical Hits:</strong> Each class has a crit chance. Critical hits deal 150% damage.</p>
+          <p><strong>Critical Hits:</strong> Each class has a crit chance. Critical hits deal 150% damage, and critical heals restore 150% HP using the healer's own crit chance. Heals over time, heals to full or for a share of max HP, and heals based on damage dealt can't crit.</p>
           
           <p><strong>Accuracy & Evasion:</strong> Attacks can miss based on attacker's Accuracy vs defender's Evasion. The <span class="stat">Evasion</span> cooldown specifically forces misses only against single-target physical damage abilities.</p>
           
@@ -5477,7 +5477,7 @@
           meta: "Weapon — Rare",
           stats: "+3 Physical Attack",
           lines: [
-            { type: "passive", text: "Heal 3 HP every turn" },
+            { type: "passive", text: "Heal 3% of max HP every turn" },
           ],
           flavor: "Blessed by the Light. Provides sustain through regeneration.",
         },
@@ -5486,7 +5486,7 @@
           meta: "Weapon — Rare",
           stats: "+3 Intellect",
           lines: [
-            { type: "passive", text: "Heal 4 HP every turn" },
+            { type: "passive", text: "Heal 4% of max HP every turn" },
           ],
           flavor: "Ancient artifact of life magic. Grants powerful regeneration.",
         },

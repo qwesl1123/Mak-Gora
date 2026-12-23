@@ -464,6 +464,26 @@ Current load-bearing application behavior, pinned by regression tests; do not ch
 * Pet HP application (`pet.hp`) remains outside this player-only helper contract.
 * Do not add a universal healing pipeline, healing modifier stack, or entity-generic healing abstraction without a concrete mechanic that needs it. Overhealing is tracked only through the combat-total counters described below, not through a per-event ledger.
 
+### Critical and percentage healing
+
+Two small helpers in `effects.py`, next to `apply_player_healing()`, cover these heals. They are not a healing pipeline, and the rule above against one still holds.
+
+* `roll_critical_heal()` rolls a heal that has `"heal_can_crit": True` on its ability or `heal_on_hit` passive. It uses the healer's own live crit stat, and `CRITICAL_MULTIPLIER` in `balance.py`, the same 150% as a critical hit. Without the flag a heal never crits and uses no RNG.
+* `percent_of_max_hp()` turns a whole-number percent into HP, rounded to the nearest HP. Call it when the heal lands, never when it is cast, so an active effect follows a change of max HP. Ancestral Knowledge keeps its own 3%, rounded down.
+
+To add a heal, set one field:
+
+* `"heal_can_crit": True` for a heal with its own formula and die. A new handler calls `roll_critical_heal()` right after the die and passes `critical` to the resolver.
+* `"regen": {"hp_pct": 11}` for an effect on a champion, `"hp_pct": 3` for a `periodic_self_heal` item, `"heal_hp_pct": 25` for an ability whose handler heals at once, such as Healthstone. `regen["hp"]` stays for heals over time with their own formula, such as Regrowth.
+
+Rules:
+
+* The order is formula and die, crit, Clarity of Mind, then the max HP cap. Mindgames converts the full critical amount.
+* Every heal rolls for itself, apart from the damage of the same cast, and only when it will land. A Victory Rush that deals nothing or a Wild Growth stopped by Cyclone rolls nothing. Kill Command uses the Hunter's crit, not the pet's.
+* Never flag a heal over time, a percentage or full heal, or a heal for an amount dealt. The last kind follows a critical hit only through its bigger damage.
+* `resolve_player_produced_healing()` takes `critical` and returns it in its result for champions and pets. Read that flag, and never guess it from the log or the amount. It is not sent to the browser.
+* The log puts `Critical heal!` right before the heal it belongs to, after any `Hit 2:` prefix. The number stays the HP actually gained.
+
 ## Mindgames damage-to-healing contract
 
 Mindgames damage conversion is producer-aware and final-recipient entity-aware. Player-produced damage carries an explicit `mindgames_flip_damage` packet/action flag; `apply_damage()` must never infer the flip from its `source` object because autonomous pet, totem, and summon attacks may pass their owner as that object and do not inherit the owner's Mindgames state.

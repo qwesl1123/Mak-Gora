@@ -806,7 +806,7 @@ def scenario_special_handler_frenzied_regeneration_parity_and_denial_order() -> 
 
     regen = next((fx for fx in druid.effects if fx.get("id") == "frenzied_regeneration"), None)
     assert regen is not None, "Frenzied Regeneration handler should still apply the same HoT effect"
-    assert int(((regen.get("regen") or {}).get("hp") or 0)) == 7, "Frenzied Regeneration handler should preserve rage-to-regen conversion"
+    assert regen.get("regen") == {"hp_pct": 7}, "Frenzied Regeneration handler should preserve rage-to-regen conversion"
     assert druid.res.rage == 0, "Frenzied Regeneration handler should still consume all rage"
     assert druid.cooldowns.get("frenzied_regeneration"), "Frenzied Regeneration handler should still consume cooldown on successful cast"
     assert any("channels Frenzied Regeneration." in line for line in _turn_lines(parity_match, 1)), "Frenzied Regeneration handler should preserve log wording"
@@ -1976,6 +1976,7 @@ def scenario_kill_command_pet_heal_counted_once_in_totals() -> bool:
         room_match = make_match("hunter", "warrior", seed=9105)
         room_hunter, room_warrior = _player_states(room_match)
         room_warrior.stats["def"] = 0
+        room_hunter.stats["crit"] = 0  # The normal amount. test_healing covers critical heals.
         room_hunter_sid = room_match.players[0]
         submit_turn(room_match, "call_saber", _DEF_PASS)
         saber = _active_pet(room_hunter, "frostsaber")
@@ -2012,6 +2013,7 @@ def scenario_kill_command_pet_heal_counted_once_in_totals() -> bool:
         cap_match = make_match("hunter", "warrior", seed=9105)
         cap_hunter = cap_match.state[cap_match.players[0]]
         cap_hunter_sid = cap_match.players[0]
+        cap_hunter.stats["crit"] = 0
         submit_turn(cap_match, "call_saber", _DEF_PASS)
         cap_saber = _active_pet(cap_hunter, "frostsaber")
         assert cap_saber is not None, "Frostsaber should be active for near-cap coverage"

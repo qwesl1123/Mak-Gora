@@ -8,7 +8,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, TypedDict
 
 from .combat_log import participant_ref, status_changes
 from .models import PetState, PlayerState
-from ..content.balance import DEFAULTS
+from ..content.balance import CRITICAL_MULTIPLIER, DEFAULTS
 from ..content.classes import CLASSES
 from .damage_events import make_passive_damage_event
 from .damage_types import (
@@ -179,7 +179,7 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
             "color": "#3385cc",
             "priority": 90,
         },
-        "regen": {"hp": 10, "mp": 25},
+        "regen": {"hp_pct": 11, "mp": 25},
         "resolution_layer": "pre_resolution_protection",
     },
     "cloak_of_shadows": {
@@ -789,7 +789,7 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "name": "Frenzied Regeneration",
         "duration": 4,
         "dispellable": False,
-        "regen": {"hp": 0},
+        "regen": {"hp_pct": 0},
         "tags": ["hot"],
         "resolution_layer": "end_of_turn",
     },
@@ -2611,12 +2611,15 @@ def trigger_on_hit_passives(
                         "player-produced healing requires "
                         "resolve_player_produced_healing"
                     )
+                heal_value, critical = roll_critical_heal(attacker, heal_value, passive, rng)
                 healing_result = resolve_player_produced_healing(
                     attacker,
                     attacker,
                     heal_value,
                     source_name=str(effect.get("source_item") or "item"),
+                    critical=critical,
                 )
+                crit_text = "Critical heal! " if critical else ""
                 gained = int(healing_result.get("healing_gained", 0) or 0)
                 bonus_healing += gained
                 bonus_overhealing += int(
@@ -2627,10 +2630,10 @@ def trigger_on_hit_passives(
                     or 0
                 )
                 if healing_result.get("twisted_by_mindgames"):
-                    log_lines.append(str(healing_result.get("log") or ""))
+                    log_lines.append(f"{crit_text}{healing_result.get('log') or ''}")
                 else:
                     log_lines.append(
-                        f"{participant_ref(attacker.sid)} draws strength from {effect.get('source_item', 'item')}, "
+                        f"{crit_text}{participant_ref(attacker.sid)} draws strength from {effect.get('source_item', 'item')}, "
                         f"healing {gained} HP{healing_result.get('resource_cue', '')}."
                     )
         elif passive_type == "empower_next_offense":
@@ -2978,6 +2981,20 @@ def apply_player_healing(target: PlayerState, amount: int) -> int:
     return max(0, int(res.hp) - before_hp)
 
 
+def percent_of_max_hp(target: PlayerState, percent: int) -> int:
+    """Whole-number percent of max HP, rounded to the nearest HP."""
+    return (int(target.res.hp_max) * int(percent) + 50) // 100
+
+
+def roll_critical_heal(healer: PlayerState, amount: int, source: Mapping[str, Any], rng) -> tuple[int, bool]:
+    """Roll one heal's crit from the healer's crit chance. Only flagged heals use RNG."""
+    if amount <= 0 or not source.get("heal_can_crit"):
+        return amount, False
+    if rng.randint(1, 100) > modify_stat(healer, "crit", healer.stats.get("crit", 0)):
+        return amount, False
+    return int(amount * CRITICAL_MULTIPLIER), True
+
+
 def apply_player_hp_sacrifice(
     target: PlayerState,
     requested_cost: int,
@@ -3086,7 +3103,8 @@ def trigger_end_of_turn_effects(
             # While immune-all is active (e.g. Ice Block), suppress normal periodic
             # ticks (HoTs/regen) but still allow immunity effect self-regen.
             continue
-        hp_gain = int(regen.get("hp", 0) or 0)
+        # Max HP is read on every tick, so an active effect grows with it.
+        hp_gain = int(regen.get("hp", 0) or 0) + percent_of_max_hp(ps, regen.get("hp_pct", 0) or 0)
         mp_gain = int(regen.get("mp", 0) or 0)
         energy_gain = int(regen.get("energy", 0) or 0)
         effect_name = effect.get("name", "an effect")

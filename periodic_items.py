@@ -21,6 +21,7 @@ from .effects import (
     is_damage_immune,
     modify_stat,
     outgoing_damage_multiplier,
+    percent_of_max_hp,
     remove_effect,
 )
 from .models import MatchState, PetState, PlayerState, combat_totals_entry
@@ -199,9 +200,10 @@ def periodic_self_heal(
     passive = activation.passive_metadata
     if passive.get("target_mode") != "self":
         raise ValueError("periodic_self_heal requires target_mode='self'")
-    heal_value = passive.get("value")
-    if type(heal_value) is not int or heal_value < 1:
-        raise ValueError("periodic_self_heal requires value to be a positive integer")
+    hp_pct = passive.get("hp_pct")
+    if type(hp_pct) is not int or hp_pct < 1:
+        raise ValueError("periodic_self_heal requires hp_pct to be a positive integer")
+    heal_value = percent_of_max_hp(owner, hp_pct)
 
     # Cyclone suppresses the healing event entirely, before Mindgames can
     # convert it.
