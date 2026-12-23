@@ -259,10 +259,11 @@ ABILITIES = {
         "cost": {"energy": 0},
         "dice": None,
         "tags": ["control"],
+        "school": "physical",
         "cooldown": 3,
         "classes": ["rogue"],
         "target_effects": [
-            {"id": "stunned", "duration": 1, "log": "Target stunned."}
+            {"id": "stunned", "duration": 1, "overrides": {"school": "physical"}, "log": "Target stunned."}
         ],
     },
     "kidney_shot": {
@@ -270,10 +271,11 @@ ABILITIES = {
         "cost": {"energy": 5},
         "dice": None,
         "tags": ["control"],
+        "school": "physical",
         "cooldown": 10,
         "classes": ["rogue"],
         "target_effects": [
-            {"id": "stunned", "duration": 2, "log": "Target stunned."}
+            {"id": "stunned", "duration": 2, "overrides": {"school": "physical"}, "log": "Target stunned."}
         ],
     },
     "vanish": {
@@ -493,12 +495,13 @@ ABILITIES = {
         "cost": {"energy": 10},
         "dice": None,
         "tags": ["control"],
+        "school": "physical",
         "cooldown": 15,
         "classes": ["druid"],
         "requires_form": "cat_form",
         "requires_form_log": "Must be in Cat Form.",
         "target_effects": [
-            {"id": "stunned", "duration": 3, "log": "Stuns enemy."}
+            {"id": "stunned", "duration": 3, "overrides": {"school": "physical"}, "log": "Stuns enemy."}
         ],
     },
     "rip": {
