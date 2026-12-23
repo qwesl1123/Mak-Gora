@@ -1,18 +1,15 @@
-// Champion status transitions. The two reference renderers use different
-// coordinate systems and deterministic particle sequences.
+// Champion status transitions. A short canvas drawing covers the status text while it
+// changes. A new status needs a line in `styles`. A new effect needs an entry in
+// `statusEffects`, here or in a file of its own like duel-status-water.js.
 (() => {
+  // Status text to effect.
   const styles = new Map([
     ["STUNNED", "pulse"], ["CYCLONED", "pulse"], ["IMMUNE", "pulse"], ["GUARDED", "pulse"],
-    ["FROZEN", "ice"], ["FEARED", "terror"], ["STEALTHED", "sandfall"],
+    ["FROZEN", "ice"], ["FEARED", "terror"], ["STEALTHED", "water"],
     ["EMPOWERED", "embers"], ["BEAR FORM", "impact"], ["CAT FORM", "sever"],
     ["MOONKIN FORM", "sweep"], ["TREE FORM", "sweep"],
     ["BLINKED", "wraith"], ["TELEPORTED", "wraith"], ["DISENGAGED", "wraith"],
   ]);
-  // Last moving frame of each entrance, excluding the demo's idle hold.
-  const entrySeconds = {
-    pulse: 1.30, sweep: 1.15, impact: .99, embers: 1.40, sever: .88,
-    wraith: .86, sandfall: .90, ice: 1.46, terror: 1.46,
-  };
   const clamp = x => Math.max(0, Math.min(1, x));
   const smooth = x => { x = clamp(x); return x * x * (3 - 2 * x); };
   const rand = x => { const a = Math.sin(192.31 * x + 1.284) * 8321.186; return a - Math.floor(a); };
@@ -23,6 +20,39 @@
       return Math.round((1 - p) * first + p * second).toString(16).padStart(2, "0");
     }).join("");
   }
+
+  // What an effect is:
+  //   units                  font size the drawing is written in, with 0,0 mid-word
+  //   enter, leave, uncover  seconds. "uncover" is an exit that brings back the form underneath
+  //   color                  a fixed color, if it does not take the caster's class color
+  //   fade(t, act)           opacity of the real text, then of the canvas over it
+  //   prepare(c, line)       measures the word once and returns draw(t, act)
+  const crossfade = text => [text, 1 - text];
+  const uncovered = t => smooth((t - .1) / .22);
+  // The two reference renderers keep their own coordinate systems and demo clocks:
+  // classic() leaves at 2.16 seconds, special() at 2.30.
+  const simple = (mode, enter, color) => ({
+    units: 19, enter, leave: .91, uncover: .32, color,
+    fade: (t, act) => crossfade(act === "enter" ? 0 : act === "leave" ? smooth((t - .77) / .14) : uncovered(t)),
+    prepare(c, { word, col, base, spacing, sy }) {
+      const draw = classic(c, word, mode, col, base, spacing, sy);
+      return (t, act) => act === "enter" ? draw(t, -1) : draw(t + 2.16, t);
+    },
+  });
+  // The detailed drawings hold their texture, so the real text returns as they settle.
+  const detailed = mode => ({
+    units: 31, enter: 1.46, leave: 1.01, uncover: .32,
+    fade: (t, act) => crossfade(act === "enter" ? smooth((t - 1.18) / .28) : act === "leave" ? smooth((t - .84) / .17) : uncovered(t)),
+    prepare(c, { col, base, spacing, sy }) {
+      const draw = special(c, mode, col, base, spacing, sy);
+      return (t, act) => act === "enter" ? draw(t, -1) : draw(t + 2.30, t);
+    },
+  });
+  window.statusEffects = {
+    pulse: simple("pulse", 1.30), sweep: simple("sweep", 1.15), impact: simple("impact", .99),
+    sever: simple("sever", .88), wraith: simple("wraith", .86), embers: simple("embers", 1.40, "#f48cba"),
+    ice: detailed("ice"), terror: detailed("terror"),
+  };
 
   const shown = new WeakMap();
   const active = new Map();
@@ -76,7 +106,7 @@
     }
     if (!exit) update();
     try {
-      animate(element, effect, exit, Boolean(exit && next.mode));
+      animate(element, effect, !exit ? "enter" : next.mode ? "uncover" : "leave");
     } catch (error) {
       // Canvas readback can be unavailable. Keep the cue and log advancing.
       stop(element);
@@ -86,9 +116,10 @@
     }
   };
 
-  function animate(element, { mode, source, word }, exit, restoring) {
+  function animate(element, { mode, source, word }, act) {
+    const effect = statusEffects[mode];
     const css = getComputedStyle(element);
-    const col = mode === "embers" ? "#f48cba" : css.getPropertyValue("--" + source + "-color").trim();
+    const col = effect.color || css.getPropertyValue("--" + source + "-color").trim();
     if (!/^#[0-9a-f]{6}$/i.test(col)) return;
     const base = css.getPropertyValue(element.classList.contains("stealthed") ? "--rogue-color" : "--text-light").trim();
     const row = element.parentElement;
@@ -109,7 +140,7 @@
     canvas.height = Math.ceil(height * dpr);
     canvas.setAttribute("aria-hidden", "true");
     canvas.dataset.transition = mode;
-    canvas.dataset.phase = exit ? "exit" : "enter";
+    canvas.dataset.phase = act === "enter" ? "enter" : "exit";
     // Fade only the overshoot, keeping trails off the label and card edge.
     const fadeLeft = Math.min(size, rect.left - left);
     const fadeRight = Math.min(size, card.right - rect.right - 2);
@@ -121,11 +152,12 @@
                   black calc(100% - ${fadeRight}px), transparent)`,
     });
 
-    const detailed = mode === "ice" || mode === "terror";
-    const units = detailed ? 31 : 19;
-    const scale = size / units;
+    const scale = size / effect.units;
     const spacing = parseFloat(css.letterSpacing) / scale || 0;
-    c.font = css.fontWeight + " " + units + "px " + css.fontFamily;
+    // Browsers round these at the real size, so measure there and not in units.
+    c.font = css.fontWeight + " " + size + "px " + css.fontFamily;
+    const { fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent } = c.measureText(word);
+    c.font = css.fontWeight + " " + effect.units + "px " + css.fontFamily;
     const range = document.createRange();
     range.selectNodeContents(element);
     const boxes = [...range.getClientRects()];
@@ -133,42 +165,30 @@
     const lines = boxes.map((box, i) => {
       const text = words[i] || "";
       const natural = [...text].reduce((sum, l) => sum + c.measureText(l).width + spacing, 0);
-      const draw = detailed ? special(c, mode, col, base, spacing, scale * dpr)
-        : classic(c, text, mode, col, base, spacing, scale * dpr);
-      return { draw, x: box.left - left + box.width / 2, y: box.top - rect.top + pad + box.height / 2,
-        stretch: natural ? box.width / natural : scale };
+      const line = {
+        word: text, col, base, spacing,
+        // From the middle of the word down to its baseline, in units.
+        foot: (ascent - descent) / 2 / scale,
+        // Canvas pixels to a unit, and the middle of the word in canvas pixels.
+        sx: dpr * (natural ? box.width / natural : scale), sy: dpr * scale,
+        x: dpr * (box.left - left + box.width / 2), y: dpr * (box.top - rect.top + pad + box.height / 2),
+      };
+      return { ...line, draw: effect.prepare(c, line) };
     });
     const run = { canvas, frame: 0 };
     const start = performance.now();
-    const duration = exit ? (detailed ? 1.01 : .91) : entrySeconds[mode];
     function paint(now) {
       if (active.get(element) !== run) return;
       const t = Math.max(0, now - start) / 1000;
-      if (t >= duration || (restoring && mode !== "sandfall" && t >= .32) || !visible(element)) {
-        return stop(element);
-      }
-      const a = exit ? t + (detailed ? 2.30 : 2.16) : t;
-      const b = exit ? t : -1;
+      if (t >= effect[act] || !visible(element)) return stop(element);
       c.clearRect(0, 0, canvas.width, canvas.height);
       for (const line of lines) {
         c.save();
-        c.setTransform(dpr * line.stretch, 0, 0, dpr * scale, dpr * line.x, dpr * line.y);
-        line.draw(a, b);
+        c.setTransform(line.sx, 0, 0, line.sy, line.x, line.y);
+        line.draw(t, act);
         c.restore();
       }
-      // The detailed demo holds its texture indefinitely. Hand it back to
-      // the real text over the final part of its settling curve instead.
-      let settle = detailed ? smooth((t - 1.18) / .28) : 0;
-      if (exit) {
-        settle = detailed ? smooth((t - .84) / .17) : smooth((t - .77) / .14);
-      }
-      // Reveal an underlying form as the sand falls away. The loose grains
-      // finish their own trajectories without restarting the form entrance.
-      if (restoring) {
-        settle = mode === "sandfall" ? smooth((t - .32) / .22) : smooth((t - .1) / .22);
-      }
-      element.style.opacity = settle;
-      canvas.style.opacity = restoring && mode === "sandfall" ? 1 : 1 - settle;
+      [element.style.opacity, canvas.style.opacity] = effect.fade(t, act);
       run.frame = requestAnimationFrame(paint);
     }
     active.set(element, run);
@@ -176,7 +196,7 @@
     paint(start);
   }
 
-  // Sample actual glyphs so the ash and falling grains originate on the strokes.
+  // Sample actual glyphs so the ash originates on the strokes.
   function stencil(c, letters, sizes, width) {
     const sheet = document.createElement('canvas'), w = Math.ceil(width + 4), h = 24;
     sheet.width = 2 * w;
@@ -209,8 +229,7 @@
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     let letters = [...word], sizes = letters.map(l => c.measureText(l).width + spacing), width = sizes.reduce((x, y) => x + y, 0);
-    const mask = mode === 'embers' || mode === 'sandfall' ? stencil(c, letters, sizes, width) : null;
-    const grainHighlight = mix(col, '#ffffff', .43);
+    const mask = mode === 'embers' ? stencil(c, letters, sizes, width) : null;
     const ink = [1, 3, 5].map(i => parseInt(base.slice(i, i + 2), 16));
     const text = (color = base, alpha = 1, glow = 0, scale = 1, x = 0, y = 0) => {
       if (alpha <= 0)
@@ -418,23 +437,6 @@
         text(base, (1 - q) * (1 - q));
         text(col, (1 - q) * Math.min(1, q * 5), 8);
         c.restore();
-      }
-      else {
-        let out = b >= 0, u = out ? b : a;
-        let { grain } = mask;
-        let settle = out ? 1 - smooth(u / .18) : smooth((u - .62) / .28);
-        text(base, settle);
-        if (settle < 1)
-          for (let p of grain) {
-            let delay = .26 * (.5 + p.y / 21) + p.r * .18;
-            let q = clamp((u - delay) / .41);
-            let d = out ? q : 1 - q, dy = d * d * (32 + rand(p.n + 40) * 14), dx = (rand(p.n + 100) - .5) * d * 12;
-            if (dy > 33)
-              continue;
-            c.globalAlpha = p.v * (1 - settle) * (1 - smooth((dy - 18) / 15));
-            c.fillStyle = d < .02 ? (p.r < .58 ? base : col) : p.r < .65 ? col : grainHighlight;
-            c.fillRect(p.x + dx, p.y + (out ? dy : -dy), 1.03, 1 + d * 2.3);
-          }
       }
     };
   }

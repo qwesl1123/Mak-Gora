@@ -941,6 +941,11 @@ to the browser. Keep the last visible source for exits and use the
 `blink_like` tag for new Wraith transitions. Canvas overlays must leave
 the DOM value authoritative and never schedule combat playback.
 
+A new status needs a line in `styles`. A new effect needs an entry in
+`statusEffects` with its timing, fades and drawing. Give a larger one its own
+file, like `duel-status-water.js`, and load it after `duel-status.js`. Keep
+effect names out of `animate()`.
+
 ### Match-scoped combat log delivery
 
 `duel_role` sends the role and room ID as separate arguments. Reset the cursor,
