@@ -1,6 +1,7 @@
 # games/duel/engine/effects.py
 from __future__ import annotations
 
+import re
 from contextlib import contextmanager
 from copy import copy
 from typing import Any, Callable, Dict, List, Mapping, Optional, TypedDict
@@ -217,7 +218,8 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "subschool": "shadow",
         "dispellable": False,
         "tick_damage": 1,
-        "dot_mode": "ramp",
+        "tick_ramp": {"step": 1, "max": 10},
+        "ignore_mitigation": True,
         "tags": ["dot"],
         "resolution_layer": "end_of_turn",
     },
@@ -249,6 +251,8 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "type": "status",
         "name": "Demonic Circle",
         "duration": 999,
+        "persists_until_consumed": True,
+        "on_reapply": "refresh",
         "flags": {"demonic_circle": True},
         "resolution_layer": "pre_action_state",
     },
@@ -309,6 +313,7 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "type": "stealth",
         "name": "Stealth",
         "duration": 3,
+        "on_reapply": "refresh",
         "dispellable": True,
         "school": "magical",
         "flags": {"stealthed": True},
@@ -758,7 +763,10 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "duration": 2,
         "school": "magical",
         "subschool": "nature",
+        "harmful": True,
         "flags": {"forced_miss": True},
+        "category": "debuff",
+        "resolution_layer": "action_selection_modifiers",
     },
     "cyclone": {
         "type": "status",
@@ -1056,20 +1064,17 @@ _EFFECT_PANEL_MAGICAL_BUFF_NAMES = {
     "Healing Stream",
     "Ancestral Guidance Shield",
     "Astral Shield",
-    "Focus Charm",
-    "Rage Crystal",
-    "Crystalized Rage",
 }
 _EFFECT_PANEL_PHYSICAL_DEBUFF_NAMES = {
     "Dragon Roar",
     "Cheap Shot",
     "Kidney Shot",
-    "Typhoon",
     "Maim",
 }
 _EFFECT_PANEL_MAGICAL_DEBUFF_NAMES = {
     "Ring of Ice",
     "Cyclone",
+    "Typhoon",
     "Agony",
     "Corruption",
     "Unstable Affliction",
@@ -1134,7 +1139,7 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Fire Burn": "Deals Fire damage each turn.",
     "Wildfire Burn": "Deals Fire damage each turn.",
     "Ring of Ice": "Frozen and cannot act. Breaks on damage.",
-    "Crusader's Might": "Next offensive ability deals 20% more damage.",
+    "Crusader's Might": "Next offensive ability deals {damage_mult}% more damage.",
     "Hot Streak": "Able to cast Pyroblast (if not on cooldown).",
     "Die by the Sword": "Immune to physical damage and reduces all damage taken by 30%.",
     "Ignore Pain": "Absorb shield that helps the Warrior fight through pain.",
@@ -1183,84 +1188,82 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Psychic Scream": "Feared and cannot act.",
     "Aspect of the Turtle": "Incoming crowd control, single-target attacks, and spells will miss. Incoming damage is reduced by 30%. The Hunter cannot attack for the duration.",
     "Freezing Trap": "Frozen and cannot act. Breaks on damage.",
-    "Focus Charm": "Deal 10% more damage",
-    "Rage Crystal": "Deal 15% more damage",
-    "Crystalized Rage": "Gain 15% more rage from all sources",
-    "Challenger's Might": "Deal 10% more damage and take 10% less damage, but active resource costs 20% more.",
-    "Challenger's Wrath": "Deal 10% less damage and take 10% more damage, but active resource generation is 30% faster.",
-    "Death's Bargain": "Your next offensive attack deals 15% more damage.",
+    "Death's Bargain": "Your next offensive attack deals {damage_mult}% more damage.",
 }
 
-_ITEM_PASSIVE_PANEL_EFFECTS_BY_ITEM_ID: Dict[str, tuple[Dict[str, Any], ...]] = {
-    "focus_charm": (
-        {
-            "name": "Focus Charm",
-            "description": "Deal 10% more damage",
-            "bucket": "buffs_magical",
-            "visibility": "hp_above",
-            "threshold": 0.7,
-        },
+# Rows for equipped item passives, by passive type. A row is named after the
+# item unless the row or the passive has its own name.
+_ITEM_PASSIVE_PANEL_ROWS: Dict[str, tuple[Dict[str, str], ...]] = {
+    "damage_bonus_above_hp": (
+        {"description": "Deal {multiplier}% more damage", "bucket": "buffs_magical"},
     ),
-    "rage_crystal": (
-        {
-            "name": "Rage Crystal",
-            "description": "Deal 15% more damage",
-            "bucket": "buffs_magical",
-            "visibility": "hp_below",
-            "threshold": 0.3,
-        },
-        {
-            "name": "Crystalized Rage",
-            "description": "Gain 15% more rage from all sources",
-            "bucket": "buffs_magical",
-            "visibility": "always",
-        },
+    "damage_bonus_below_hp": (
+        {"description": "Deal {multiplier}% more damage", "bucket": "buffs_magical"},
     ),
-    "challengers_chestplate": (
+    "resource_gain_multiplier": (
+        {"description": "Gain {multiplier}% more {resource} from all sources", "bucket": "buffs_magical"},
+    ),
+    "challenger_resource_stance": (
         {
             "name": "Challenger's Might",
-            "description": "Deal 10% more damage and take 10% less damage, but active resource costs 20% more.",
-            "bucket": "buffs_magical",
-            "visibility": "challenger_mode",
             "mode": "might",
+            "description": (
+                "Deal {high_damage_multiplier}% more damage and take {high_incoming_damage_multiplier}% less damage, "
+                "but active resource costs {high_resource_cost_multiplier}% more."
+            ),
+            "bucket": "buffs_magical",
         },
         {
             "name": "Challenger's Wrath",
-            "description": "Deal 10% less damage and take 10% more damage, but active resource generation is 30% faster.",
-            "bucket": "debuffs_magical",
-            "visibility": "challenger_mode",
             "mode": "wrath",
+            "description": (
+                "Deal {low_damage_multiplier}% less damage and take {low_incoming_damage_multiplier}% more damage, "
+                "but active resource generation is {low_resource_gain_multiplier}% faster."
+            ),
+            "bucket": "debuffs_magical",
         },
     ),
 }
 
 
-def _item_passive_panel_effects(effect: Dict[str, Any], owner: PlayerState) -> tuple[Dict[str, Any], ...]:
-    if effect.get("type") != "item_passive":
-        return ()
-    item_id = str(effect.get("source_item_id") or "").strip()
-    if not item_id:
-        item_name = str(effect.get("source_item") or effect.get("name") or "").strip()
-        item_id = _effect_panel_name_key(item_name).replace(" ", "_")
-    candidates = _ITEM_PASSIVE_PANEL_EFFECTS_BY_ITEM_ID.get(item_id, ())
-    if not candidates:
-        return ()
-    hp_pct = 0.0
-    if getattr(owner, "res", None):
-        hp_pct = owner.res.hp / max(1, owner.res.hp_max)
+def _fill_panel_text(text: str, data: Mapping[str, Any]) -> str:
+    """Fill each ``{field}`` from the item or effect data that combat reads.
+
+    A multiplier is shown as its distance from 1 in percent.
+    """
+    def shown(field: re.Match) -> str:
+        value = data[field[1]]
+        if isinstance(value, str):
+            return "mana" if value == "mp" else value
+        return f"{round(abs(value - 1) * 100, 1):g}"
+
+    return re.sub(r"\{(\w+)\}", shown, text)
+
+
+def _item_passive_panel_rows(effect: Dict[str, Any], owner: PlayerState) -> list[Dict[str, Any]]:
+    """Return the panel rows of one equipped item passive that apply right now."""
+    passive = effect.get("passive") or {}
+    passive_type = passive.get("type")
+    rows = _ITEM_PASSIVE_PANEL_ROWS.get(passive_type, ())
+    if not rows:
+        return []
+    hp_pct = owner.res.hp / max(1, owner.res.hp_max) if getattr(owner, "res", None) else 0.0
+    threshold = float(passive.get("threshold", 0) or 0)
+    if passive_type == "damage_bonus_above_hp" and hp_pct <= threshold:
+        return []
+    if passive_type == "damage_bonus_below_hp" and hp_pct >= threshold:
+        return []
     challenger_mode = challenger_resource_stance_mode(owner)
-    visible: list[Dict[str, Any]] = []
-    for candidate in candidates:
-        visibility = str(candidate.get("visibility") or "always")
-        threshold = float(candidate.get("threshold", 0) or 0)
-        if visibility == "hp_above" and hp_pct <= threshold:
-            continue
-        if visibility == "hp_below" and hp_pct >= threshold:
-            continue
-        if visibility == "challenger_mode" and challenger_mode != str(candidate.get("mode") or ""):
-            continue
-        visible.append(candidate)
-    return tuple(visible)
+    return [
+        {
+            "name": row.get("name") or passive.get("name") or effect.get("source_item"),
+            "bucket": row["bucket"],
+            "description": _fill_panel_text(row["description"], passive),
+        }
+        for row in rows
+        if row.get("mode") in (None, challenger_mode)
+    ]
+
 
 _EFFECT_PANEL_INTERNAL_EFFECT_IDS = {
     "die_by_sword_mitigation",
@@ -1308,8 +1311,8 @@ def _effect_panel_fallback_bucket(effect: Dict[str, Any], visible_name: str) -> 
     return None
 
 
-def _effect_panel_description(display_name: str) -> str:
-    return _EFFECT_PANEL_DESCRIPTION_BY_NAME.get(display_name, "")
+def _effect_panel_description(display_name: str, effect: Dict[str, Any]) -> str:
+    return _fill_panel_text(_EFFECT_PANEL_DESCRIPTION_BY_NAME.get(display_name, ""), effect)
 
 
 def build_effect_panel_payload(ps: PlayerState) -> Dict[str, List[Dict[str, Any]]]:
@@ -1318,16 +1321,13 @@ def build_effect_panel_payload(ps: PlayerState) -> Dict[str, List[Dict[str, Any]
         bucket: {} for bucket in EFFECT_PANEL_BUCKET_ORDER
     }
     for effect in list(getattr(ps, "effects", []) or []):
-        for passive_entry in _item_passive_panel_effects(effect, ps):
-            bucket = str(passive_entry.get("bucket") or "")
-            display_name = str(passive_entry.get("name") or "").strip()
-            if bucket in merged and display_name and display_name not in merged[bucket]:
-                merged[bucket][display_name] = {
-                    "name": display_name,
-                    "duration": None,
-                    "description": str(passive_entry.get("description") or ""),
-                }
         if effect.get("type") == "item_passive":
+            for row in _item_passive_panel_rows(effect, ps):
+                merged[row["bucket"]].setdefault(row["name"], {
+                    "name": row["name"],
+                    "duration": None,
+                    "description": row["description"],
+                })
             continue
         if _is_internal_panel_effect(effect):
             continue
@@ -1361,7 +1361,7 @@ def build_effect_panel_payload(ps: PlayerState) -> Dict[str, List[Dict[str, Any]
             entry = {
                 "name": display_name,
                 "duration": duration,
-                "description": _effect_panel_description(display_name),
+                "description": _effect_panel_description(display_name, effect),
             }
             if stackable:
                 entry["stackable"] = True
@@ -1566,7 +1566,6 @@ def is_permanent(effect: Dict[str, Any]) -> bool:
     """Effects we do not tick down with durations (until you add cleanse/removal)."""
     return (
         effect.get("type") == "item_passive"
-        or effect.get("id") == "demonic_circle"
         or bool(effect.get("persists_until_consumed"))
     )
 
@@ -1587,20 +1586,21 @@ def tick_durations(effects: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def tick_player_effects(ps: PlayerState) -> None:
-    """Tick effect durations while ensuring expiry goes through remove_effect()."""
-    expired_ids: List[str] = []
+    """Tick effect durations. Each copy of an effect expires on its own."""
+    expired: List[Dict[str, Any]] = []
     for effect in list(ps.effects):
         if is_permanent(effect):
             continue
         next_duration = int(effect.get("duration", 0) or 0) - 1
         if next_duration > 0:
             effect["duration"] = next_duration
-            continue
-        effect_id = effect.get("id")
-        if effect_id:
-            expired_ids.append(effect_id)
-    for effect_id in expired_ids:
-        remove_effect(ps, effect_id)
+        elif effect.get("id"):
+            expired.append(effect)
+    for effect in expired:
+        ps.effects = [other for other in ps.effects if other is not effect]
+        if not has_effect(ps, effect["id"]):
+            # The last copy takes its absorb layer with it.
+            remove_effect(ps, effect["id"])
 
 
 def build_effect(effect_id: str, overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -1645,6 +1645,12 @@ def is_harmful_effect(effect: Dict[str, Any]) -> bool:
 def is_magical_harmful_effect(effect: Dict[str, Any]) -> bool:
     school = normalize_school(effect.get("school"))
     return school == "magical" and is_harmful_effect(effect)
+
+
+def is_crowd_control_effect(effect: Dict[str, Any]) -> bool:
+    """Whether an effect stops its target from acting."""
+    flags = effect.get("flags", {}) or {}
+    return bool(flags.get("stunned") or effect.get("cant_act_reason"))
 
 
 def is_dispellable_by(
@@ -1713,7 +1719,7 @@ def apply_effect_by_id(
             target.effects.append(effect)
             granted_new_stack = effect_stack_count(effect) > 0
     else:
-        if effect.get("category") == "absorb":
+        if effect.get("category") == "absorb" or effect.get("on_reapply") == "refresh":
             remove_effect(target, effect_id)
         target.effects.append(effect)
         granted_new_stack = True
@@ -1934,6 +1940,59 @@ def is_damage_immune(target: PlayerState, damage_type: str) -> bool:
     return False
 
 
+EVADED_MISS_LOG = "Target evades the attack — Miss!"
+
+
+def untargetable_miss_log(target) -> str:
+    """Return the miss text of the newest dodge that supplies its own."""
+    for effect in reversed(target.effects):
+        flags = effect.get("flags", {}) or {}
+        if not flags.get("untargetable"):
+            continue
+        custom = effect.get("miss_log") or effect.get("overrides", {}).get("miss_log")
+        if custom:
+            return str(custom)
+    return "Target blinks away — Miss."
+
+
+def single_target_redirect_pet(target) -> Optional[PetState]:
+    """Return the living pet that takes single-target hits for this champion, if any."""
+    for effect in reversed(target.effects):
+        if (effect.get("flags", {}) or {}).get("redirect_single_target_to_pet"):
+            pet = (getattr(target, "pets", None) or {}).get(effect.get("redirect_to_pet_id"))
+            if pet and pet.hp > 0:
+                return pet
+    return None
+
+
+def harmful_effect_block(
+    target,
+    effect: Dict[str, Any],
+    *,
+    recipient=None,
+    needs_visible_target: bool = False,
+) -> Optional[str]:
+    """Return the log text for why a hostile effect cannot land, or ``None`` if it can.
+
+    Every source of hostile effects asks here (abilities, item procs, pets and
+    totems), and only flags on the entities decide, so a new protection is data.
+    ``target`` is who the source aimed at and owns the dodges. ``recipient`` is
+    who would receive the effect after a redirect and owns the immunities.
+    """
+    recipient = target if recipient is None else recipient
+    if has_flag(target, "incoming_cc_miss") and is_crowd_control_effect(effect):
+        return EVADED_MISS_LOG
+    if has_flag(target, "untargetable"):
+        return untargetable_miss_log(target)
+    if is_immune_all(recipient):
+        return "Target is immune!"
+    if needs_visible_target and is_stealthed(recipient):
+        return "Target is stealthed — no valid target. Miss!"
+    if has_flag(recipient, "immune_magic") and is_magical_harmful_effect(effect):
+        return "Immune!"
+    return None
+
+
 def modify_stat(target: PlayerState, stat: str, base_value: int) -> int:
     """Apply stat modifiers from effects; supports flat + mult."""
     value = base_value
@@ -2074,6 +2133,8 @@ def apply_burn(
             "duration": int(duration),
             "source": str(source_item),
             "source_sid": source_sid,
+            # Only weapons apply this burn, so its ticks on a pet follow Mindgames as well.
+            "mindgames_player_produced": True,
         },
     )
 
@@ -2093,6 +2154,14 @@ def dispel_effects(ps: PlayerState, *, category: Optional[str] = None, school: O
     for effect_id in to_remove:
         remove_effect(ps, effect_id)
     return len(to_remove)
+
+
+def remove_crowd_control(target) -> List[Dict[str, Any]]:
+    """Remove and return all crowd control on ``target``. Ice Block's own lock is not crowd control."""
+    removed = target_effects_with_tag(target, "incapacitating_cc")
+    for effect in removed:
+        remove_effect(target, effect["id"])
+    return removed
 
 
 def absorb_total(ps: PlayerState) -> int:
@@ -2126,6 +2195,35 @@ def refresh_dot_effect(
             effect["subschool"] = subschool
         return True
     return False
+
+
+def apply_ability_dot(target: Any, ability: Mapping[str, Any], *, tick_damage: int, source_sid: str) -> bool:
+    """Put the DoT described by ``ability["dot"]`` on a champion or pet.
+
+    Returns True when it refreshed a copy that was already running.
+    """
+    dot = ability["dot"]
+    dot_id = dot["id"]
+    template = effect_template(dot_id)
+    school = normalize_school(dot.get("school") or ability.get("school") or template.get("school") or "magical")
+    subschool = dot.get("subschool") or ability.get("subschool") or template.get("subschool")
+    fields = {
+        "duration": int(dot["duration"]),
+        "tick_damage": int(tick_damage),
+        "source_sid": source_sid,
+        "school": school,
+        "subschool": subschool if school == "magical" else None,
+    }
+    refreshed = refresh_dot_effect(target, dot_id, **fields)
+    if not refreshed:
+        if dot.get("skip_first_tick"):
+            # The skipped cast turn uses up a turn of duration, not one of the ticks.
+            fields.update(skip_first_tick=True, duration=fields["duration"] + 1)
+        apply_effect_by_id(target, dot_id, overrides=fields)
+    # Ability DoTs are player-produced. Pet upkeep uses this marker to avoid
+    # inferring eligibility from a pet owner's state.
+    get_effect(target, dot_id)["mindgames_player_produced"] = True
+    return refreshed
 
 
 def add_absorb(
@@ -2358,7 +2456,9 @@ def trigger_on_hit_passives(
 
         if passive_type == "burn":
             burn_value = int(passive.get("value", 0) or 0)
-            if burn_value > 0:
+            # The hit may land on an immune target for zero damage. The burn is
+            # its own magical effect, so it needs its own protection check.
+            if burn_value > 0 and not harmful_effect_block(target, build_effect("burn")):
                 apply_burn(
                     target,
                     value=burn_value,
@@ -2888,33 +2988,39 @@ def apply_player_hp_sacrifice(
     return actual_cost
 
 
+def advance_dot_tick(effect: Dict[str, Any]) -> int:
+    """Advance one DoT on a champion or pet by one end of turn and return its raw damage.
+
+    Call it even when the target is immune: the skipped first tick and the
+    ramp keep moving, only the damage is lost.
+    """
+    if effect.get("skip_first_tick"):
+        effect["skip_first_tick"] = False
+        return 0
+    raw_damage = max(0, int(effect.get("tick_damage", effect.get("value", 0)) or 0))
+    ramp = effect.get("tick_ramp")
+    if ramp:
+        effect["tick_damage"] = min(int(ramp["max"]), raw_damage + int(ramp["step"]))
+    return raw_damage
+
+
 def tick_dots(ps: PlayerState, log: List[str], label: str) -> list[dict[str, Any]]:
     """Advance scheduled DoTs and queue only eligible damage for the resolver."""
     immune_all = is_immune_all(ps)
     damage_sources: list[dict[str, Any]] = []
     for effect in ps.effects:
-        effect_id = effect.get("id")
         effect_type = effect.get("type")
         category = effect.get("category")
         if effect_type != "burn" and category != "dot":
             continue
 
-        if effect.get("skip_first_tick"):
-            effect["skip_first_tick"] = False
-            continue
-
-        if effect_id == "agony":
-            raw_damage = max(0, int(effect.get("tick_damage", 1) or 1))
-            effect["tick_damage"] = min(10, raw_damage + 1)
-        else:
-            raw_damage = max(0, int(effect.get("tick_damage", effect.get("value", 0)) or 0))
-
+        raw_damage = advance_dot_tick(effect)
         # Immunity suppresses the packet after the scheduled skip or ramp advances.
         if immune_all or raw_damage <= 0:
             continue
 
         school = normalize_school(effect.get("school") or "physical") or "physical"
-        if effect_id == "agony":
+        if effect.get("ignore_mitigation"):
             reduced = raw_damage
         else:
             reduced = mitigate_damage(
@@ -3109,7 +3215,7 @@ def end_of_turn_pet(pet, log: List[str], label: str) -> dict[str, Any]:
     overhealing_done = 0
     for effect in pet.effects:
         if effect.get("category") == "dot":
-            raw_damage = max(0, int(effect.get("tick_damage", effect.get("value", 0)) or 0))
+            raw_damage = advance_dot_tick(effect)
             if raw_damage > 0:
                 damage_source = {
                     "source_sid": effect.get("source_sid"),
@@ -3121,6 +3227,9 @@ def end_of_turn_pet(pet, log: List[str], label: str) -> dict[str, Any]:
                     "effect_name": effect.get("name", "DoT"),
                     "school": effect.get("school", "magical"),
                     "subschool": effect.get("subschool"),
+                    "lifesteal_pct": float(effect.get("lifesteal_pct", 0) or 0),
+                    # Pet packets are mitigated once, when the resolver applies them.
+                    "ignore_mitigation": bool(effect.get("ignore_mitigation")),
                 }
                 if effect.get("mindgames_player_produced"):
                     damage_source["mindgames_player_produced"] = True

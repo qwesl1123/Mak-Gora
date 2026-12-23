@@ -130,6 +130,7 @@ def scenario_queued_proc_resource_gain_uses_actual_dealt() -> bool:
         submit_turn(match, "call_boar", _DEF_PASS)
         boar = _active_pet(hunter, "barrens_boar")
         assert boar is not None, "Boar should be active for redirect coverage"
+        boar.hp = boar.hp_max = 60  # Survives the hit and the proc on its own armor.
         # Divergent mitigation so champion vs boar damage differ meaningfully.
         hunter.stats["def"] = 40
         hunter.stats["magic_resist"] = 30

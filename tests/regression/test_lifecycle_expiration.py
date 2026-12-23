@@ -124,6 +124,11 @@ class FakeSocketIOServer:
         assert namespace == "/"
         self.socketio.entered_rooms.append((room_id, sid))
 
+    def leave_room(self, sid: str, room_id: str, *, namespace: str) -> None:
+        self.socketio._assert_transport_locks("leave_room", sid)
+        assert namespace == "/"
+        self.socketio.left_rooms.append((room_id, sid))
+
 
 class FakeSocketIO:
     def __init__(self) -> None:
@@ -131,6 +136,7 @@ class FakeSocketIO:
         self.emitted: list[tuple[str, Any, dict[str, Any]]] = []
         self.direct_emitted: list[tuple[str, str, Any, dict[str, Any]]] = []
         self.entered_rooms: list[tuple[str, str]] = []
+        self.left_rooms: list[tuple[str, str]] = []
         self.closed_rooms: list[str] = []
         self.started_tasks: list[tuple[Any, tuple[Any, ...]]] = []
         self.sleeps: list[float] = []
@@ -500,6 +506,133 @@ def scenario_lifecycle_ended_grace_period() -> bool:
             admission_policy=policy,
         )
         assert exact.detached_rooms[0].reason == "ended_grace"
+    return True
+
+
+def _ended_duel(socketio: FakeSocketIO, clock: FakeClock, *players: str) -> MatchState:
+    """Pair two players through the queue handler and finish their duel."""
+    for sid in players:
+        _call(socketio, sid, state.QUEUE_EVENT)
+    match = state.get_match_by_sid(players[0])
+    assert match is not None and match.players == list(players)
+    match.phase = "ended"
+    match.ended_at = clock.value
+    return match
+
+
+def _last_notice(socketio: FakeSocketIO, sid: str) -> Any:
+    notices = [
+        payload
+        for target, event, payload, _kwargs in socketio.direct_emitted
+        if target == sid and event == "duel_system"
+    ]
+    return notices[-1] if notices else None
+
+
+def scenario_lifecycle_requeue_after_ended_duel() -> bool:
+    lifecycle = _lifecycle_policy(ended_grace_seconds=5)
+    with _isolated_state() as (clock, policy):
+        socketio = FakeSocketIO()
+        with _registered_handlers(socketio):
+            match = _ended_duel(socketio, clock, "winner", "loser")
+            clock.set(2)
+            _call(socketio, "winner", state.QUEUE_EVENT)
+
+            # The winner is queued, while the loser keeps the finished room.
+            assert _last_notice(socketio, "winner") == "Queued for DUEL..."
+            assert state.duel_queue == ["winner"]
+            assert state.sid_to_room == {"loser": match.room_id}
+            assert state.get_match_by_sid("loser") is match
+            assert socketio.left_rooms == [(match.room_id, "winner")]
+            assert not socketio.closed_rooms
+            _call(socketio, "loser", state.CHAT_EVENT, "gg")
+            assert any(
+                event == "duel_chat" and kwargs.get("to") == match.room_id
+                for event, _payload, kwargs in socketio.emitted
+            ), "The remaining player should keep the finished room's chat"
+            _call(socketio, "winner", state.QUEUE_EVENT)
+            assert _last_notice(socketio, "winner") == "Already in queue."
+
+            # The old room expiring must not drop the requeued player.
+            clock.set(5)
+            swept = SOCKETS.run_lifecycle_sweep(
+                socketio,
+                now=5,
+                lifecycle_policy=lifecycle,
+                admission_policy=policy,
+            )
+            assert [room.players for room in swept.detached_rooms] == [("loser",)]
+            assert state.duel_queue == ["winner"]
+
+            _call(socketio, "next", state.QUEUE_EVENT)
+            newer = state.get_match_by_sid("winner")
+            assert newer is not None and newer.players == ["winner", "next"]
+            assert newer.room_id != match.room_id and newer.phase == "prep"
+    return True
+
+
+def scenario_lifecycle_rematch_when_both_players_requeue() -> bool:
+    # One room of capacity: the rematch only fits if the empty room closes at once.
+    policy = _admission_policy(max_active_rooms=1)
+    with _isolated_state(admission_policy=policy) as (clock, _policy):
+        socketio = FakeSocketIO()
+        with _registered_handlers(socketio):
+            match = _ended_duel(socketio, clock, "first", "second")
+            clock.set(1)
+            _call(socketio, "first", state.QUEUE_EVENT)
+            assert state.duel_rooms == {match.room_id: match}
+            clock.set(2)
+            _call(socketio, "second", state.QUEUE_EVENT)
+            rematch = state.get_match_by_sid("second")
+            assert rematch is not None and rematch is not match
+            assert rematch.players == ["first", "second"]
+            assert socketio.closed_rooms == [match.room_id]
+            assert state.duel_rooms == {rematch.room_id: rematch}
+            assert not state.duel_queue
+
+            # The slot freed by an emptied room goes to waiting players first.
+            rematch.phase = "ended"
+            for sid in ("wait-1", "wait-2"):
+                _call(socketio, sid, state.QUEUE_EVENT)
+            assert state.duel_queue == ["wait-1", "wait-2"]
+            _call(socketio, "first", state.QUEUE_EVENT)
+            _call(socketio, "second", state.QUEUE_EVENT)
+            waiting = state.get_match_by_sid("wait-1")
+            assert waiting is not None and waiting.players == ["wait-1", "wait-2"]
+            assert state.duel_queue == ["first", "second"]
+    return True
+
+
+def scenario_lifecycle_leaving_is_limited_to_ended_duels() -> bool:
+    with _isolated_state() as (clock, _policy):
+        socketio = FakeSocketIO()
+        with _registered_handlers(socketio):
+            match = _ended_duel(socketio, clock, "stay", "leave")
+            for phase in ("prep", "combat"):
+                match.phase = phase
+                _call(socketio, "leave", state.QUEUE_EVENT)
+                assert _last_notice(socketio, "leave") == "Already in a duel."
+                assert state.get_match_by_sid("leave") is match
+            assert not state.duel_queue and not socketio.left_rooms
+
+            # A disconnect after leaving belongs to the queue, not the old room,
+            # and the opponent disconnecting later leaves the queue alone.
+            match.phase = "ended"
+            _call(socketio, "leave", state.QUEUE_EVENT)
+            _call(socketio, "leave", "disconnect")
+            assert state.get_match_by_sid("stay") is match and not state.duel_queue
+            _call(socketio, "leave", state.QUEUE_EVENT)
+            _call(socketio, "stay", "disconnect")
+            assert match.room_id not in state.duel_rooms
+            assert state.duel_queue == ["leave"]
+
+            # A side without a connection never holds an emptied room open.
+            solo = _ended_duel(socketio, clock, "leave", "player")
+            with state.state_lock:
+                state.sid_to_room.pop("leave")
+            _call(socketio, "player", state.QUEUE_EVENT)
+            assert solo.room_id not in state.duel_rooms
+            assert state.duel_queue == ["player"]
     return True
 
 

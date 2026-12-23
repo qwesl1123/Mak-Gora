@@ -40,7 +40,8 @@ invalidate a bounded per-process cache. Keep revalidation scoped to the
 HTML that references these assets and preserve Flask's static validators.
 Deploy the route and template together, then replace assets by atomic rename
 as described in README.md. Run `python tests/test_app_config.py` separately
-from the standard suite when changing this behavior.
+from the standard suite when changing this behavior. It also fails when a page
+uses a `/static/` file that is not in the repository.
 
 ## Non-goals
 
@@ -610,6 +611,8 @@ Preserve existing duration semantics.
 
 Current-turn application, expiry timing, cooldown ticking, and crowd-control duration behavior are gameplay-sensitive. Do not change them incidentally.
 
+Copies of a non-stacking effect run side by side, and each expires on its own. `on_reapply: "refresh"` on the template makes a new application replace the running copy instead, which absorbs always do. `persists_until_consumed` stops the duration from ticking.
+
 When modifying effect duration behavior, add regression tests for:
 
 * same-turn application
@@ -681,15 +684,59 @@ unless the object type is explicit and constrained.
 
 `display.priority` is for UI ordering only. Do not use display priority for gameplay resolution priority.
 
+## Harmful effect protection
+
+`effects.harmful_effect_block()` alone decides whether a harmful effect can land. Abilities, on-hit item effects, pets and totems all ask it, and it returns the log text when the effect is blocked. Never repeat its checks or look for a protection by effect ID:
+
+* `target` is who the source aimed at. Their `incoming_cc_miss` and `untargetable` flags are dodges.
+* `recipient` is who receives the effect after a redirect. Their `immune_all` and `immune_magic` flags are immunities.
+* An effect only counts as harmful when its template says so (a `debuff`, `dot` or `cc` category, or `harmful`). The effect-tag suite checks this for everything abilities and pet specials put on enemies.
+* The effect's own school decides whether magic immunity stops it. A magical spell that uses the shared `stunned` effect, such as Hammer of Justice, sets `school` and `subschool` in that entry's `overrides` too. The effect-tag suite checks this as well.
+* An area effect asks once per target, so a protected champion never shields their pets.
+* A control ability that stops its target from acting still lands on the turn a dodge is cast, and denies the dodge.
+* A pet special aimed at `enemies`, such as the Capacitor Totem's discharge, opens the turn. A champion it stops from acting is denied at once, like one who started the turn crowd controlled. No dodge, stealth, pet command or crowd control of their own goes off, only a `priority_defensive` that blocks the special.
+* A weaker harmful effect cast on that turn, such as Typhoon or Mindgames, always misses, whoever is player 1.
+* A `priority_defensive` goes off even when a stun it cannot block is cast on the same turn, such as Kidney Shot on a Rogue casting Cloak of Shadows, whoever is player 1. A fear that gets through still stops it.
+* Immunity beats crowd control and debuffs cast on the same turn, whoever is player 1. That includes an immunity cast while already crowd controlled (`allow_while_crowd_control`), such as Ice Block.
+* A `remove_crowd_control` self effect ends all crowd control its caster is in, Cyclone included. It goes by the `incapacitating_cc` tag, which every effect that stops an enemy from acting must have.
+
+## Damage-over-time data
+
+`ability["dot"]` describes a DoT, so never branch on a DoT's ID. `effects.apply_ability_dot()` puts it on a champion or pet and `effects.advance_dot_tick()` moves it by one turn:
+
+* An ability without direct damage is only its DoT. It rolls the tick from its own `dice` and `scaling`, or uses a flat `dot.tick_damage`. A DoT attached to a hit keeps its formula inside `dot`.
+* `skip_first_tick` starts the ticks on the next turn without losing one, and `log` replaces the "applies" text. `reject_if_active` on the ability refuses a recast while the DoT runs.
+* On the effect template, `tick_ramp` (`step`, `max`) raises every tick, `ignore_mitigation` skips all mitigation and `lifesteal_pct` heals the caster.
+
 ## Pets, totems, redirects, and AoE
 
 Pets and totems are gameplay entities, but they do not automatically inherit all player item passives.
 
 Be explicit when an owner’s modifier should or should not apply to pet/totem behavior.
 
+Timed pet specials are data in the pet's `specials` entry, never a check for one pet ID:
+
+* `timing: "pre_action"` fires `effect_id` before actions, on the `owner` (default) or on `enemies`.
+* `target: "enemies"` covers the enemy champion and each living pet, with one `harmful_effect_block()` check per target. `hit_text` words the log line that each target it lands on gets, right after `action_text`. `remove_effects` then ends the listed effects on that target, such as stealth, and logs each one. Whoever the special stops is denied first, so a Vanish that never went off is not logged as broken.
+* Specials aimed at `enemies` fire before those aimed at the `owner`, whoever is player 1, so a stunned boar cannot guard.
+* `charge_turns` and `charge_text` make the pet charge one turn at a time. This replaces the `special_chance` roll and uses no RNG.
+* Crowd control holds the charge unless `allow_while_crowd_control` is set. `consumes_self` uses the pet up when it fires.
+
+Name pets hit by an area effect with `living_pet_labels()`. It numbers the kinds that come in groups, such as Imps.
+
+Pets act at the same time. `run_pet_phase()` checks once, before the first pet acts, that both champions are alive. A champion who falls in that phase still gets their own pets' actions, so pets can cause a double KO. If an attack has already felled a champion, no pet acts. A pet whose attack heals returns that healing from its `BEHAVIOR_RUNNERS` entry, and the phase applies it after both sides' attacks.
+
 Redirect behavior must be resolved before final target-specific mitigation whenever possible.
 
 AoE should not accidentally use single-target redirect logic.
+
+`resolve_action()` works out once who an attack lands on (`hit_recipient`): the champion, the pet guarding them, or `None` when an area attack misses a blinked champion, even though the area still damages pets. Weapon procs, strike-again, ability on-hit effects, DoTs and immunity checks read it and nothing else. Dodges, hit chance and target HP conditions stay with the champion who was aimed at.
+
+Look up a guarding pet only with `effects.single_target_redirect_pet()`. A guarded hit, from a champion or a pet, stays unmitigated until `apply_damage()` mitigates it once for whoever takes it, so never apply the champion's armor first. The result's `recipient` is where an attached DoT goes, and a DoT ends with a pet that the hit killed.
+
+An action on the caster's own pets (`summon_pet_id` or `pet_heal`) resolves before the enemy's attack, whoever is player 1, because it can end a guard, start one or add a pet for an area attack to hit.
+
+Pets obey effects that stop or spoil an attack, such as crowd control and `forced_miss`, like champions do.
 
 Queued proc damage must resolve against the actual final target at application time, not the originally assumed target.
 
@@ -770,6 +817,14 @@ For visual/frontend changes:
 
 Static docs should match backend behavior. If a mechanic has an intentional exception, document it clearly.
 
+In effect-panel text, write a multiplier as its data field in braces, such as
+`{damage_mult}`, instead of typing the percentage. `_fill_panel_text()` fills it
+in from the item or effect. Rows for equipped items are listed by passive type
+in `_ITEM_PASSIVE_PANEL_ROWS`, so a new item with a known passive needs no
+engine change. A regression compares every Codex ability card with `ABILITIES`,
+so keep the cards' `Cost: 10 Mana`, `Cooldown: 6`, `Type: Fire` and
+`[Intellect (0.4x) + d6]` notation.
+
 Keep one duel template and DOM. Use Flask's static URLs for both phone assets.
 Reuse the template's renderers, tooltip data, FX and command handlers. Keep
 phone-specific code in the two static files and desktop behavior in `duel.html`.
@@ -822,10 +877,12 @@ position. Never serialize the internal log directly.
 Keep resolution, queued damage, attached DoT rolls and RNG in their existing
 order. Before appending to the bounded log, stably order completed action
 lines by submitted ability and effect metadata, including denied attempts.
-Place proc reminders directly under the turn header in player order.
+A pet special aimed at `enemies` opens the turn with its own lines. Place proc
+reminders after it, otherwise directly under the turn header, in player order.
 Show crowd control first, then Blink, protection and immediate forced misses,
-then ordinary actions including heals. On-hit forced misses leave committed
-attacks in player order. Keep redirects and direct DoT applications with their casts.
+then ordinary actions including heals. A dodge that stops a same-turn debuff
+comes before it. On-hit forced misses leave committed attacks in player order.
+Keep redirects and direct DoT applications with their casts.
 Show triggered events in player order before end-of-turn processing. Preserve
 causal exceptions such as pre-action interceptions and deferred dispels.
 Never infer priority from log text or reorder an already sequenced entry.
@@ -998,6 +1055,16 @@ notices, Socket.IO room closure, replacement pairing, and replacement setup
 outside locks. Each detached room releases one capacity slot, and only a FIFO
 replacement whose setup returns `True` fills that slot or appears in recovery
 results.
+
+A player may leave an ended match before its grace runs out. After its own rate
+and payload checks, `duel_queue` calls `leave_ended_match()` to release only the
+requester under the match semaphore, then requests matchmaking. The opponent
+keeps the room, its chat and log recovery. Once no player of the match is
+registered, the room detaches at once and frees its slot. Read that from the
+remaining registrations, never from a player count, so a side without a
+connection cannot hold a room open. Detachment only unregisters and dequeues
+players still registered to that room, because one who left may already be
+queued or in a newer match.
 
 On initial or replacement setup exceptions, reacquire the failed match's
 semaphore and call `detach_match_if_current()` with reason `setup_failed`.

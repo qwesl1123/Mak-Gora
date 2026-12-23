@@ -5,7 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Dict, Set
 
-from regression_suite import ABILITIES, EFFECT_TEMPLATES, effects, make_match, submit_turn  # type: ignore
+from regression_suite import ABILITIES, EFFECT_TEMPLATES, PETS, effects, make_match, submit_turn  # type: ignore
 
 
 PHASE_A_EXPECTED_TAGS: Dict[str, Set[str]] = {
@@ -417,6 +417,61 @@ def test_phase_c_resolution_layer_guardrails() -> None:
     assert any("Target fled through the portal — Miss." in line for line in blink_match.log), "resolver behavior should remain unchanged"
 
 
+def _hostile_effects():
+    """Yield every effect that abilities and pet specials put on the enemy side."""
+    for ability_id, ability in ABILITIES.items():
+        entries = [*(ability.get("target_effects") or []), *(ability.get("target_effects_on_hit") or [])]
+        entries.append(ability.get("dot") or {})
+        for entry in entries:
+            if entry.get("id"):  # Flare removes an effect instead of applying one.
+                # Combat names an effect after the spell behind it, and so does the effects panel.
+                overrides = {"source_ability_name": ability["name"], **(entry.get("overrides") or {})}
+                yield f"ABILITIES.{ability_id}", effects.build_effect(entry["id"], overrides=overrides)
+    for pet_id, pet in PETS.items():
+        for special_id, special in (pet.get("specials") or {}).items():
+            if special.get("target") == "enemies":
+                yield f"PETS.{pet_id}.{special_id}", effects.build_effect(special["effect_id"])
+
+
+def test_effects_on_enemies_are_marked_harmful() -> None:
+    # Protection, redirects and miss effects only see effects marked harmful.
+    # Typhoon was not, so it went through Cloak of Shadows and Turtle.
+    for source, effect in _hostile_effects():
+        assert effects.is_harmful_effect(effect), (
+            f"{source}: {effect['id']} hits enemies but is not harmful. Give it a debuff, dot or cc category."
+        )
+
+
+def test_crowd_control_on_enemies_is_tagged() -> None:
+    # Total immunity ends crowd control by this tag, so an untagged stun would outlast Ice Block.
+    for source, effect in _hostile_effects():
+        assert effects.is_crowd_control_effect(effect) == effects.effect_has_tag(effect, "incapacitating_cc"), (
+            f"{source}: {effect['id']} needs the incapacitating_cc tag exactly when it stops its target from acting."
+        )
+
+
+def test_effects_on_enemies_carry_the_school_of_their_spell() -> None:
+    # Protection reads the effect's own school. A magical spell that shares the
+    # school-less ``stunned`` effect would not be stopped by Cloak of Shadows.
+    for source, effect in _hostile_effects():
+        spell = ABILITIES.get(source.removeprefix("ABILITIES."), {})
+        for field in ("school", "subschool"):
+            assert spell.get(field) in (None, effect.get(field)), (
+                f"{source}: the spell's {field} is {spell[field]}, but {effect['id']} has {effect.get(field)}."
+            )
+
+
+def test_effect_panel_lists_debuffs_under_their_school() -> None:
+    for source, effect in _hostile_effects():
+        match = make_match("warrior", "warrior", seed=1)
+        target = match.state[match.players[0]]
+        target.effects = [effect]
+        shown = {bucket for bucket, entries in effects.build_effect_panel_payload(target).items() if entries}
+        school = effects.normalize_school(effect.get("school"))
+        expected = "debuffs_magical" if school == "magical" else "debuffs_physical"
+        assert shown <= {expected}, f"{source}: {effect['id']} is {school} but shows under {sorted(shown)}"
+
+
 def run_all() -> list[tuple[str, bool, str]]:
     tests = [
         test_phase_a_expected_effect_tags_present,
@@ -439,6 +494,10 @@ def run_all() -> list[tuple[str, bool, str]]:
         test_phase_c_resolution_layers_are_known_and_mapped,
         test_phase_c_resolution_layer_helper_api_template_and_live_effects,
         test_phase_c_resolution_layer_guardrails,
+        test_effects_on_enemies_are_marked_harmful,
+        test_crowd_control_on_enemies_is_tagged,
+        test_effects_on_enemies_carry_the_school_of_their_spell,
+        test_effect_panel_lists_debuffs_under_their_school,
     ]
     results: list[tuple[str, bool, str]] = []
     for test in tests:

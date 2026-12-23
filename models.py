@@ -144,6 +144,7 @@ class PetState:
     action_consumed: bool = False
     action_state: str = "ready"
     entity_type: Optional[str] = None
+    special_charge: int = 0  # Turns spent charging a special with ``charge_turns``.
 
 @dataclass
 class PlayerState:

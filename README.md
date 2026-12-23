@@ -81,10 +81,15 @@ package under `games/duel/`. In that package, put `abilities.py`, `balance.py`,
 `availability.py`, `routes.py`, `sockets.py` and `state.py` at package level.
 The remaining game modules go under `engine/`.
 
-For the duel UI, copy the `duel-mobile`, `duel-input` and `duel-playback` CSS
-and JavaScript files into `static/css/` and `static/js/` beside `app.py`.
-Then copy `duel.html` to `templates/duel.html` from the same revision.
-Verify that `/duel` loads all six assets from Flask's `/static/` route.
+Copy everything in the `static/` folder into `static/` beside `app.py`, then
+copy `duel.html` to `templates/duel.html` from the same revision. Open `/duel`
+and check in the browser's network panel that each CSS and JavaScript file
+under `/static/` loads with HTTP 200.
+
+Keep the server's own `static/art/` folder when you copy. The pages show
+`duel.webp`, `mak-home-art.webp` and `home-pvp-card.webp` from it, and these
+images are not in this repository yet. Without them the pages still work, but
+their artwork stays empty.
 
 ### Static asset updates
 
@@ -205,6 +210,10 @@ Retained rooms use these default monotonic lifecycle deadlines:
 | Prep | 10 minutes | 30 minutes absolute |
 | Combat | 15 minutes | 2 hours absolute |
 | Ended | n/a | 2 minutes after the duel ends |
+
+Queueing again after a finished duel leaves its room at once. The opponent
+keeps the result and chat until the grace period ends. When both players have
+left, the room closes immediately.
 
 The one process-local sweeper runs every 30 seconds. Deadlines are inclusive:
 a room or queue entry is eligible when `now >= deadline`. Accepted

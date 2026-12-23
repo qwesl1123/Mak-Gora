@@ -267,6 +267,16 @@ def get_match_by_sid(sid: str) -> Optional[MatchState]:
         return duel_rooms.get(room_id) if room_id else None
 
 
+def get_ended_match_by_sid(sid: str) -> MatchState | None:
+    """Return the finished match ``sid`` is still registered to, if any.
+
+    Ended is terminal, so the phase can be read without ``match.turn_lock``.
+    """
+    with state_lock:
+        match = duel_rooms.get(sid_to_room.get(sid, ""))
+    return match if match is not None and match.phase == "ended" else None
+
+
 def is_sid_queued(sid: str) -> bool:
     with state_lock:
         return sid in duel_queue
@@ -290,6 +300,23 @@ def registered_matches_snapshot() -> tuple[MatchState, ...]:
         return tuple(duel_rooms.values())
 
 
+def _registered_players_locked(match: MatchState) -> tuple[str, ...]:
+    return tuple(
+        sid for sid in match.players if sid_to_room.get(sid) == match.room_id
+    )
+
+
+def release_ended_player(match: MatchState, sid: str) -> bool:
+    """Unregister ``sid`` from an ended match; caller must hold ``match.turn_lock``.
+
+    Returns whether any player is still registered to the room.
+    """
+    with state_lock:
+        if match.phase == "ended" and sid_to_room.get(sid) == match.room_id:
+            sid_to_room.pop(sid)
+        return bool(_registered_players_locked(match))
+
+
 def detach_match_if_current(
     match: MatchState,
     *,
@@ -301,10 +328,11 @@ def detach_match_if_current(
         if duel_rooms.get(match.room_id) is not match:
             return None
         duel_rooms.pop(match.room_id)
-        players = tuple(match.players)
+        # A player who already left an ended match may be queued or in a newer
+        # room by now, so only touch those still registered to this one.
+        players = _registered_players_locked(match)
         for sid in players:
-            if sid_to_room.get(sid) == match.room_id:
-                sid_to_room.pop(sid, None)
+            sid_to_room.pop(sid, None)
             _remove_queued_sid_locked(sid)
         return DetachedRoom(
             room_id=match.room_id,

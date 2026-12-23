@@ -9,14 +9,17 @@ import re
 import sys
 
 from typing import Any
+from unittest.mock import patch
 
 from harness import (
+    ABILITIES,
     CLASSES,
     PETS,
     PET_AI,
     PetState,
     SOCKETS,
     _has_effect,
+    _player_states,
     _turn_lines,
     effects,
     make_match,
@@ -29,6 +32,9 @@ from games.duel.engine.combat_log import damage_text, participant_ref
 from .helpers import (
     _DEF_PASS,
     _active_pet,
+    _add_pet,
+    _expected_mitigated,
+    _guard_with_boar,
     _redirected_boar_damage_taken,
 )
 
@@ -520,6 +526,183 @@ def scenario_hunter_raptor_strike_forces_boar_redirect() -> bool:
     assert hunter.res.hp == hunter_hp_before, "Forced Barrens Boar special should keep same-turn single-target damage off the Hunter"
     assert boar.hp < boar_hp_before, "Forced redirect should damage the boar instead"
     assert not _has_effect(hunter, "raptor_strike_proc"), "Raptor Strike should consume its proc after use"
+    return True
+
+
+def scenario_guarding_boar_mitigates_a_hit_once() -> bool:
+    def boar_damage(enemy_class: str, action: str, *, weapon: str | None = None, enemy_pet: str | None = None, hunter_armor: int = 0, boar_armor: int = 10) -> int:
+        match = make_match(enemy_class, "hunter", p1_items={"weapon": weapon} if weapon else None, seed=123)
+        enemy, hunter = _player_states(match)
+        enemy.stats["acc"] = 1000
+        hunter.stats.update({"def": hunter_armor, "magic_resist": hunter_armor})
+        for effect in enemy.effects:
+            if effect.get("type") == "item_passive":
+                effect["passive"] = {**effect["passive"], "chance": 1.0}
+        if enemy_pet:
+            _add_pet(enemy, "attacker", enemy_pet)
+            enemy.pets["attacker"].stats["acc"] = 1000
+        boar = _guard_with_boar(hunter)
+        boar.stats.update({"def": boar_armor, "magic_resist": 0})
+        submit_turn(match, action, _DEF_PASS)
+        assert hunter.res.hp == hunter.res.hp_max, f"{action}: the boar should take the whole hit"
+        return boar.hp_max - boar.hp
+
+    # The Hunter's own armor never helps the boar, whatever the hit is made of.
+    for source in (
+        {"enemy_class": "warrior", "action": "basic_attack"},
+        {"enemy_class": "mage", "action": "fireball"},
+        {"enemy_class": "warrior", "action": "basic_attack", "weapon": "twin_blades_azzinoth"},
+        {"enemy_class": "warrior", "action": "basic_attack", "weapon": "void_blades"},
+        {"enemy_class": "warrior", "action": "basic_attack", "weapon": "thunderfury"},
+        {"enemy_class": "mage", "action": "fireball", "weapon": "dragonwrath"},
+        {"enemy_class": "warlock", "action": _DEF_PASS, "enemy_pet": "imp"},
+        {"enemy_class": "priest", "action": _DEF_PASS, "enemy_pet": "shadowfiend"},
+        {"enemy_class": "hunter", "action": _DEF_PASS, "enemy_pet": "barrens_boar"},
+    ):
+        taken = boar_damage(**source)
+        assert taken > 0 and boar_damage(**source, hunter_armor=400) == taken, f"{source}: Hunter armor should not protect the boar"
+        assert boar_damage(**source, boar_armor=120) < taken, f"{source}: the boar's own armor should still count"
+
+    # One mitigation step means the plain formula, and the log shows that number.
+    with patch.dict(ABILITIES["basic_attack"], {"flat_damage": 40, "dice": None}):
+        assert boar_damage("warrior", "basic_attack", hunter_armor=60) == _expected_mitigated(40, 10)
+    return True
+
+
+def scenario_guarding_boar_takes_on_hit_effects() -> bool:
+    def hit(enemy_class: str, action: str, *, weapon: str | None = None, boar_hp: int = 500):
+        match = make_match(enemy_class, "hunter", p1_items={"weapon": weapon} if weapon else None, seed=123)
+        enemy, hunter = _player_states(match)
+        enemy.stats["acc"] = 1000
+        boar = _guard_with_boar(hunter, hp=boar_hp)
+        submit_turn(match, action, _DEF_PASS)
+        return match, hunter, boar
+
+    for enemy_class, action, weapon, effect_id in (
+        ("shaman", "frost_shock", None, "frost_shock_freeze"),
+        ("shaman", "earth_shock", None, "earth_shock"),
+        ("warrior", "basic_attack", "wand_of_fire", "burn"),
+        ("hunter", "wildfire_bomb", None, "wildfire_burn"),
+    ):
+        match, hunter, boar = hit(enemy_class, action, weapon=weapon)
+        assert _has_effect(boar, effect_id), f"{action}: {effect_id} should land on the boar that took the hit"
+        assert not _has_effect(hunter, effect_id), f"{action}: {effect_id} should not reach the guarded Hunter"
+        hunter_hp, boar_hp = hunter.res.hp, boar.hp
+        submit_turn(match, _DEF_PASS, _DEF_PASS)
+        assert hunter.res.hp == hunter_hp, f"{action}: nothing should tick on the Hunter"
+        burns = effect_id in ("burn", "wildfire_burn")
+        assert (boar.hp < boar_hp) is burns, f"{action}: only burns should tick on the boar"
+        # Mindgames on the attacker turns the burn into healing, as it does on a champion.
+        match, hunter, boar = hit(enemy_class, action, weapon=weapon)
+        effects.apply_effect_by_id(match.state[match.players[0]], "mindgames", overrides={"duration": 1})
+        boar_hp = boar.hp
+        submit_turn(match, _DEF_PASS, _DEF_PASS)
+        assert (boar.hp > boar_hp) is burns, f"{action}: the burn should heal the boar under Mindgames"
+
+    # A killing blow ends there. Its burn does not jump to the Hunter.
+    match, hunter, boar = hit("hunter", "wildfire_bomb", boar_hp=1)
+    assert "guard" not in hunter.pets and not _has_effect(hunter, "wildfire_burn")
+    assert not any("Wildfire Burn" in line for line in match.log)
+
+    # Immunity belongs to whoever takes the hit.
+    for immune, damaged in (("hunter", True), ("boar", False)):
+        match = make_match("warrior", "hunter", seed=123)
+        enemy, hunter = _player_states(match)
+        enemy.stats["acc"] = 1000
+        boar = _guard_with_boar(hunter)
+        entity = hunter if immune == "hunter" else boar
+        entity.effects.append({"id": "test_ward", "name": "Test Ward", "duration": 5, "flags": {"immune_physical": True}})
+        submit_turn(match, "basic_attack", _DEF_PASS)
+        assert (boar.hp < boar.hp_max) is damaged and hunter.res.hp == hunter.res.hp_max, f"{immune} immune"
+        assert any("Immune!" in line for line in match.log) is not damaged, f"{immune} immune"
+    return True
+
+
+def scenario_guard_lost_before_the_hit_lands() -> bool:
+    # The attack is aimed at a guarded Hunter, but a Mindgames-twisted Kill
+    # Command kills the boar first. The Hunter takes the hit with their own
+    # armor, and every strike keeps its own number even when one is reduced to 0.
+    match = make_match("warrior", "hunter", seed=3)
+    warrior, hunter = _player_states(match)
+    warrior.stats.update({"acc": 1000, "crit": 0})
+    hunter.stats["def"] = 200
+    _guard_with_boar(hunter, hp=1).stats["def"] = 0
+    effects.apply_effect_by_id(hunter, "mindgames", overrides={"duration": 2, "source_sid": warrior.sid})
+    strikes = {"hits": 4, "scaling": {"atk": 0}, "dice": {"type": "d20", "power_on": "roll"}}
+    with patch.dict(ABILITIES["basic_attack"], strikes):
+        submit_turn(match, "basic_attack", "kill_command")
+    line = damage_text(next(line for line in match.log if "cast Basic Attack." in line))[0]
+    rolls = [int(value) for value in re.findall(r"Roll d20 = (\d+)", line)]
+    shown = [int(value) for value in re.findall(r"Deals (\d+) Physical damage", line)]
+    assert len(rolls) == 4 and shown == [_expected_mitigated(roll, 200) for roll in rolls], line
+    assert 0 in shown[:-1] and max(shown) > 0, "The rolls should cover a strike that armor stops completely"
+    assert hunter.res.hp_max - hunter.res.hp == sum(shown), "The Hunter should lose exactly what the log shows"
+    return True
+
+
+def scenario_own_pet_actions_go_before_the_enemy_attack() -> bool:
+    # The Hunter's own cast can end the boar's guard, and calling back a boar
+    # with Rage left starts one. Both count for this turn's attack, whoever is
+    # player 1.
+    attacks = (
+        ("shaman", "frost_shock", None, "frost_shock_freeze"),
+        ("shaman", "earth_shock", None, "earth_shock"),
+        ("warlock", "agony", None, "agony"),
+        ("priest", "vampiric_touch", None, "vampiric_touch"),
+        ("warrior", "basic_attack", "wand_of_fire", "burn"),
+    )
+    for enemy_class, attack, weapon, effect_id in attacks:
+        for action, guarded in (("call_serpent", False), ("kill_command", False), ("call_boar", True)):
+            for order in (1, -1):
+                items = [{"weapon": weapon} if weapon else None, None][::order]
+                match = make_match(*(enemy_class, "hunter")[::order], *items, seed=123)
+                enemy, hunter = _player_states(match)[::order]
+                enemy.stats["acc"] = 1000
+                with patch.dict(PETS["barrens_boar"], {"special_chance": 1.0}):
+                    submit_turn(match, *(_DEF_PASS, "call_boar")[::order])
+                    boar = _active_pet(hunter, "barrens_boar")
+                    boar.rage = boar.rage_max
+                    if action == "kill_command":  # Mindgames twists its healing, which kills the boar.
+                        boar.hp = 1
+                        effects.apply_effect_by_id(hunter, "mindgames", overrides={"duration": 1, "source_sid": enemy.sid})
+                    elif action == "call_boar":  # It has to leave before it can come back.
+                        submit_turn(match, *(_DEF_PASS, "call_serpent")[::order])
+                    submit_turn(match, *(attack, action)[::order])
+                where = f"{attack} into {action}, Hunter is player {2 if order == 1 else 1}"
+                boar = _active_pet(hunter, "barrens_boar")
+                assert (boar is not None) is guarded, where
+                assert _has_effect(boar or hunter, effect_id), f"{where}: {effect_id} should land on whoever takes the hit"
+                if guarded:
+                    assert hunter.res.hp == hunter.res.hp_max and not _has_effect(hunter, effect_id), f"{where}: the boar should take the whole hit"
+                elif attack != "agony":  # Its first tick comes a turn later.
+                    assert hunter.res.hp < hunter.res.hp_max, f"{where}: the Hunter should take the damage"
+
+    # A pet called this turn is already there for the enemy's area attack.
+    for order in (1, -1):
+        match = make_match(*("shaman", "hunter")[::order], seed=123)
+        shaman, hunter = _player_states(match)[::order]
+        effects.add_absorb(shaman, 12, source_name="Astral Shield", effect_id="astral_shield")
+        submit_turn(match, *("astral_explosion", "call_serpent")[::order])
+        serpent = _active_pet(hunter, "emerald_serpent")
+        assert serpent.hp < serpent.hp_max, f"Astral Explosion should hit the new pet, order={order}"
+    return True
+
+
+def scenario_pets_obey_miss_debuffs() -> bool:
+    for owner_class, template_id in (("hunter", "barrens_boar"), ("priest", "shadowfiend"), ("warlock", "imp")):
+        for debuff in ("earth_shock", "typhoon_disoriented"):
+            match = make_match(owner_class, "warrior", seed=123)
+            owner, warrior = _player_states(match)
+            _add_pet(owner, "pet", template_id)
+            pet = owner.pets["pet"]
+            pet.stats["acc"] = 1000
+            effects.apply_effect_by_id(pet, debuff, overrides={"duration": 2, "source_sid": warrior.sid})
+            for turn, misses in ((1, True), (2, True), (3, False)):
+                hp_before = warrior.res.hp
+                submit_turn(match, _DEF_PASS, _DEF_PASS)
+                attack = next(line for line in _turn_lines(match, turn) if f"{pet.name} " in line)
+                assert attack.endswith("Miss!") is misses, f"{template_id}/{debuff} turn {turn}: {attack}"
+                assert (warrior.res.hp == hp_before) is misses, f"{template_id}/{debuff} turn {turn}: {attack}"
     return True
 
 
@@ -1263,6 +1446,368 @@ def scenario_capacitor_totem_aoe_timing_and_duration() -> bool:
     mana_before = mana_shaman.res.mp
     submit_turn(mana_match, _DEF_PASS, _DEF_PASS)
     assert mana_shaman.res.mp > mana_before, "Mana Tide Totem behavior should remain unchanged"
+    return True
+
+
+def scenario_capacitor_totem_respects_protection() -> bool:
+    for defender, guard, reason in (
+        ("paladin", "divine_shield", "Target is immune!"),
+        ("mage", "iceblock", "Target is immune!"),
+        ("warlock", "unending_resolve", "Target is immune!"),
+        ("hunter", "turtle", "Target evades the attack — Miss!"),
+        ("rogue", "cloak", "Immune!"),
+    ):
+        match = make_match("shaman", defender, seed=7012)
+        shaman, champion = (match.state[sid] for sid in match.players)
+        _add_pet(champion, "test_imp")
+        _add_pet(champion, "warded_imp")
+        effects.apply_effect_by_id(champion.pets["warded_imp"], "unending_resolve", overrides={"duration": 9})
+        submit_turn(match, "capacitor_totem", _DEF_PASS)
+        submit_turn(match, _DEF_PASS, guard)
+        assert [line for line in _turn_lines(match, 2) if "discharge" in line.lower()] == [
+            f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges! {reason}",
+            f"Capacitor Totem's Discharge stuns {participant_ref(champion.sid)}'s Imp (imp1).",
+        ], guard
+        assert not _has_effect(champion, "capacitor_totem_stun"), f"{guard} should block the stun"
+        # Each target is checked on its own.
+        assert _has_effect(champion.pets["test_imp"], "capacitor_totem_stun"), f"{guard} should not cover the pet"
+        assert not _has_effect(champion.pets["warded_imp"], "capacitor_totem_stun")
+        assert not shaman.pets, "The totem is used up even when its target is protected"
+    return True
+
+
+def _charged_totem(defender: str, shaman_first: bool, opening: str = _DEF_PASS) -> tuple[Any, Any, Any, Any]:
+    """A duel whose Capacitor Totem goes off on the next turn, with the Shaman in either seat."""
+    order = 1 if shaman_first else -1
+    match = make_match(*("shaman", defender)[::order], seed=7015)
+    shaman, champion = _player_states(match)[::order]
+
+    def act(shaman_action: str, champion_action: str) -> list[str]:
+        shaman.res.mp = shaman.res.mp_max
+        submit_turn(match, *(shaman_action, champion_action)[::order])
+        return _turn_lines(match, match.turn)
+
+    act("capacitor_totem", opening)
+    return match, shaman, champion, act
+
+
+def scenario_capacitor_totem_lands_before_every_action() -> bool:
+    def casts(lines: list[str], champion: Any, spell: str) -> bool:
+        return any(line.startswith(participant_ref(champion.sid)) and f"to cast {spell}." in line for line in lines)
+
+    # The discharge opens the turn. Only a cast that blocks the stun goes off,
+    # and nothing else does: no dodge, no stealth, no crowd control of their own.
+    blocks = {"iceblock", "divine_shield", "unending_resolve", "turtle", "cloak"}
+    for ability_id, ability in ABILITIES.items():
+        if ability.get("allow_while_stunned"):
+            continue
+        for class_id in ability.get("classes") or ["warrior"]:
+            for shaman_first in (True, False):
+                case = f"{class_id} {ability_id}, shaman_first={shaman_first}"
+                _match, shaman, champion, act = _charged_totem(class_id, shaman_first)
+                champion.res.mp, champion.res.energy, champion.res.rage = (
+                    champion.res.mp_max, champion.res.energy_max, champion.res.rage_max
+                )
+                effects.remove_stealth(champion)
+                if ability.get("requires_form"):
+                    effects.apply_form(champion, ability["requires_form"])
+                for effect_id in (ability.get("requires_effect"), ability.get("requires_circle") and "demonic_circle"):
+                    if effect_id:
+                        effects.apply_effect_by_id(champion, effect_id)
+                if ability.get("requires_active_pet"):
+                    _add_pet(champion, "companion", "frostsaber")
+                if ability.get("requires_weapon"):
+                    champion.build.items["weapon"] = ability["requires_weapon"]
+                if ability.get("requires_target_hp_below"):
+                    shaman.res.hp = 5
+                if ability.get("requires_actor_hp_below"):
+                    champion.res.hp = champion.res.hp_max // 3
+                before = {fx["id"] for fx in champion.effects}
+
+                lines = act("healing_stream", ability_id)
+                goes_off = ability_id in blocks
+                assert lines[0].startswith(f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges!"), f"{case}: {lines}"
+                assert _has_effect(champion, "capacitor_totem_stun") is not goes_off, case
+                denied = f"{participant_ref(champion.sid)} tries to use {ability['name']} but is stunned and cannot act."
+                assert (denied in lines) is not goes_off, f"{case}: {lines}"
+                assert casts(lines, champion, ability["name"]) is goes_off, f"{case}: {lines}"
+                if not goes_off:
+                    assert not champion.cooldowns.get(ability_id), f"{case} was never cast"
+                    assert {fx["id"] for fx in champion.effects} <= before | {"capacitor_totem_stun"}, case
+                # A Freezing Trap or Fear that never went off holds nobody.
+                assert casts(lines, shaman, "Healing Stream"), f"{case}: {lines}"
+    return True
+
+
+def scenario_capacitor_totem_beats_a_guarding_boar() -> bool:
+    # The stun hits an area, so a boar that would guard is stunned with its
+    # Hunter: by command or by a lucky roll, and whoever is player 1.
+    with patch.dict(PETS["barrens_boar"], {"special_chance": 1.0}):
+        for shaman_first in (True, False):
+            for action, name in (("kill_command", "Kill Command"), ("disengage", "Disengage")):
+                case = f"{action}, shaman_first={shaman_first}"
+                _match, shaman, hunter, act = _charged_totem("hunter", shaman_first, "call_boar")
+                shaman.stats["acc"] = 1000
+                boar = _active_pet(hunter, "barrens_boar")
+                totem, victim = (participant_ref(champion.sid) for champion in (shaman, hunter))
+                for turn in (2, 3):
+                    hp = hunter.res.hp
+                    lines = act("lightning_bolt", action)
+                    if turn == 2:
+                        assert lines[:3] == [
+                            f"{totem}'s Capacitor Totem discharges!",
+                            f"Capacitor Totem's Discharge stuns {victim}.",
+                            f"Capacitor Totem's Discharge stuns {victim}'s Barrens Boar.",
+                        ], f"{case}: {lines}"
+                    else:
+                        assert not any("Discharge" in line for line in lines), f"{case}: the totem is used up"
+                    assert f"{victim} tries to use {name} but is stunned and cannot act." in lines, f"{case}: {lines}"
+                    assert f"{victim}'s Barrens Boar is stunned and cannot act." in lines, f"{case}: {lines}"
+                    assert hunter.res.hp < hp and boar.hp == boar.hp_max, f"{case}: nobody guards on turn {turn}"
+                hp = hunter.res.hp
+                lines = act("lightning_bolt", _DEF_PASS)
+                assert hunter.res.hp == hp and boar.hp < boar.hp_max, f"{case}: the boar guards again on turn 4: {lines}"
+    return True
+
+
+def scenario_capacitor_totem_names_each_target() -> bool:
+    def discharge_lines(lines: list[str]) -> list[str]:
+        """The turn's opening lines about the discharge. None may follow later."""
+        opening = [line for line in lines if "ischarge" in line]
+        assert lines[:len(opening)] == opening, lines
+        return opening
+
+    for shaman_first in (True, False):
+        # Living Imps get numbered lines, as area damage already names them.
+        match, shaman, warlock, act = _charged_totem("warlock", shaman_first)
+        for number in (1, 2, 3):
+            _add_pet(warlock, f"imp_{number}")
+        warlock.pets["imp_2"].hp = 0
+        act(_DEF_PASS, _DEF_PASS)
+        for viewer, me, them in ((shaman, "(you)", ""), (warlock, "", "(you)")):
+            snap = SOCKETS.snapshot_for(match, viewer.sid)
+            start = snap["log"].index("Turn 2") + 1
+            assert discharge_lines(snap["log"][start:]) == [
+                f"Shaman{me}'s Capacitor Totem discharges!",
+                f"Capacitor Totem's Discharge stuns Warlock{them}.",
+                f"Capacitor Totem's Discharge stuns Warlock{them}'s Imp (imp1).",
+                f"Capacitor Totem's Discharge stuns Warlock{them}'s Imp (imp2).",
+            ], snap["log"]
+            # The status panel changes with the line that says so.
+            assert [row for row, cues in snap["log_status"].items() if cues] == [start + 1], snap["log_status"]
+
+        # A Blink that is already up covers the Mage but not their pet.
+        match, shaman, mage, act = _charged_totem("mage", shaman_first)
+        effects.apply_effect_by_id(mage, "blink", overrides={"duration": 1})
+        _add_pet(mage, "pet", "frostsaber")
+        assert discharge_lines(act(_DEF_PASS, "ice_barrier")) == [
+            f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges! Target blinks away — Miss.",
+            f"Capacitor Totem's Discharge stuns {participant_ref(mage.sid)}'s Frostsaber.",
+        ]
+        assert _has_effect(mage, "ice_barrier") and not _has_effect(mage, "capacitor_totem_stun")
+
+        # Two totems that go off together stun both Shamans, and neither line
+        # claims to have stopped the other totem.
+        match, _shaman, _rival, act = _charged_totem("shaman", shaman_first, "capacitor_totem")
+        first, second = (participant_ref(sid) for sid in match.players)
+        lines = act("healing_stream", "healing_stream")
+        assert discharge_lines(lines) == [
+            f"{first}'s Capacitor Totem discharges!", f"Capacitor Totem's Discharge stuns {second}.",
+            f"{second}'s Capacitor Totem discharges!", f"Capacitor Totem's Discharge stuns {first}.",
+        ]
+        assert all(f"{sid} tries to use Healing Stream but is stunned and cannot act." in lines for sid in (first, second))
+
+    # A charged pet that crowd control can hold is stunned like any other.
+    with patch.dict(PETS["capacitor_totem"]["specials"]["discharge"], {"allow_while_crowd_control": False}):
+        *_duel, act = _charged_totem("shaman", True, "capacitor_totem")
+        assert discharge_lines(act(_DEF_PASS, _DEF_PASS)) == [
+            f"{first}'s Capacitor Totem discharges!", f"Capacitor Totem's Discharge stuns {second}.",
+            f"Capacitor Totem's Discharge stuns {second}'s Capacitor Totem.",
+        ]
+    return True
+
+
+def scenario_capacitor_totem_reveals_stealth() -> bool:
+    for shaman_first in (True, False):
+        # The stun ends the stealth they had, even if they try to renew it, so
+        # the Shaman's own attack already hits on the same turn.
+        for class_id, ability_id in (("rogue", "vanish"), ("druid", "prowl")):
+            for action in (_DEF_PASS, ability_id):
+                case = f"{class_id} {action}, shaman_first={shaman_first}"
+                match, shaman, champion, act = _charged_totem(class_id, shaman_first)
+                shaman.stats["acc"] = 1000
+                if class_id == "druid":
+                    effects.apply_form(champion, "cat_form")
+                effects.remove_stealth(champion)
+                effects.apply_effect_by_id(champion, "stealth", overrides={"duration": 9})
+                hp = champion.res.hp
+                lines = act("lightning_bolt", action)
+                victim = participant_ref(champion.sid)
+                assert lines[:3] == [
+                    f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges!",
+                    f"Capacitor Totem's Discharge stuns {victim}.",
+                    f"{victim}'s stealth broken by Capacitor Totem.",
+                ], f"{case}: {lines}"
+                assert not _has_effect(champion, "stealth") and champion.res.hp < hp, f"{case}: {lines}"
+                assert not champion.cooldowns.get(ability_id), case
+                # The status panel follows both lines.
+                snap = SOCKETS.snapshot_for(match, champion.sid)
+                start = snap["log"].index("Turn 2") + 1
+                assert [row for row, cues in snap["log_status"].items() if cues][:2] == [start + 1, start + 2], case
+
+        # A Vanish that never went off leaves no stealth to break, and one that
+        # the stun cannot reach stays.
+        for hidden, action in ((False, "vanish"), (True, "cloak")):
+            _match, _shaman, rogue, act = _charged_totem("rogue", shaman_first)
+            if not hidden:
+                effects.remove_stealth(rogue)
+            lines = act(_DEF_PASS, action)
+            assert not any("stealth broken" in line for line in lines), f"{action}: {lines}"
+            assert _has_effect(rogue, "stealth") is hidden, action
+
+        # Each pet is checked on its own, like for the stun.
+        _match, _shaman, hunter, act = _charged_totem("hunter", shaman_first)
+        _add_pet(hunter, "pet", "frostsaber")
+        effects.apply_effect_by_id(hunter.pets["pet"], "stealth")
+        victim = participant_ref(hunter.sid)
+        assert act(_DEF_PASS, _DEF_PASS)[1:4] == [
+            f"Capacitor Totem's Discharge stuns {victim}.",
+            f"Capacitor Totem's Discharge stuns {victim}'s Frostsaber.",
+            f"{victim}'s Frostsaber's stealth broken by Capacitor Totem.",
+        ]
+
+    # Only the special's own data makes it a reveal.
+    with patch.dict(PETS["capacitor_totem"]["specials"]["discharge"], {"remove_effects": []}):
+        _match, _shaman, rogue, act = _charged_totem("rogue", True)
+        act(_DEF_PASS, _DEF_PASS)
+        assert _has_effect(rogue, "capacitor_totem_stun") and _has_effect(rogue, "stealth")
+    return True
+
+
+def _pet_turn(first: tuple, second: tuple, swap: bool, action: str = _DEF_PASS) -> tuple[Any, Any, Any]:
+    """One turn between two (class, pet, HP left) sides, where the first one may act. ``swap`` trades seats."""
+    order = -1 if swap else 1
+    match = make_match(*(first[0], second[0])[::order], seed=7016)
+    champions = _player_states(match)[::order]
+    for champion, (_class_id, pet, hp), ability_id in zip(champions, (first, second), (action, _DEF_PASS)):
+        champion.res.hp = min(hp, champion.res.hp_max)
+        champion.res.mp //= 2
+        _add_pet(champion, "pet", pet)
+        assert resolver.submit_action(match, champion.sid, {"ability_id": ability_id})
+    with patch.object(PET_AI, "hit_chance", return_value=100), patch.object(resolver, "hit_chance", return_value=100):
+        assert resolver.resolve_turn(match)
+    return match, *champions
+
+
+def scenario_pets_can_kill_both_champions() -> bool:
+    for swap in (False, True):
+        # Pets act at the same time, so both champions can fall to them.
+        sides = (("warlock", "imp", 1), ("hunter", "frostsaber", 1), ("priest", "shadowfiend", 1))
+        for first in sides:
+            for second in sides:
+                match, *champions = _pet_turn(first, second, swap)
+                case = f"{first} against {second}, swap={swap}: {match.log}"
+                assert match.phase == "ended" and match.winner is None, case
+                assert match.log[-1] == "Double KO. No winner.", case
+                assert all(champion.res.hp <= 0 for champion in champions), case
+                assert all(match.combat_totals[champion.sid]["damage"] > 0 for champion in champions), case
+
+        # Every pet of a champion who falls still acts.
+        match, warlock, hunter = _pet_turn(("warlock", "imp", 60), ("hunter", "frostsaber", 1), swap)
+        assert match.winner == warlock.sid and hunter.res.hp <= 0 and warlock.res.hp < 60, match.log
+        match, warlock, shaman = _pet_turn(("warlock", "imp", 60), ("shaman", "mana_tide_totem", 1), swap)
+        assert match.winner == warlock.sid and shaman.res.hp <= 0, match.log
+        assert any("from Mana Tide Totem" in line for line in match.log), match.log
+
+        # Only the HP left at the end of the turn counts, so a serpent's healing
+        # can still save its Hunter.
+        with patch.dict(PETS["emerald_serpent"], {"special_chance": 1.0}):
+            match, _warlock, hunter = _pet_turn(("warlock", "imp", 60), ("hunter", "emerald_serpent", 3), swap)
+        assert match.phase == "combat" and hunter.res.hp > 0, match.log
+
+        # Once an attack has felled a champion, no pet acts.
+        match, hunter, warlock = _pet_turn(("hunter", "frostsaber", 60), ("warlock", "imp", 1), swap, "arcane_shot")
+        assert match.winner == hunter.sid and hunter.res.hp == 60, match.log
+        assert not any("Imp" in line or "Frostsaber" in line for line in match.log), match.log
+    return True
+
+
+def scenario_pet_healing_lands_after_every_attack() -> bool:
+    with patch.dict(PETS["emerald_serpent"], {"special_chance": 1.0}):
+        for swap in (False, True):
+            for enemy_side in (("warlock", "imp", 60), ("priest", "shadowfiend", 60), ("hunter", "emerald_serpent", 999)):
+                match, *champions = _pet_turn(("hunter", "emerald_serpent", 999), enemy_side, swap)
+                case = f"{enemy_side}, swap={swap}: {match.log}"
+                dealt = {champion.sid: match.combat_totals[champion.sid]["damage"] for champion in champions}
+                healed = []
+                for champion, enemy in zip(champions, champions[::-1]):
+                    if champion.pets["pet"].template_id != "emerald_serpent":
+                        continue
+                    # At full health, the serpent gives back what the enemy's pet
+                    # just took, up to half of what its own breath dealt.
+                    heal = dealt[champion.sid] // 2
+                    gained = min(heal, dealt[enemy.sid])
+                    assert gained > 0 and champion.res.hp == champion.res.hp_max - dealt[enemy.sid] + gained, case
+                    totals = match.combat_totals[champion.sid]
+                    assert (totals["pet_healing"], totals["pet_overhealing"]) == (gained, 2 * heal - gained), case
+                    healed.append(f"Emerald Serpent restores 0 HP to itself and {gained} HP to {participant_ref(champion.sid)}.")
+                # Player 1's healing shows first, below every attack.
+                assert _turn_lines(match, 1)[-len(healed):] == (healed[::-1] if swap else healed), case
+    return True
+
+
+def scenario_charged_pet_special_is_data_driven() -> bool:
+    # Any pet or boss add can charge an effect against the enemy side from data.
+    howl = {
+        "timing": "pre_action", "charge_turns": 2, "charge_text": "draws breath", "action_text": "howls",
+        "hit_text": "Howl frightens",
+        "target": "enemies", "effect_id": "feared", "effect_overrides": {"duration": 1},
+    }
+    add = {
+        "id": "test_add", "template_id": "test_add", "name": "Test Add", "entity_type": "beast",
+        "hp": 30, "resources": {"hp": 30}, "stats": {}, "behavior_id": "charge_special",
+        "special_id": "howl", "specials": {"howl": howl},
+    }
+
+    def events(match: Any) -> list[str]:
+        return [
+            next((word for word in ("draws breath", "howls", "Howl frightens", "cannot act") if word in line), "")
+            for turn in range(1, match.turn + 1)
+            for line in _turn_lines(match, turn)
+            if "Test Add" in line
+        ]
+
+    with patch.dict(PETS, {"test_add": add}):
+        match = make_match("warrior", "warrior", seed=7012)
+        owner, enemy = (match.state[sid] for sid in match.players)
+        _add_pet(owner, "test_add", "test_add")
+        run_turns(match, [(_DEF_PASS, "basic_attack")] * 6)
+        assert events(match) == ["draws breath", "draws breath", "howls", "Howl frightens"] * 2, "One charge per turn, then repeat"
+        for turn, denied in ((1, False), (2, False), (3, True), (4, False), (5, False), (6, True)):
+            assert any("is feared and cannot act" in line for line in _turn_lines(match, turn)) is denied
+        assert owner.pets["test_add"].hp == 30, "Only consumes_self uses up the pet"
+
+        # Crowd control holds the charge unless the data says otherwise.
+        for ignores_control, expected in (
+            (False, ["draws breath", "cannot act", "draws breath", "howls", "Howl frightens"]),
+            (True, ["draws breath", "draws breath", "howls", "Howl frightens", "draws breath"]),
+        ):
+            howl["allow_while_crowd_control"] = ignores_control
+            match = make_match("warrior", "warrior", seed=7012)
+            owner = match.state[match.players[0]]
+            _add_pet(owner, "test_add", "test_add")
+            submit_turn(match, _DEF_PASS, _DEF_PASS)
+            effects.apply_effect_by_id(owner.pets["test_add"], "feared", overrides={"duration": 1})
+            run_turns(match, [(_DEF_PASS, _DEF_PASS)] * 3)
+            assert events(match) == expected, f"{ignores_control}: {events(match)}"
+
+        # Charging and firing never roll, so they cannot shift later results.
+        class NoRolls:
+            def __getattr__(self, name: str) -> Any:
+                raise AssertionError("a charged special must not use RNG")
+
+        for _ in range(3):
+            PET_AI.prepare_pet_pre_action_effects(match, NoRolls(), "enemies")
     return True
 
 

@@ -27,6 +27,7 @@ from games.duel.engine import periodic_items
 from .helpers import (
     _DEF_PASS,
     _active_pet,
+    _guard_with_boar,
 )
 
 
@@ -1281,6 +1282,67 @@ def scenario_agony_ramp_progression_restored() -> bool:
     recast_turn = _turn_lines(match, match.turn)
     assert any("uses their bare hands to cast Agony." in line for line in recast_turn), "Warlock should be able to recast Agony once the prior effect expires"
     assert not any("Agony is not stackable." in line for line in recast_turn), "Expired Agony should not block recast"
+    return True
+
+
+def scenario_guarding_boar_takes_damage_over_time() -> bool:
+    for caster_class, ability_id, lifesteal in (
+        ("warlock", "corruption", 0),
+        ("warlock", "unstable_affliction", 0),
+        ("warlock", "agony", 0),
+        ("priest", "vampiric_touch", effects.effect_template("vampiric_touch")["lifesteal_pct"]),
+        ("priest", "devouring_plague", effects.effect_template("devouring_plague")["lifesteal_pct"]),
+    ):
+        name = ABILITIES[ability_id]["name"]
+        match = make_match(caster_class, "hunter", seed=123)
+        caster, hunter = _player_states(match)
+        caster.res.hp = 40
+        boar = _guard_with_boar(hunter)
+        if ability_id == "devouring_plague":
+            effects.apply_effect_by_id(caster, "shadowy_insight")
+
+        submit_turn(match, ability_id, _DEF_PASS)
+        lines = _turn_lines(match, 1)
+        cast = next(index for index, line in enumerate(lines) if f"cast {name}." in line)
+        assert lines[cast + 1] == f"Barrens Boar intercepts {name} for {participant_ref(hunter.sid)}.", lines
+        assert not _has_effect(hunter, ability_id), f"{name} should not land on the guarded Hunter"
+        dot = next(fx for fx in boar.effects if fx["id"] == ability_id)
+        assert dot["source_sid"] == caster.sid
+        left = dot["duration"]
+        assert left == ABILITIES[ability_id]["dot"]["duration"] - (ability_id != "agony"), f"{name} should run as long as on a champion"
+
+        # It ticks on the boar alone, and the caster still drains life from it.
+        totals = match.combat_totals[caster.sid]
+        for _turn in range(2):
+            hunter_hp, boar_hp, healed = hunter.res.hp, boar.hp, totals["healing"]
+            submit_turn(match, _DEF_PASS, _DEF_PASS)
+            tick = boar_hp - boar.hp
+            assert tick > 0 and hunter.res.hp == hunter_hp, f"{name} should tick on the boar only"
+            assert totals["healing"] - healed == int(tick * lifesteal), f"{name} should heal its caster as usual"
+
+        # A recast on the boar refreshes the running copy.
+        caster.cooldowns[ability_id] = []
+        if ability_id == "devouring_plague":
+            effects.apply_effect_by_id(caster, "shadowy_insight")
+        effects.apply_effect_by_id(hunter, "blocking_defence", overrides={"duration": 1, "redirect_to_pet_id": boar.id})
+        submit_turn(match, ability_id, _DEF_PASS)
+        copies = [fx for fx in boar.effects if fx["id"] == ability_id]
+        assert len(copies) == 1 and copies[0]["duration"] == ABILITIES[ability_id]["dot"]["duration"] - 1, name
+        if ability_id != "agony":
+            assert any(f"refreshes {name}." in line for line in _turn_lines(match, 4)), name
+
+    # Agony keeps growing on the boar and ignores its resistance.
+    match = make_match("warlock", "hunter", seed=123)
+    _warlock, hunter = _player_states(match)
+    boar = _guard_with_boar(hunter)
+    boar.stats.update({"def": 400, "magic_resist": 400})
+    submit_turn(match, "agony", _DEF_PASS)
+    ticks = []
+    for _turn in range(11):
+        boar_hp = boar.hp
+        submit_turn(match, _DEF_PASS, _DEF_PASS)
+        ticks.append(boar_hp - boar.hp)
+    assert ticks == [*range(1, 11), 0], f"Agony should deal 1 to 10 on the boar and then end: {ticks}"
     return True
 
 

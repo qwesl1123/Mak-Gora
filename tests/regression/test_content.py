@@ -16,6 +16,10 @@ from games.duel.engine import periodic_items
 
 _RESOURCES = {"mp", "energy", "rage"}
 _PET_RESOURCES = _RESOURCES | {"hp", "mp_regen", "energy_regen"}
+_PET_SPECIAL_FIELDS = {
+    "action_text", "allow_while_crowd_control", "charge_text", "charge_turns", "consumes_self", "cost",
+    "effect_id", "effect_overrides", "hit_text", "remove_effects", "school", "subschool", "target", "timing",
+}
 
 
 def _integer(path, value, minimum=0):
@@ -26,6 +30,10 @@ def _positive(path, value):
     assert type(value) in (int, float) and math.isfinite(value) and value > 0, (
         f"{path}: expected a positive finite number, got {value!r}"
     )
+
+
+def _flag(path, value):
+    assert type(value) is bool, f"{path}: expected a boolean, got {value!r}"
 
 
 def _ref(path, value, choices):
@@ -158,8 +166,19 @@ def _check_ability(path, data):
         _effect_fields(sub, entry)
         if field == "dot":
             _ref(f"{sub}.id", entry.get("id"), EFFECT_TEMPLATES)
+            assert EFFECT_TEMPLATES[entry["id"]].get("category") == "dot", f"{sub}.id: not a DoT effect"
+            _integer(f"{sub}.duration", entry.get("duration"), 1)
+            if "tick_damage" in entry:
+                _integer(f"{sub}.tick_damage", entry["tick_damage"], 1)
+            _flag(f"{sub}.skip_first_tick", entry.get("skip_first_tick", False))
+            formula = entry if resolver.ability_has_direct_damage(data) else data
+            assert formula.get("scaling") or {"tick_damage", "from_dealt_damage"} & set(entry), (
+                f"{sub}: no tick damage formula"
+            )
         if "effect_id" in entry:
             _ref(f"{sub}.effect_id", entry.get("effect_id"), EFFECT_TEMPLATES)
+    _flag(f"{path}.reject_if_active", data.get("reject_if_active", False))
+    assert "dot" in data or not data.get("reject_if_active"), f"{path}.reject_if_active: requires a dot"
 
     for field in ("self_effects", "target_effects", "on_hit_effects", "stealth_on_hit_effects",
                   "self_effects_on_hit", "target_effects_on_hit"):
@@ -168,7 +187,7 @@ def _check_ability(path, data):
         for index, entry in enumerate(entries):
             sub = f"{path}.{field}[{index}]"
             assert isinstance(entry, dict), f"{sub}: expected an object"
-            if field == "self_effects" and entry.get("type") == "dispel":
+            if field == "self_effects" and entry.get("type") in ("dispel", "remove_crowd_control"):
                 continue
             if field == "target_effects" and entry.get("type") == "remove_effect":
                 _ref(f"{sub}.effect_id", entry.get("effect_id"), EFFECT_TEMPLATES)
@@ -213,6 +232,13 @@ def _check_item(path, key, data):
             assert trigger in kinds, f"{sub}.trigger: unsupported {trigger!r}"
             _ref(f"{sub}.type", kind, kinds[trigger])
             _formula(sub, passive, item=True)
+            # The effects panel prints these numbers in every snapshot.
+            for row in effects._ITEM_PASSIVE_PANEL_ROWS.get(kind, ()):
+                for field in re.findall(r"\{(\w+)\}", row["description"]):
+                    if field == "resource":
+                        _ref(f"{sub}.resource", passive.get("resource"), _RESOURCES)
+                    else:
+                        _positive(f"{sub}.{field}", passive.get(field))
         if "resource" in passive:
             _ref(f"{sub}.resource", passive["resource"], _RESOURCES)
         if "effect_id" in passive or kind == periodic_items.PERIODIC_SELF_SACRIFICE_EMPOWER_HANDLER:
@@ -240,12 +266,35 @@ def _check_pet(path, data):
         _ref(f"{path}.special_id", data.get("special_id"), specials)
     for name, special in specials.items():
         sub = f"{path}.specials.{name}"
+        for field in special:
+            _ref(f"{sub}", field, _PET_SPECIAL_FIELDS)
         _resources(f"{sub}.cost", special.get("cost", {}))
-        if special.get("timing") != "pre_action":
+        pre_action = special.get("timing") == "pre_action"
+        assert pre_action or "timing" not in special, f"{sub}.timing: unsupported {special['timing']!r}"
+        if not pre_action:
             _ref(f"{path}.special_id", name, ("bite", "lightning_breath", "blocking_defence"))
-        if "effect_id" in special or special.get("timing") == "pre_action" or name == "blocking_defence":
+        if "effect_id" in special or pre_action or name == "blocking_defence":
             _ref(f"{sub}.effect_id", special.get("effect_id"), EFFECT_TEMPLATES)
         _effect_fields(f"{sub}.effect_overrides", special.get("effect_overrides", {}))
+        _ref(f"{sub}.target", special.get("target", "owner"), ("owner", "enemies"))
+        if special.get("target") == "enemies":
+            assert effects.is_harmful_effect(effects.build_effect(special["effect_id"])), (
+                f"{sub}.effect_id: an effect on enemies must be marked harmful"
+            )
+            assert str(special.get("hit_text") or "").strip(), f"{sub}.hit_text: required"
+            _refs(f"{sub}.remove_effects", special.get("remove_effects", []), EFFECT_TEMPLATES)
+        else:
+            assert "remove_effects" not in special, f"{sub}.remove_effects: requires target enemies"
+        for flag in ("allow_while_crowd_control", "consumes_self"):
+            _flag(f"{sub}.{flag}", special.get(flag, False))
+        if "charge_turns" in special:
+            _integer(f"{sub}.charge_turns", special["charge_turns"], 1)
+            assert pre_action, f"{sub}.charge_turns: requires pre_action timing"
+            assert str(special.get("charge_text") or "").strip(), f"{sub}.charge_text: required"
+    if behavior == "charge_special":
+        assert "charge_turns" in specials.get(data.get("special_id"), {}), (
+            f"{path}.behavior_id: requires a charged special"
+        )
 
 
 def _check_record(table, key, data):
@@ -273,6 +322,14 @@ def _check_record(table, key, data):
             ))
             assert "duration" in data or effects.is_permanent(data), f"{path}.duration: required"
             _effect_fields(path, data)
+            _flag(f"{path}.ignore_mitigation", data.get("ignore_mitigation", False))
+            _flag(f"{path}.persists_until_consumed", data.get("persists_until_consumed", False))
+            if "on_reapply" in data:
+                _ref(f"{path}.on_reapply", data["on_reapply"], ("refresh",))
+                assert not effects.is_effect_stackable(data), f"{path}.on_reapply: stacks already share one copy"
+            if "tick_ramp" in data:
+                for field in ("step", "max"):
+                    _integer(f"{path}.tick_ramp.{field}", data["tick_ramp"].get(field), 1)
         elif table == "ITEMS":
             _check_item(path, key, data)
         elif table == "PETS":
@@ -348,6 +405,7 @@ def scenario_malformed_content_diagnostics():
             assert field in str(exc), str(exc)
         else:
             raise AssertionError(f"{field}: accepted invalid declaration")
+    discharge = PETS["capacitor_totem"]["specials"]["discharge"]
     for table, records, key, changes, field in (
         ("CLASSES", CLASSES, "mage", {"color": "invalid"}, "color"),
         ("CLASSES", CLASSES, "mage", {"description": " "}, "description"),
@@ -358,9 +416,27 @@ def scenario_malformed_content_diagnostics():
         ("ABILITIES", ABILITIES, "fireball", {"target_mode": "invalid"}, "target_mode"),
         ("ABILITIES", ABILITIES, "fireball", {"on_hit_effects": [{"id": "absent"}]}, "on_hit_effects[0].id"),
         ("ABILITIES", ABILITIES, "fireball", {"dice": {"type": "d0"}}, "dice.type"),
+        ("ABILITIES", ABILITIES, "agony", {"dot": {"id": "stunned", "duration": 1}}, "dot.id"),
+        ("ABILITIES", ABILITIES, "agony", {"dot": {"id": "agony"}}, "dot.duration"),
+        ("ABILITIES", ABILITIES, "agony", {"dot": {"id": "agony", "duration": 10}}, "dot"),
+        ("ABILITIES", ABILITIES, "fireball", {"reject_if_active": True}, "reject_if_active"),
         ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "agony", {"duration": -1}, "duration"),
+        ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "agony", {"tick_ramp": {"step": 1}}, "tick_ramp.max"),
+        ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "stealth", {"on_reapply": "extend"}, "on_reapply"),
         ("ITEMS", ITEMS, "rage_crystal", {"passive": {"type": "missing"}}, "passive[0].type"),
+        ("ITEMS", ITEMS, "rage_crystal", {"passive": {"type": "resource_gain_multiplier", "resource": "rage"}},
+         "passive[0].multiplier"),
         ("PETS", PETS, "imp", {"behavior_id": "missing"}, "behavior_id"),
+        ("PETS", PETS, "imp", {"behavior_id": "charge_special", "behavior": "charge_special"}, "behavior_id"),
+        *(("PETS", PETS, "capacitor_totem", {"specials": {"discharge": {**discharge, **change}}},
+           f"specials.discharge{field}")
+          for change, field in (
+              ({"charge_turns": 0}, ".charge_turns"), ({"charge_text": " "}, ".charge_text"),
+              ({"timing": "later"}, ".timing"), ({"target": "everyone"}, ".target"),
+              ({"consumes_self": 1}, ".consumes_self"), ({"effect_id": "divine_shield"}, ".effect_id"),
+              ({"hit_text": " "}, ".hit_text"), ({"remove_effects": ["stealt"]}, ".remove_effects"),
+              ({"charge_turn": 1}, ""),
+          )),
     ):
         try:
             _check_record(table, key, {**records[key], **changes})

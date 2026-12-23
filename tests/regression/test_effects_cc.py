@@ -8,6 +8,7 @@ from __future__ import annotations
 import random
 
 from typing import Any
+from unittest.mock import patch
 
 from harness import (
     ABILITIES,
@@ -71,6 +72,105 @@ def scenario_cloak_of_shadows_interactions() -> bool:
     effects.apply_effect_by_id(pal_friendly, "ice_barrier", overrides={"duration": 2})
     assert _has_effect(pal_friendly, "ice_barrier"), "Friendly magical absorb should apply while Cloak is active"
 
+    return True
+
+
+def scenario_cloak_goes_off_through_a_same_turn_stun() -> bool:
+    def defend(attacker_class: str, control: str, defensive: str, order: int) -> tuple[Any, Any, list[str]]:
+        match = make_match(*(attacker_class, "rogue")[::order], seed=123)
+        attacker, rogue = _player_states(match)[::order]
+        if attacker_class == "druid":
+            effects.apply_form(attacker, "cat_form")
+        attacker.res.energy = attacker.res.energy_max
+        effects.remove_stealth(rogue)
+        effects.apply_effect_by_id(rogue, "corruption", overrides={"duration": 5, "tick_damage": 4, "source_sid": attacker.sid})
+        submit_turn(match, *(control, defensive)[::order])
+        return match, rogue, [line for line in _turn_lines(match, 1) if ABILITIES[control]["name"] in line or ABILITIES[defensive]["name"] in line]
+
+    # The outcome never depends on who is player 1.
+    for order in (1, -1):
+        for attacker_class, stun, stunned_next_turn in (
+            ("rogue", "cheap_shot", False),
+            ("rogue", "kidney_shot", True),
+            ("druid", "maim", True),
+        ):
+            match, rogue, lines = defend(attacker_class, stun, "cloak", order)
+            where = f"{stun}, the stunner is player {1 if order == 1 else 2}"
+            assert "stun" in lines[0].lower() and "cast Cloak of Shadows. Becomes shrouded" in lines[1], f"{where}: {lines}"
+            assert _has_effect(rogue, "cloak_of_shadows") and rogue.cooldowns.get("cloak"), where
+            assert not _has_effect(rogue, "corruption"), f"{where}: Cloak should still remove magical DoTs"
+            submit_turn(match, *(_DEF_PASS, "basic_attack")[::order])
+            denied = any("tries to use Basic Attack but is stunned" in line for line in _turn_lines(match, 2))
+            assert denied is stunned_next_turn, f"{where}: the stun should last as long as ever"
+
+        # Other defensives are still stopped, and so is a priority one by a fear.
+        for attacker_class, control, defensive, effect_id in (
+            ("rogue", "kidney_shot", "evasion", "evasion"), ("priest", "psychic_scream", "vanish", "stealth"),
+        ):
+            _match, rogue, lines = defend(attacker_class, control, defensive, order)
+            assert "cannot act." in lines[1] and not _has_effect(rogue, effect_id), f"{defensive}, order {order}: {lines}"
+            assert not rogue.cooldowns.get(defensive), f"{defensive}, order {order}: a stopped cast is not spent"
+
+        # The rule reads ``priority_defensive``, not the ability.
+        with patch.dict(ABILITIES["evasion"], {"priority_defensive": True}):
+            _match, rogue, lines = defend("rogue", "kidney_shot", "evasion", order)
+        assert _has_effect(rogue, "evasion") and _has_effect(rogue, "stunned"), f"order {order}: {lines}"
+    return True
+
+
+def scenario_hammer_of_justice_is_a_magical_stun() -> bool:
+    # It shares its stun effect with Kidney Shot, but Cloak of Shadows stops it,
+    # whether that was cast on the same turn or the one before.
+    for order in (1, -1):
+        for earlier, rogue_action in (
+            (_DEF_PASS, "cloak"), ("cloak", "basic_attack"), ("cloak", "kidney_shot"), (_DEF_PASS, "basic_attack"),
+        ):
+            match = make_match(*("paladin", "rogue")[::order], seed=123)
+            paladin, rogue = _player_states(match)[::order]
+            effects.remove_stealth(rogue)
+            submit_turn(match, *(_DEF_PASS, earlier)[::order])
+            submit_turn(match, *("hammer_of_justice", rogue_action)[::order])
+            lines = _turn_lines(match, 2)
+            case = f"{earlier} then {rogue_action}, Paladin is player {1 if order == 1 else 2}: {lines}"
+            cloaked = "cloak" in (earlier, rogue_action)
+            acted = any(f"cast {ABILITIES[rogue_action]['name']}." in line for line in lines)
+            assert _has_effect(rogue, "stunned") is not cloaked and acted is cloaked, case
+            # A stun that Cloak stops cannot trade with the Rogue's own stun.
+            traded = rogue_action == "kidney_shot"
+            assert _has_effect(paladin, "stunned") is traded, case
+            assert any("cast Hammer of Justice. Immune!" in line for line in lines) is (cloaked and not traded), case
+    return True
+
+
+def scenario_protection_reads_flags_not_effect_names() -> bool:
+    # Protection is data: an effect the engine has never heard of must protect
+    # exactly like the named one that carries the same flag.
+    def ward(flag: str) -> dict[str, Any]:
+        return {"id": "test_ward", "name": "Test Ward", "type": "status", "duration": 5, "flags": {flag: True}}
+
+    for flag, reason in (("immune_magic", "Immune!"), ("immune_all", "Target is immune!")):
+        for attacker, spell, effect_id in (
+            ("warlock", "corruption", "corruption"),
+            ("warlock", "agony", "agony"),
+            ("priest", "vampiric_touch", "vampiric_touch"),
+            ("warlock", "fear", "feared"),
+            ("paladin", "hammer_of_justice", "stunned"),
+        ):
+            match = make_match(attacker, "warrior", seed=123)
+            warrior = match.state[match.players[1]]
+            warrior.effects.append(ward(flag))
+            submit_turn(match, spell, _DEF_PASS)
+            assert not _has_effect(warrior, effect_id), f"{flag} should stop {spell}"
+            assert any(reason in line for line in _turn_lines(match, 1)), f"{spell} should say why it failed"
+
+    # The damage pipeline names the effect that protected the champion.
+    match = make_match("warrior", "paladin", seed=123)
+    warrior, paladin = _player_states(match)
+    warrior.effects.append(ward("immune_magic"))
+    effects.apply_effect_by_id(paladin, "shield_of_vengeance", overrides={"duration": 1, "absorbed": 30})
+    submit_turn(match, _DEF_PASS, _DEF_PASS)
+    assert warrior.res.hp == warrior.res.hp_max, "A magic-immune champion should take no explosion damage"
+    assert any("immune to magical harm under Test Ward." in line for line in _turn_lines(match, 1))
     return True
 
 
@@ -189,6 +289,314 @@ def scenario_blink_like_aoe_still_hits_pets() -> bool:
         assert _pet_took_damage_or_died(mage, pid, imp_hp_before[pid]), "Blink-like defenses must not stop AoE pet damage"
     assert any("Target blinks away — Miss." in line for line in match.log), "Champion log should still reflect blink-like avoidance"
     assert any("Dragon Roar hits" in line and "Imp" in line for line in match.log), "AoE fanout should still log pet hits"
+    return True
+
+
+def scenario_active_blink_avoids_agony_and_area_control() -> bool:
+    def duel(attacker_class: str, defender_class: str, dodge: str) -> tuple[Any, Any, Any]:
+        match = make_match(attacker_class, defender_class, seed=123)
+        attacker, defender = _player_states(match)
+        effects.apply_effect_by_id(defender, "demonic_circle")  # Teleport needs one.
+        _add_pet(defender, "test_imp")
+        if attacker_class == "shaman":
+            submit_turn(match, "capacitor_totem", dodge)
+        else:
+            submit_turn(match, _DEF_PASS, dodge)
+        assert _has_effect(defender, dodge), f"{dodge} should be active"
+        return match, attacker, defender
+
+    attacks = (
+        ("warlock", "agony", "agony", "cast Agony."),
+        ("priest", "psychic_scream", "feared", "cast Psychic Scream."),
+        ("shaman", _DEF_PASS, "capacitor_totem_stun", "Capacitor Totem discharges!"),
+    )
+    for defender_class, dodge, reason in (
+        ("mage", "blink", "Target blinks away — Miss."),
+        ("warlock", "demonic_gateway", "Target fled through the portal — Miss."),
+        ("warlock", "teleport", "Target returned to their dark ward — Miss."),
+        ("hunter", "disengage", "Target leaps away — Miss."),
+    ):
+        for attacker_class, action, effect_id, cast_text in attacks:
+            match, attacker, defender = duel(attacker_class, defender_class, dodge)
+            submit_turn(match, action, _DEF_PASS)
+            assert not _has_effect(defender, effect_id), f"{dodge} should avoid {effect_id}"
+            assert any(f"{cast_text} {reason}" in line for line in _turn_lines(match, 2)), f"{dodge} vs {effect_id}"
+            if effect_id == "agony":
+                hp = defender.res.hp
+                assert attacker.cooldowns.get("agony"), "A missed Agony is still spent"
+                run_turns(match, [(_DEF_PASS, _DEF_PASS)] * 3)
+                assert defender.res.hp == hp, "A missed Agony should never tick"
+            else:
+                assert _has_effect(defender.pets["test_imp"], effect_id), f"{dodge} should not cover the pet"
+
+    # On the turn Blink is cast, control still lands and denies the Blink, the
+    # totem included. Agony is no control, so it misses like other DoTs.
+    for attacker_class, action, effect_id, _cast_text in attacks:
+        lands = effect_id != "agony"
+        for mage_first in (False, True):
+            order = -1 if mage_first else 1
+            match = make_match(*(attacker_class, "mage")[::order], seed=123)
+            mage = match.state[match.players[0 if mage_first else 1]]
+            if attacker_class == "shaman":
+                submit_turn(match, *("capacitor_totem", _DEF_PASS)[::order])
+            submit_turn(match, *(action, "blink")[::order])
+            seat = f"same-turn {effect_id}, mage_first={mage_first}"
+            assert _has_effect(mage, effect_id) is lands, seat
+            assert _has_effect(mage, "blink") is not lands, f"Blink against {seat}"
+    return True
+
+
+def scenario_area_attack_that_misses_carries_no_on_hit_effects() -> bool:
+    # Weapon procs and on-hit effects belong to a champion the attack landed on.
+    def cast(caster: str, ability_id: str, weapon: str, dodge: str | None) -> tuple[Any, list[str]]:
+        match = make_match(caster, "mage", p1_items={"weapon": weapon}, seed=123)
+        attacker, mage = _player_states(match)
+        attacker.res.rage = attacker.res.rage_max
+        attacker.stats["acc"] = 1000
+        for effect in attacker.effects:
+            if effect.get("type") == "item_passive" and "chance" in effect["passive"]:
+                effect["passive"] = {**effect["passive"], "chance": 1.0}
+        _add_pet(mage, "mage_imp_1")
+        pet_hp = mage.pets["mage_imp_1"].hp
+        if dodge:
+            effects.apply_effect_by_id(mage, dodge, overrides={"duration": 2})
+        submit_turn(match, ability_id, _DEF_PASS)
+        assert _pet_took_damage_or_died(mage, "mage_imp_1", pet_hp), f"{ability_id} should still hit the pet"
+        return mage, _turn_lines(match, 1)
+
+    for caster, ability_id, weapon, proc in (
+        ("warrior", "cleave", "wand_of_fire", "scorches the target"),
+        ("warrior", "cleave", "void_blades", "calls upon the void"),
+        ("warrior", "cleave", "twin_blades_azzinoth", "strikes again"),
+        ("warrior", "cleave", "thunderfury", "blasts the target with lightning"),
+        ("shaman", "chain_lightning", "dragonwrath", "Dragonwrath, Tarecgosa's Rest duplicates"),
+    ):
+        _mage, landed = cast(caster, ability_id, weapon, None)
+        assert any(proc in line for line in landed), f"{weapon} should proc when {ability_id} lands"
+        for dodge in ("blink", "demonic_gateway", "disengage"):
+            mage, missed = cast(caster, ability_id, weapon, dodge)
+            assert not any(proc in line for line in missed), f"{weapon} should not reach through {dodge}"
+            assert mage.res.hp == mage.res.hp_max and not _has_effect(mage, "burn")
+
+    # Ability on-hit effects follow the same rule, whatever area attack brings them.
+    rider = {"target_effects_on_hit": [{"id": "earth_shock", "duration": 2, "log": "shakes the target's aim."}]}
+    with patch.dict(ABILITIES["cleave"], rider):
+        mage, landed = cast("warrior", "cleave", "steel_long_sword", None)
+        assert _has_effect(mage, "earth_shock") and any("shakes the target's aim." in line for line in landed)
+        mage, _missed = cast("warrior", "cleave", "steel_long_sword", "blink")
+        assert not _has_effect(mage, "earth_shock"), "A missed area attack should not leave its on-hit effect"
+    return True
+
+
+def scenario_weapon_burn_respects_protection() -> bool:
+    wand = {"weapon": "wand_of_fire"}
+    for defender, guard, burns in (
+        ("paladin", "divine_shield", False),
+        ("mage", "iceblock", False),
+        ("rogue", "cloak", False),
+        ("hunter", "turtle", False),
+        ("warlock", "unending_resolve", False),
+        ("druid", "barkskin", True),  # Only reduces damage.
+        ("mage", _DEF_PASS, True),
+    ):
+        match = make_match("warrior", defender, p1_items=wand, seed=123)
+        attacker, target = _player_states(match)
+        attacker.stats["acc"] = 1000
+        submit_turn(match, "basic_attack", guard)
+        scorched = any("scorches the target" in line for line in _turn_lines(match, 1))
+        assert _has_effect(target, "burn") is burns, f"{guard}: burn should {'land' if burns else 'be blocked'}"
+        assert scorched is burns, f"{guard}: the log should agree with the burn"
+        if burns:
+            continue
+        # Nothing was left behind to tick once the protection runs out.
+        hp_after_hit = target.res.hp
+        run_turns(match, [(_DEF_PASS, _DEF_PASS)] * 3)
+        assert target.res.hp >= hp_after_hit, f"{guard}: a blocked burn should never tick"
+
+    # An existing burn is not refreshed through immunity either.
+    match = make_match("warrior", "paladin", p1_items=wand, seed=123)
+    attacker, paladin = _player_states(match)
+    attacker.stats["acc"] = 1000
+    effects.apply_burn(paladin, value=2, source_item="Wand of Fire", duration=2, source_sid=attacker.sid)
+    submit_turn(match, "basic_attack", "divine_shield")
+    submit_turn(match, _DEF_PASS, _DEF_PASS)
+    assert not _has_effect(paladin, "burn"), "Hitting an immune champion should not extend an old burn"
+    return True
+
+
+def scenario_on_hit_effect_needs_its_own_protection_check() -> bool:
+    # A physical hit goes through Cloak of Shadows. The spell riding on it does not.
+    rider = {"target_effects_on_hit": [{"id": "earth_shock", "duration": 2, "log": "shakes the target's aim."}]}
+    for guard, lands in ((_DEF_PASS, True), ("cloak", False)):
+        with patch.dict(ABILITIES["basic_attack"], rider):
+            match = make_match("warrior", "rogue", seed=123)
+            warrior, rogue = _player_states(match)
+            warrior.stats["acc"] = 1000
+            effects.remove_stealth(rogue)
+            submit_turn(match, "basic_attack", guard)
+        assert rogue.res.hp < rogue.res.hp_max, f"{guard}: the physical hit should land"
+        assert _has_effect(rogue, "earth_shock") is lands, f"{guard}: the magical rider should {'land' if lands else 'be blocked'}"
+        assert any("shakes the target's aim." in line for line in match.log) is lands, f"{guard}: the log should agree"
+    return True
+
+
+def scenario_typhoon_respects_protection_and_redirect() -> bool:
+    def cast(defender: str, guard: str) -> tuple[Any, Any, list[str]]:
+        match = make_match("druid", defender, seed=123)
+        target = match.state[match.players[1]]
+        submit_turn(match, "moonkin", _DEF_PASS)
+        effects.remove_stealth(target)
+        submit_turn(match, "typhoon", guard)
+        return match, target, _turn_lines(match, 2)
+
+    for defender, guard, reason in (
+        ("rogue", "cloak", "Immune!"),
+        ("hunter", "turtle", "Target evades the attack — Miss!"),
+        ("paladin", "divine_shield", "Target is immune!"),
+    ):
+        _match, target, lines = cast(defender, guard)
+        assert not _has_effect(target, "typhoon_disoriented"), f"{guard} should stop Typhoon"
+        assert any("cast Typhoon." in line and line.endswith(reason) for line in lines), f"{guard}: {lines}"
+
+    # Unprotected, the next attack still misses, as before.
+    match, warrior, _lines = cast("warrior", _DEF_PASS)
+    assert _has_effect(warrior, "typhoon_disoriented")
+    submit_turn(match, _DEF_PASS, "basic_attack")
+    assert any("cast Basic Attack." in line and line.endswith("Miss!") for line in _turn_lines(match, 3))
+
+    # A guarding boar takes Typhoon like any other single-target control.
+    match = make_match("druid", "hunter", seed=123)
+    hunter = match.state[match.players[1]]
+    submit_turn(match, "moonkin", _DEF_PASS)
+    _add_pet(hunter, "guard", "barrens_boar")
+    effects.apply_effect_by_id(hunter, "blocking_defence", overrides={"duration": 2, "redirect_to_pet_id": "guard"})
+    submit_turn(match, "typhoon", _DEF_PASS)
+    assert _has_effect(hunter.pets["guard"], "typhoon_disoriented") and not _has_effect(hunter, "typhoon_disoriented")
+    return True
+
+
+def scenario_immunity_beats_crowd_control() -> bool:
+    def defend(attacker_class: str, harmful: str, defender_class: str, defensive: str, held_by: str | None, order: int) -> tuple[Any, Any, list[str]]:
+        match = make_match(*(attacker_class, defender_class)[::order], seed=123)
+        attacker, defender = _player_states(match)[::order]
+        if attacker_class == "druid":
+            effects.apply_form(attacker, "moonkin_form")
+        if harmful == "capacitor_totem":  # Goes off next turn, before any action.
+            submit_turn(match, *(harmful, _DEF_PASS)[::order])
+        effects.remove_stealth(attacker)
+        defender.res.hp = 40
+        if held_by:
+            effects.apply_effect_by_id(defender, held_by, overrides={"duration": 3})
+        submit_turn(match, *(_DEF_PASS if harmful == "capacitor_totem" else harmful, defensive)[::order])
+        return match, defender, _turn_lines(match, match.turn)
+
+    def outcome(ps: Any) -> tuple[Any, ...]:
+        return ps.res.hp, ps.res.mp, dict(ps.cooldowns), [(fx["id"], fx["duration"]) for fx in ps.effects]
+
+    casts = (
+        ("rogue", "kidney_shot"), ("warlock", "fear"), ("priest", "psychic_scream"), ("mage", "ring_of_ice"),
+        ("druid", "typhoon"), ("priest", "mindgames"), ("shaman", "capacitor_totem"),
+    )
+    # The outcome never depends on who is player 1.
+    for order in (1, -1):
+        for defender_class, immunity in (("mage", "iceblock"), ("paladin", "divine_shield"), ("warlock", "unending_resolve")):
+            # Every turn below ends as if the caster had been free and the enemy had passed.
+            _match, defender, _lines = defend("rogue", _DEF_PASS, defender_class, immunity, None, order)
+            expected = outcome(defender)
+            for held_by in ("stunned", "feared", "ring_of_ice_freeze", "capacitor_totem_stun", "cyclone"):
+                where = f"{immunity} while {held_by}, attacker is player {1 if order == 1 else 2}"
+                match, defender, lines = defend("rogue", _DEF_PASS, defender_class, immunity, held_by, order)
+                # The cast ends the crowd control its caster is in, and the log names it.
+                removed = f"{effects.effect_template(held_by)['name']} removed by {ABILITIES[immunity]['name']}!"
+                assert any(removed in line for line in lines), f"{where}: {lines}"
+                assert outcome(defender) == expected, f"{where}: {outcome(defender)} instead of {expected}"
+                submit_turn(match, *(_DEF_PASS, "basic_attack")[::order])
+                acted = any("cast Basic Attack." in line for line in _turn_lines(match, match.turn))
+                assert acted is (immunity != "iceblock"), f"{where}: only Ice Block itself should stop the next action"
+                # Nothing new lands on that turn.
+                for attacker_class, harmful in casts:
+                    _match, defender, lines = defend(attacker_class, harmful, defender_class, immunity, held_by, order)
+                    assert outcome(defender) == expected, f"{harmful} into {where}: {outcome(defender)} instead of {expected}"
+                    assert harmful == "capacitor_totem" or any("mmune!" in line for line in lines), f"{harmful} into {where}: {lines}"
+
+        # The data decides which casts end crowd control.
+        with patch.dict(ABILITIES["divine_shield"], {"self_effects": [{"id": "divine_shield", "duration": 3}]}):
+            for held_by in ("stunned", "cyclone"):
+                _match, paladin, lines = defend("rogue", _DEF_PASS, "paladin", "divine_shield", held_by, order)
+                assert _has_effect(paladin, "divine_shield") and _has_effect(paladin, held_by), f"{held_by}, order {order}: {lines}"
+
+        # A defensive that crowd control stops protects nobody. The data decides which ones it stops.
+        for allowed in (False, True):
+            with patch.dict(ABILITIES["turtle"], {"allow_while_crowd_control": allowed}):
+                _match, hunter, lines = defend("rogue", "kidney_shot", "hunter", "turtle", "stunned", order)
+            stuns = sum(1 for fx in hunter.effects if fx["id"] == "stunned")
+            assert (_has_effect(hunter, "aspect_of_turtle"), stuns) == ((True, 1) if allowed else (False, 2)), f"order {order}: {lines}"
+
+    # The status text drops the stun with the line that names the spell behind it.
+    match = make_match("rogue", "paladin", seed=123)
+    submit_turn(match, "kidney_shot", _DEF_PASS)
+    submit_turn(match, _DEF_PASS, "divine_shield")
+    assert any(line.endswith("is protected by Divine Shield. Kidney Shot removed by Divine Shield!") for line in _turn_lines(match, 2))
+    snapshot = SOCKETS.snapshot_for(match, match.players[1])
+    shown = [[fx["id"] for fx in cue["effects"]] for row in snapshot["log_status"].values() for cue in row if cue["side"] == "you"]
+    assert shown == [["stunned", "divine_shield"], ["divine_shield"]], shown
+    return True
+
+
+def scenario_debuffs_miss_a_same_turn_dodge() -> bool:
+    debuffs = (("druid", "typhoon", "Typhoon"), ("priest", "mindgames", "Mindgames"))
+    dodges = (
+        ("mage", "blink", "Blink", "Target blinks away — Miss."),
+        ("warlock", "demonic_gateway", "Demonic Gateway", "Target fled through the portal — Miss."),
+        ("warlock", "teleport", "Demonic Circle: Teleport", "Target returned to their dark ward — Miss."),
+        ("hunter", "disengage", "Disengage", "Target leaps away — Miss."),
+    )
+
+    def cast(caster_class: str, debuff: str, defender: str, response: str, order: int, guarded: bool = False) -> tuple[Any, Any, Any, list[str]]:
+        match = make_match(*(caster_class, defender)[::order], seed=123)
+        caster, target = _player_states(match)[::order]
+        caster.stats["acc"] = target.stats["acc"] = 1000
+        if caster_class == "druid":
+            effects.apply_form(caster, "moonkin_form")
+        effects.apply_effect_by_id(target, "demonic_circle")  # Teleport needs one.
+        # Mindgames ends with the turn, so the target's DoT shows whether it was active.
+        caster.res.hp = 50
+        effects.apply_effect_by_id(caster, "corruption", overrides={"duration": 5, "tick_damage": 6, "source_sid": target.sid})
+        if guarded:
+            _add_pet(target, "guard", "barrens_boar")
+            effects.apply_effect_by_id(target, "blocking_defence", overrides={"duration": 2, "redirect_to_pet_id": "guard"})
+        submit_turn(match, *(debuff, response)[::order])
+        casts = [line.split(" to cast ")[1] for line in _turn_lines(match, 1) if " to cast " in line]
+        return match, caster, target, casts
+
+    # The outcome never depends on who is player 1.
+    for order in (1, -1):
+        for caster_class, debuff, debuff_name in debuffs:
+            for defender, dodge, name, reason in dodges:
+                match, caster, target, casts = cast(caster_class, debuff, defender, dodge, order)
+                where = f"{debuff} into {dodge}, caster is player {1 if order == 1 else 2}"
+                assert casts[0].startswith(f"{name}. ") and casts[1:] == [f"{debuff_name}. {reason}"], f"{where}: {casts}"
+                assert _has_effect(target, dodge) and caster.cooldowns.get(debuff), f"{where}: a missed cast is still spent"
+                assert caster.res.hp < 50, f"{where}: the target's DoT should still hurt"
+                submit_turn(match, *(_DEF_PASS, "basic_attack")[::order])
+                attack = next(line for line in _turn_lines(match, 2) if "cast Basic Attack." in line)
+                assert "Deals " in attack and "flips" not in attack, f"{where}: the next attack should work: {attack}"
+
+        # Without a dodge Mindgames lands, and is shown before the attack it twists.
+        _match, priest, _mage, casts = cast("priest", "mindgames", "mage", "fireball", order)
+        assert casts[0].startswith("Mindgames. Assaults") and "flips" in casts[1] and priest.res.hp > 50, casts
+
+        # The rule reads the effect, not the spell. Any debuff misses. Crowd
+        # control denies the dodge, or still goes to a boar guarding the Hunter.
+        sunder = {"type": "status", "name": "Sunder", "category": "debuff", "school": "physical", "duration": 2}
+        with patch.dict(effects.EFFECT_TEMPLATES, {"test_sunder": sunder}):
+            for effect_id, lands in (("test_sunder", False), ("stunned", True)):
+                with patch.dict(ABILITIES["typhoon"], {"target_effects": [{"id": effect_id, "duration": 2}]}):
+                    mage = cast("druid", "typhoon", "mage", "blink", order)[2]
+                    hunter = cast("druid", "typhoon", "hunter", "disengage", order, guarded=True)[2]
+                assert _has_effect(mage, effect_id) is lands and _has_effect(mage, "blink") is not lands, f"{effect_id}, order {order}"
+                assert _has_effect(hunter.pets["guard"], effect_id) is lands, f"{effect_id} on the boar, order {order}"
+                assert _has_effect(hunter, "disengage") and not _has_effect(hunter, effect_id), f"{effect_id}, order {order}"
     return True
 
 
@@ -469,6 +877,78 @@ def scenario_break_on_damage_cc_no_damage_turn_preserves_lockout() -> bool:
 
         latest_turn = _turn_lines(match, 1)
         assert any(f"is {reason} and cannot act" in line for line in latest_turn), f"{effect_name} should keep the target locked on the no-damage turn after application"
+    return True
+
+
+def scenario_vanish_always_lasts_three_turns() -> bool:
+    # The Rogue opens in a 3-turn Stealth, so an early Vanish overlaps it.
+    for cast_turn in (1, 2, 3, 4):
+        match = make_match("rogue", "warrior", seed=123)
+        rogue, warrior = _player_states(match)
+        warrior.stats["acc"] = 1000
+        rogue.res.hp = 20
+        run_turns(match, [(_DEF_PASS, _DEF_PASS)] * (cast_turn - 1))
+        for left in (2, 1, 0):
+            submit_turn(match, "vanish" if left == 2 else _DEF_PASS, "basic_attack")
+            assert [fx["duration"] for fx in rogue.effects if fx["id"] == "stealth"] == ([left] if left else []), f"Vanish on turn {cast_turn}"
+            assert any("Target is stealthed — Miss!" in line for line in _turn_lines(match, match.turn)), f"Vanish on turn {cast_turn}"
+        assert rogue.res.hp == 20 + 3 * 15, f"Vanish on turn {cast_turn} should heal on each of its turns"
+        submit_turn(match, _DEF_PASS, "basic_attack")
+        assert rogue.res.hp < 20 + 3 * 15, "The Rogue should be exposed again once Vanish ends"
+
+    # Damage that breaks Stealth leaves no older copy behind.
+    match = make_match("rogue", "warrior", seed=123)
+    rogue, warrior = _player_states(match)
+    warrior.res.rage = warrior.res.rage_max
+    submit_turn(match, "vanish", _DEF_PASS)
+    submit_turn(match, _DEF_PASS, "dragon_roar")
+    assert not _has_effect(rogue, "stealth"), "Dragon Roar should still break a refreshed Stealth"
+    return True
+
+
+def scenario_denied_recast_keeps_earlier_stealth() -> bool:
+    # A Vanish or Prowl that a fear stops never happened, so its caster stays
+    # in the stealth they already had.
+    for champion_class, ability_id in (("rogue", "vanish"), ("druid", "prowl")):
+        for order in (1, -1):
+            match = make_match(*("priest", champion_class)[::order], seed=123)
+            _priest, champion = _player_states(match)[::order]
+            if champion_class == "druid":
+                effects.apply_form(champion, "cat_form")
+            effects.remove_stealth(champion)
+            effects.apply_effect_by_id(champion, "stealth", overrides={"duration": 5})
+            submit_turn(match, *("psychic_scream", ability_id)[::order])
+            case = f"{ability_id}, order={order}"
+            assert _has_effect(champion, "feared") and not champion.cooldowns.get(ability_id), case
+            assert [fx["duration"] for fx in champion.effects if fx["id"] == "stealth"] == [4], case
+    return True
+
+
+def scenario_effect_copies_expire_on_their_own() -> bool:
+    # A short stun landing on a longer one must not end it early.
+    match = make_match("rogue", "warrior", seed=123)
+    _rogue, warrior = _player_states(match)
+    for duration in (3, 1):
+        effects.apply_effect_by_id(warrior, "stunned", overrides={"duration": duration})
+    for turn, stunned in ((1, True), (2, True), (3, True), (4, False)):
+        submit_turn(match, _DEF_PASS, "basic_attack")
+        denied = any("is stunned and cannot act" in line for line in _turn_lines(match, turn))
+        assert denied is stunned, f"turn {turn}: the longer stun should run its full length and no further"
+
+    # Damage still breaks every copy at once.
+    match = make_match("rogue", "warrior", seed=123)
+    rogue, warrior = _player_states(match)
+    rogue.stats["acc"] = 1000
+    for duration in (4, 2):
+        effects.apply_effect_by_id(warrior, "feared", overrides={"duration": duration})
+    submit_turn(match, "basic_attack", _DEF_PASS)
+    assert not _has_effect(warrior, "feared"), "A hit should break both fears"
+
+    # A recast Demonic Circle replaces the old one and never runs out.
+    match = make_match("warlock", "warrior", seed=123)
+    warlock, _warrior = _player_states(match)
+    run_turns(match, [("demonic_circle", _DEF_PASS)] * 3)
+    assert [fx["duration"] for fx in warlock.effects if fx["id"] == "demonic_circle"] == [999]
     return True
 
 

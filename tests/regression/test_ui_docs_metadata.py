@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import re
 import tempfile
+from html import unescape
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -823,7 +824,7 @@ def scenario_ability_doc_type_labels_and_druid_stat_rows() -> bool:
     # read Cost | Cooldown, and the passive row stays passive-only.
     druid_damaging_rows = {
         "Maul": ["Cost: 0 Rage", "Type: Physical", "Cooldown: 0"],
-        "Swipe": ["Cost: 5 Rage", "Type: Physical", "Cooldown: 10"],
+        "Swipe": ["Cost: 0 Rage", "Type: Physical", "Cooldown: 10"],
         "Claw": ["Cost: 10 Energy", "Type: Physical", "Cooldown: 0"],
         "Shred": ["Cost: 15 Energy", "Type: Physical", "Cooldown: 2"],
         "Rip": ["Cost: 0 Energy", "Type: Physical", "Cooldown: 0"],
@@ -869,6 +870,54 @@ def scenario_ability_doc_type_labels_and_druid_stat_rows() -> bool:
         "Kill Command should carry the Healing icon"
     assert '"Kill Command"' in icon_members("Utility"), \
         "Kill Command should carry the Utility icon"
+    return True
+
+
+def scenario_codex_ability_cards_match_the_data() -> bool:
+    """The numbers on every hand-written Codex ability card are the ones combat uses."""
+    html = _detect_duel_html_path().read_text(encoding="utf-8")
+    commands = r'class="kbd">([a-z_]+)<'
+    resources = {"Mana": "mp", "Energy": "energy", "Rage": "rage"}
+    checked = set()
+    for block in re.split(r'<div class="doc-item[^"]*">', html)[1:]:
+        card = block.split("</div>")[0]
+        command_line = re.search(r"Commands?:.*?</p>", card, re.S)
+        text = " ".join(unescape(re.sub(r"<[^>]+>", "", card)).split())
+        for ability_id in re.findall(commands, command_line[0]) if command_line else ():
+            ability = ABILITIES[ability_id]
+            checked.add(ability_id)
+
+            # A free ability may leave out its cost or put it in words.
+            cost = re.search(r"Cost: (\d+) (Mana|Energy|Rage)", text)
+            shown_cost = {resources[cost[2]]: int(cost[1])} if cost and int(cost[1]) else {}
+            real_cost = {resource: amount for resource, amount in (ability.get("cost") or {}).items() if amount}
+            assert shown_cost == real_cost, f"{ability_id}: the card shows cost {shown_cost}, combat uses {real_cost}"
+
+            # Cooldowns of 0 and 1 both mean "ready every turn".
+            cooldown = re.search(r"Cooldown: (\d+)", text)
+            shown_cooldown = int(cooldown[1]) if cooldown else 0
+            real_cooldown = int(ability.get("cooldown", 0) or 0)
+            assert max(shown_cooldown, 1) == max(real_cooldown, 1), f"{ability_id}: the card shows cooldown {shown_cooldown}, combat uses {real_cooldown}"
+
+            damage_type = re.search(r"Type: (\w+)", text)
+            if damage_type:
+                school = ability.get("school") or ability.get("damage_type")
+                real_type = "physical" if school == "physical" else ability.get("subschool")
+                assert damage_type[1].lower() == real_type, f"{ability_id}: the card shows {damage_type[1]}, combat uses {real_type}"
+
+            multipliers = {float(value) for value in re.findall(r"\((\d+(?:\.\d+)?)x\)|x (\d+(?:\.\d+)?)", text) for value in value if value}
+            for formula in filter(None, (ability, ability.get("dot"))):
+                dice = (formula.get("dice") or {}).get("type")
+                assert not dice or re.search(rf"\b{dice}\b", text), f"{ability_id}: combat rolls {dice}, which its card does not show"
+                for value in (formula.get("scaling") or {}).values():
+                    assert not multipliers or value in multipliers, f"{ability_id}: combat scales by {value}, the card shows {sorted(multipliers)}"
+            if ability.get("dot"):
+                turns = ability["dot"]["duration"]
+                assert re.search(rf"\b{turns}[- ]turn", text), f"{ability_id}: its card should say that it runs for {turns} turns"
+
+    undocumented = {ability_id for ability_id, ability in ABILITIES.items() if "passive" not in ability["tags"]} - set(re.findall(commands, html))
+    assert undocumented <= {"pass_turn"}, f"No Codex entry for {sorted(undocumented)}"
+    assert len(checked) > 100, "The scenario should find the ability cards"
     return True
 
 

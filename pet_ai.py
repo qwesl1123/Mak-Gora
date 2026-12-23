@@ -1,3 +1,4 @@
+from functools import partial
 from typing import Callable
 
 from .combat_log import damage_phrase, participant_ref
@@ -10,11 +11,15 @@ from .effects import (
     mitigate_damage,
     modify_stat,
     has_flag,
-    has_effect,
     get_cant_act_reason,
-    is_immune_all,
     is_damage_immune,
     apply_effect_by_id,
+    build_effect,
+    effect_template,
+    has_effect,
+    remove_effect,
+    single_target_redirect_pet,
+    harmful_effect_block,
     resource_cue,
     status_cue,
     apply_player_healing,
@@ -42,11 +47,12 @@ def _damage_after_reduction(
 
 def _pet_log(owner_sid, pet, action_text: str, result_text: str | None = None) -> str:
     base = f"{participant_ref(owner_sid)}'s {pet.name} {action_text}"
+    sentence = base if base.endswith("!") else f"{base}."
     if not result_text:
-        return f"{base}."
+        return sentence
     if result_text.startswith("for "):
         return f"{base} {result_text}"
-    return f"{base}. {result_text}"
+    return f"{sentence} {result_text}"
 
 
 def _template_action_text(pet, *, action_key: str | None = None, special_id: str | None = None, fallback: str = "attacks") -> str:
@@ -58,6 +64,12 @@ def _template_action_text(pet, *, action_key: str | None = None, special_id: str
         action_data = (template.get(action_key) or {})
         return str(action_data.get("action_text") or fallback)
     return str(template.get("action_text") or fallback)
+
+
+def _pet_special(pet) -> tuple[str | None, dict]:
+    template = PETS.get(pet.template_id, {})
+    special_id = template.get("special_id")
+    return special_id, ((template.get("specials") or {}).get(special_id) or {})
 
 
 def _resolve_special_overrides(pet, overrides: dict | None) -> dict:
@@ -131,6 +143,9 @@ def _resolve_pet_targeting_and_hit(
     if has_flag(enemy, "evade_all") and can_evasion_force_miss(ability, True):
         match.log.append(_pet_log(owner_sid, pet, action_text, "Target evades the attack — Miss!"))
         return False
+    if has_flag(pet, "forced_miss"):
+        match.log.append(_pet_log(owner_sid, pet, action_text, "Miss!"))
+        return False
     accuracy = hit_chance(modify_stat(pet, "acc", _pet_stat(pet, "acc", 95)), modify_stat(enemy, "eva", enemy.stats.get("eva", 0)))
     if rng.randint(1, 100) > accuracy:
         match.log.append(_pet_log(owner_sid, pet, action_text, "Miss!"))
@@ -155,16 +170,13 @@ def _resolve_pet_damage_and_log(
     absorb_suffix,
 ) -> dict:
     normalized_school = "magical" if school == "magic" else school
-    if is_immune_all(enemy):
+    guard = single_target_redirect_pet(enemy)
+    if is_damage_immune(guard or enemy, "physical" if normalized_school == "physical" else "magic"):
         match.log.append(_pet_log(owner_sid, pet, action_text, "Immune!"))
         return {"hp_damage": 0, "absorbed": 0, "total_incoming": 0, "source_kind": DAMAGE_SOURCE_PET}
-    if normalized_school == "physical" and is_damage_immune(enemy, "physical"):
-        match.log.append(_pet_log(owner_sid, pet, action_text, "Immune!"))
-        return {"hp_damage": 0, "absorbed": 0, "total_incoming": 0, "source_kind": DAMAGE_SOURCE_PET}
-    if normalized_school != "physical" and (is_damage_immune(enemy, "magic") or has_effect(enemy, "cloak_of_shadows")):
-        match.log.append(_pet_log(owner_sid, pet, action_text, "Immune!"))
-        return {"hp_damage": 0, "absorbed": 0, "total_incoming": 0, "source_kind": DAMAGE_SOURCE_PET}
-    reduced = _damage_after_reduction(
+    # apply_damage() mitigates a redirected packet for the guarding pet, so the
+    # champion's own armor must not reduce it first.
+    incoming = raw_damage if guard else _damage_after_reduction(
         raw_damage,
         enemy,
         normalized_school,
@@ -173,7 +185,7 @@ def _resolve_pet_damage_and_log(
     dealt = apply_damage(
         owner,
         enemy,
-        reduced,
+        incoming,
         enemy_sid,
         label,
         school=normalized_school,
@@ -211,32 +223,130 @@ def _pet_stat(pet, stat_key: str, default: int = 0) -> int:
     return int(template.get(stat_key, default) or default)
 
 
-def _apply_effect_special(owner, pet, owner_sid, match, special_id: str, *, deferred_logs: list[str] | None = None) -> bool:
+def living_pet_labels(owner) -> dict[str, str]:
+    """Name each living pet for the log, numbering kinds that come in groups, such as Imps."""
+    labels: dict[str, str] = {}
+    counts: dict[str, int] = {}
+    for pet_id, pet in sorted((owner.pets or {}).items()):
+        if pet.hp <= 0:
+            continue
+        labels[pet_id] = f"{participant_ref(owner.sid)}'s {pet.name}"
+        if PETS.get(pet.template_id, {}).get("max_count", 1) > 1:
+            counts[pet.template_id] = counts.get(pet.template_id, 0) + 1
+            labels[pet_id] += f" ({pet.template_id}{counts[pet.template_id]})"
+    return labels
+
+
+def _apply_effect_to_enemies(enemy, effect_id: str, overrides: dict) -> tuple[str | None, list]:
+    """Apply an area effect to a champion and each living pet beside them.
+
+    Every target is checked on its own, so a protected champion never covers
+    for their pets. Returns why the champion avoided the effect, if they did,
+    and each target it landed on with their name for the log.
+    """
+    effect = build_effect(effect_id, overrides=overrides)
+    champion_blocked = harmful_effect_block(enemy, effect)
+    hits = [] if champion_blocked else [(enemy, participant_ref(enemy.sid))]
+    for pet_id, label in living_pet_labels(enemy).items():
+        enemy_pet = enemy.pets[pet_id]
+        if not _spent_regardless(enemy_pet) and not harmful_effect_block(enemy_pet, effect):
+            hits.append((enemy_pet, label))
+    for target, _label in hits:
+        apply_effect_by_id(target, effect_id, overrides=overrides)
+    return champion_blocked, hits
+
+
+def _apply_effect_special(
+    owner,
+    pet,
+    owner_sid,
+    match,
+    special_id: str,
+    *,
+    deferred_logs: list[str] | None = None,
+    on_champion_hit: Callable[[str], None] | None = None,
+) -> bool:
     template = PETS.get(pet.template_id, {})
     special_data = ((template.get("specials") or {}).get(special_id) or {})
     effect_id = special_data.get("effect_id")
     if not effect_id:
         return False
     overrides = _resolve_special_overrides(pet, special_data.get("effect_overrides"))
-    apply_effect_by_id(owner, effect_id, overrides=overrides or None)
-    line = _pet_log(owner_sid, pet, _template_action_text(pet, special_id=special_id, fallback="acts"))
-    _append_pet_log(match, line + status_cue(owner, effect_id), deferred_logs)
+    action_text = _template_action_text(pet, special_id=special_id, fallback="acts")
+    if special_data.get("target") == "enemies":
+        enemy = next(match.state[sid] for sid in match.players if sid != owner_sid)
+        blocked_log, hits = _apply_effect_to_enemies(enemy, effect_id, {**overrides, "source_sid": owner_sid})
+        # Settle the cast this may have stopped before ending any effect below.
+        # A Vanish that never went off leaves no stealth to break.
+        if on_champion_hit and not blocked_log:
+            on_champion_hit(enemy.sid)
+        # A hostile special shows before the actions it can deny, followed by
+        # one line for each champion or pet it landed on.
+        match.log.append(_pet_log(owner_sid, pet, action_text, blocked_log))
+        for target, label in hits:
+            match.log.append(f"{pet.name}'s {special_data['hit_text']} {label}.{status_cue(target, effect_id)}")
+            for ended_id in special_data.get("remove_effects", []):
+                if has_effect(target, ended_id):
+                    remove_effect(target, ended_id)
+                    ended_name = str(effect_template(ended_id).get("name") or ended_id).lower()
+                    match.log.append(f"{label}'s {ended_name} broken by {pet.name}.{status_cue(target, ended_id)}")
+    else:
+        apply_effect_by_id(owner, effect_id, overrides=overrides or None)
+        _append_pet_log(match, _pet_log(owner_sid, pet, action_text) + status_cue(owner, effect_id), deferred_logs)
+    if special_data.get("consumes_self"):
+        pet.hp = 0
     return True
 
 
-def trigger_pre_action_special(owner, pet, owner_sid, match, rng, *, consume_action: bool = True, deferred_logs: list[str] | None = None) -> bool:
-    template = PETS.get(pet.template_id, {})
-    special_id = template.get("special_id")
-    special_data = ((template.get("specials") or {}).get(special_id) or {})
+def _special_locked(pet, special_data: dict) -> bool:
+    return bool(get_cant_act_reason(pet)) and not special_data.get("allow_while_crowd_control")
+
+
+def _spent_regardless(pet) -> bool:
+    """True for a pet, such as a second totem, that goes off and is gone this turn whatever hits it."""
+    special_data = _pet_special(pet)[1]
+    if not special_data.get("consumes_self") or not special_data.get("allow_while_crowd_control"):
+        return False
+    return 0 < int(special_data.get("charge_turns", 0) or 0) <= pet.special_charge
+
+
+def _charge_special(pet, owner_sid, match) -> bool:
+    """Spend one turn charging the pet's special. Return False once it is ready."""
+    _special_id, special_data = _pet_special(pet)
+    if pet.special_charge >= int(special_data.get("charge_turns", 0) or 0):
+        return False
+    pet.special_charge += 1
+    match.log.append(_pet_log(owner_sid, pet, str(special_data.get("charge_text") or "is charging")))
+    return True
+
+
+def trigger_pre_action_special(
+    owner,
+    pet,
+    owner_sid,
+    match,
+    rng,
+    *,
+    consume_action: bool = True,
+    deferred_logs: list[str] | None = None,
+    on_champion_hit: Callable[[str], None] | None = None,
+) -> bool:
+    special_id, special_data = _pet_special(pet)
     if special_data.get("timing") != "pre_action":
         return False
-    if get_cant_act_reason(pet):
+    if _special_locked(pet, special_data):
         return False
 
     forced_command = owner.pending_pet_command
-    use_special = forced_command == "special"
-    if not use_special:
-        use_special = rng.random() <= float(template.get("special_chance", 0) or 0)
+    charge_turns = int(special_data.get("charge_turns", 0) or 0)
+    if charge_turns:
+        # Charging replaces the chance roll, so a charged special uses no RNG.
+        use_special = pet.special_charge >= charge_turns
+    else:
+        use_special = forced_command == "special"
+        if not use_special:
+            special_chance = PETS.get(pet.template_id, {}).get("special_chance", 0)
+            use_special = rng.random() <= float(special_chance or 0)
     if not use_special:
         return False
 
@@ -246,8 +356,11 @@ def trigger_pre_action_special(owner, pet, owner_sid, match, rng, *, consume_act
         return False
 
     _pay_pet_cost(pet, costs)
-    if not _apply_effect_special(owner, pet, owner_sid, match, str(special_id), deferred_logs=deferred_logs):
+    if not _apply_effect_special(
+        owner, pet, owner_sid, match, str(special_id), deferred_logs=deferred_logs, on_champion_hit=on_champion_hit
+    ):
         return False
+    pet.special_charge = 0
 
     if consume_action:
         pet.action_consumed = True
@@ -333,29 +446,12 @@ def _run_shadowfiend_melee_mana(
 ):
     ability = _build_pet_attack_ability(school="physical")
     action_text = _template_action_text(pet, fallback="melees the target")
-    misses = False
-    if should_miss_due_to_stealth(owner, enemy, ability, stealth_targeting):
-        match.log.append(_pet_log(owner_sid, pet, action_text, "Target is stealthed — Miss!"))
-        misses = True
-    elif has_flag(enemy, "untargetable"):
-        match.log.append(_pet_log(owner_sid, pet, action_text, untargetable_miss_log(enemy)))
-        misses = True
-    elif single_target_miss_active(enemy, ability):
-        match.log.append(_pet_log(owner_sid, pet, action_text, single_target_miss_log()))
-        misses = True
-    elif has_flag(enemy, "evade_all") and can_evasion_force_miss(ability, True):
-        match.log.append(_pet_log(owner_sid, pet, action_text, "Target evades the attack — Miss!"))
-        misses = True
-    else:
-        accuracy = hit_chance(
-            modify_stat(pet, "acc", _pet_stat(pet, "acc", 95)),
-            modify_stat(enemy, "eva", enemy.stats.get("eva", 0)),
-        )
-        if rng.randint(1, 100) > accuracy:
-            match.log.append(_pet_log(owner_sid, pet, action_text, "Miss!"))
-            misses = True
-
-    if misses:
+    if not _resolve_pet_targeting_and_hit(
+        owner=owner, enemy=enemy, pet=pet, owner_sid=owner_sid, action_text=action_text, ability=ability, rng=rng, match=match,
+        stealth_targeting=stealth_targeting, should_miss_due_to_stealth=should_miss_due_to_stealth,
+        untargetable_miss_log=untargetable_miss_log, can_evasion_force_miss=can_evasion_force_miss,
+        single_target_miss_active=single_target_miss_active, single_target_miss_log=single_target_miss_log,
+    ):
         return
     fiend_roll = roll("d4", rng)
     raw = base_damage(modify_stat(pet, "atk", _pet_stat(pet, "atk")), 1.0, fiend_roll)
@@ -411,7 +507,7 @@ def _run_hunter_basic_plus_special(
         can_pay_special, _ = _can_pay_pet_cost(pet, special_costs)
         if can_pay_special:
             _pay_pet_cost(pet, special_costs)
-            _run_pet_special(
+            return _run_pet_special(
                 special_id,
                 owner,
                 enemy,
@@ -429,7 +525,6 @@ def _run_hunter_basic_plus_special(
                 single_target_miss_active,
                 single_target_miss_log,
             )
-            return
         use_special = False
 
     profile = template.get("basic_attack", {}) or {}
@@ -484,8 +579,6 @@ def _run_mana_tide_totem_regen(
     single_target_miss_active,
     single_target_miss_log,
 ):
-    if owner.res.hp <= 0:
-        return
     # Player resource gains must go through grant_player_resource so Challenger
     # Wrath's low-resource bonus applies and the log reflects the capped amount.
     restored = grant_player_resource(owner, "mp", 10)
@@ -493,52 +586,9 @@ def _run_mana_tide_totem_regen(
         match.log.append(f"{participant_ref(owner_sid)} gains {restored} mana{resource_cue(owner, mp=restored)} from Mana Tide Totem.")
 
 
-def _run_capacitor_totem_discharge(
-    owner,
-    enemy,
-    pet,
-    owner_sid,
-    enemy_sid,
-    match,
-    rng,
-    apply_damage,
-    absorb_suffix,
-    stealth_targeting,
-    should_miss_due_to_stealth,
-    untargetable_miss_log,
-    can_evasion_force_miss,
-    single_target_miss_active,
-    single_target_miss_log,
-):
-    if bool(getattr(pet, "_capacitor_primed", False)):
-        return
-    setattr(pet, "_capacitor_primed", True)
-    match.log.append(f"{participant_ref(owner_sid)}'s Capacitor Totem is charging.")
-
-
-def _resolve_capacitor_totem_discharge(owner, enemy, pet, owner_sid, enemy_sid, match) -> None:
-    if not bool(getattr(pet, "_capacitor_primed", False)):
-        setattr(pet, "_capacitor_primed", True)
-        match.log.append(f"{participant_ref(owner_sid)}'s Capacitor Totem is charging.")
-        return
-    apply_effect_by_id(
-        enemy,
-        "capacitor_totem_stun",
-        overrides={"duration": 2, "source_ability_name": "Capacitor Totem Stun", "source_sid": owner_sid},
-    )
-    for enemy_pet_id in sorted((enemy.pets or {}).keys()):
-        enemy_pet = enemy.pets.get(enemy_pet_id)
-        if not enemy_pet or enemy_pet.hp <= 0:
-            continue
-        apply_effect_by_id(
-            enemy_pet,
-            "capacitor_totem_stun",
-            overrides={"duration": 2, "source_ability_name": "Capacitor Totem Stun"},
-        )
-    match.log.append(f"{participant_ref(owner_sid)}'s Capacitor Totem discharges!" + status_cue(enemy, "capacitor_totem_stun"))
-    pet.hp = 0
-
-
+def _run_charge_special(owner, enemy, pet, owner_sid, enemy_sid, match, *_engine_callbacks):
+    """Charge in the pet phase. Once ready, the special fires before the next actions."""
+    _charge_special(pet, owner_sid, match)
 
 
 def _run_pet_attack(
@@ -587,6 +637,25 @@ def _run_pet_attack(
         totals = combat_totals_entry(match.combat_totals, owner_sid)
         totals["damage"] += remaining
 
+
+
+def _apply_pet_healing(owner, pet, owner_sid, match, heal_value: int) -> None:
+    """Heal a pet and its owner for ``heal_value`` HP each."""
+    # Pet HP stays locally clamped: apply_player_healing() is player-only.
+    before_pet = pet.hp
+    pet.hp = min(pet.hp + heal_value, pet.hp_max)
+    pet_gained = pet.hp - before_pet
+    owner_gained = apply_player_healing(owner, heal_value)
+    match.log.append(
+        f"{pet.name} restores {pet_gained} HP to itself and "
+        f"{owner_gained} HP{resource_cue(owner, hp=owner_gained)} to {participant_ref(owner_sid)}."
+    )
+    # Both halves are pet-produced healing: credit pet_healing (and cap losses
+    # to pet_overhealing) under the owner SID for routing, never the owner's
+    # regular "healing" total.
+    totals = combat_totals_entry(match.combat_totals, owner_sid)
+    totals["pet_healing"] += pet_gained + owner_gained
+    totals["pet_overhealing"] += max(0, heal_value - pet_gained) + max(0, heal_value - owner_gained)
 
 
 def _run_pet_special(
@@ -651,37 +720,23 @@ def _run_pet_special(
             raw_damage=raw, match=match, apply_damage=apply_damage, absorb_suffix=absorb_suffix,
         )
         remaining = int(dealt.get("hp_damage", 0) or 0)
-        if remaining > 0:
-            heal_value = remaining // 2
-            # Pet HP stays locally clamped: apply_player_healing() is player-only.
-            before_pet = pet.hp
-            pet.hp = min(pet.hp + heal_value, pet.hp_max)
-            pet_gained = pet.hp - before_pet
-            owner_gained = apply_player_healing(owner, heal_value)
-            match.log.append(
-                f"{pet.name} restores {pet_gained} HP to itself and "
-                f"{owner_gained} HP{resource_cue(owner, hp=owner_gained)} to {participant_ref(owner_sid)}."
-            )
-            totals = combat_totals_entry(match.combat_totals, owner_sid)
-            totals["damage"] += remaining
-            # Both halves are serpent-produced healing: credit pet_healing (and
-            # cap losses to pet_overhealing) under the owner SID for routing,
-            # never the owner's regular "healing" total.
-            totals["pet_healing"] += pet_gained + owner_gained
-            totals["pet_overhealing"] += max(0, heal_value - pet_gained) + max(0, heal_value - owner_gained)
-        return
+        if remaining <= 0:
+            return
+        combat_totals_entry(match.combat_totals, owner_sid)["damage"] += remaining
+        return partial(_apply_pet_healing, owner, pet, owner_sid, match, remaining // 2)
 
     if special_id == "blocking_defence":
         if _apply_effect_special(owner, pet, owner_sid, match, special_id):
             return
 
 
+# A runner whose attack also heals returns the healing for run_pet_phase() to apply.
 BEHAVIOR_RUNNERS: dict[str, Callable] = {
     "imp_firebolt": _run_imp_firebolt,
     "shadowfiend_melee_mana": _run_shadowfiend_melee_mana,
     "hunter_basic_plus_special": _run_hunter_basic_plus_special,
     "mana_tide_totem_regen": _run_mana_tide_totem_regen,
-    "capacitor_totem_discharge": _run_capacitor_totem_discharge,
+    "charge_special": _run_charge_special,
 }
 
 
@@ -698,11 +753,16 @@ def run_pet_phase(
     single_target_miss_log,
 ):
     sids = list(match.players)
+    # Pets act at the same time, so look once, before the first of them does. A
+    # champion who falls in this phase still gets their own pets' attacks, and
+    # both can go down together.
+    both_alive = all(match.state[sid].res and match.state[sid].res.hp > 0 for sid in sids)
+    healing: list[Callable[[], None]] = []
     for owner_sid in sids:
         owner = match.state[owner_sid]
         enemy_sid = sids[1] if owner_sid == sids[0] else sids[0]
         enemy = match.state[enemy_sid]
-        if not owner.res or owner.res.hp <= 0 or not enemy.res or enemy.res.hp <= 0:
+        if not both_alive:
             owner.pending_pet_command = None
             continue
 
@@ -725,7 +785,7 @@ def run_pet_phase(
             if not behavior_runner:
                 continue
 
-            behavior_runner(
+            pet_healing = behavior_runner(
                 owner,
                 enemy,
                 pet,
@@ -742,10 +802,23 @@ def run_pet_phase(
                 single_target_miss_active,
                 single_target_miss_log,
             )
+            if pet_healing:
+                healing.append(pet_healing)
         owner.pending_pet_command = None
 
+    # Healing lands after both sides' attacks. Otherwise player 1's pets would
+    # heal a champion before player 2's pets hit them, and waste it at full health.
+    for apply_healing in healing:
+        apply_healing()
 
-def prepare_pet_pre_action_effects(match, rng) -> list[str]:
+
+def prepare_pet_pre_action_effects(
+    match, rng, target: str, on_champion_hit: Callable[[str], None] | None = None
+) -> list[str]:
+    """Fire or charge the pre-action specials aimed at ``target``: "enemies" or their "owner".
+
+    ``on_champion_hit`` gets the SID of each champion that an enemy special lands on.
+    """
     deferred_logs: list[str] = []
     sids = list(match.players)
     for owner_sid in sids:
@@ -760,11 +833,19 @@ def prepare_pet_pre_action_effects(match, rng) -> list[str]:
             pet = owner.pets.get(pet_id)
             if not pet or pet.hp <= 0:
                 continue
-            if pet.template_id == "capacitor_totem":
-                _resolve_capacitor_totem_discharge(owner, enemy, pet, owner_sid, enemy_sid, match)
+            special_data = _pet_special(pet)[1]
+            if special_data.get("target", "owner") != target:
+                continue
+            # A pet that lost its charging turn (feared as it was summoned, for
+            # example) charges here instead. That spends its action, so a
+            # special never gains two turns of charge in one.
+            if not _special_locked(pet, special_data) and _charge_special(pet, owner_sid, match):
+                pet.action_consumed = True
                 continue
 
-            trigger_pre_action_special(owner, pet, owner_sid, match, rng, consume_action=True, deferred_logs=deferred_logs)
+            trigger_pre_action_special(
+                owner, pet, owner_sid, match, rng, deferred_logs=deferred_logs, on_champion_hit=on_champion_hit
+            )
     return deferred_logs
 
 
