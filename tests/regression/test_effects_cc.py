@@ -93,7 +93,6 @@ def scenario_cloak_goes_off_through_a_same_turn_stun() -> bool:
             ("rogue", "cheap_shot", False),
             ("rogue", "kidney_shot", True),
             ("druid", "maim", True),
-            ("paladin", "hammer_of_justice", True),
         ):
             match, rogue, lines = defend(attacker_class, stun, "cloak", order)
             where = f"{stun}, the stunner is player {1 if order == 1 else 2}"
@@ -119,6 +118,30 @@ def scenario_cloak_goes_off_through_a_same_turn_stun() -> bool:
     return True
 
 
+def scenario_hammer_of_justice_is_a_magical_stun() -> bool:
+    # It shares its stun effect with Kidney Shot, but Cloak of Shadows stops it,
+    # whether that was cast on the same turn or the one before.
+    for order in (1, -1):
+        for earlier, rogue_action in (
+            (_DEF_PASS, "cloak"), ("cloak", "basic_attack"), ("cloak", "kidney_shot"), (_DEF_PASS, "basic_attack"),
+        ):
+            match = make_match(*("paladin", "rogue")[::order], seed=123)
+            paladin, rogue = _player_states(match)[::order]
+            effects.remove_stealth(rogue)
+            submit_turn(match, *(_DEF_PASS, earlier)[::order])
+            submit_turn(match, *("hammer_of_justice", rogue_action)[::order])
+            lines = _turn_lines(match, 2)
+            case = f"{earlier} then {rogue_action}, Paladin is player {1 if order == 1 else 2}: {lines}"
+            cloaked = "cloak" in (earlier, rogue_action)
+            acted = any(f"cast {ABILITIES[rogue_action]['name']}." in line for line in lines)
+            assert _has_effect(rogue, "stunned") is not cloaked and acted is cloaked, case
+            # A stun that Cloak stops cannot trade with the Rogue's own stun.
+            traded = rogue_action == "kidney_shot"
+            assert _has_effect(paladin, "stunned") is traded, case
+            assert any("cast Hammer of Justice. Immune!" in line for line in lines) is (cloaked and not traded), case
+    return True
+
+
 def scenario_protection_reads_flags_not_effect_names() -> bool:
     # Protection is data: an effect the engine has never heard of must protect
     # exactly like the named one that carries the same flag.
@@ -131,6 +154,7 @@ def scenario_protection_reads_flags_not_effect_names() -> bool:
             ("warlock", "agony", "agony"),
             ("priest", "vampiric_touch", "vampiric_touch"),
             ("warlock", "fear", "feared"),
+            ("paladin", "hammer_of_justice", "stunned"),
         ):
             match = make_match(attacker, "warrior", seed=123)
             warrior = match.state[match.players[1]]

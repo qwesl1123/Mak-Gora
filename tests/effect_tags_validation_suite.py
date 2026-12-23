@@ -424,7 +424,9 @@ def _hostile_effects():
         entries.append(ability.get("dot") or {})
         for entry in entries:
             if entry.get("id"):  # Flare removes an effect instead of applying one.
-                yield f"ABILITIES.{ability_id}", effects.build_effect(entry["id"], overrides=entry.get("overrides"))
+                # Combat names an effect after the spell behind it, and so does the effects panel.
+                overrides = {"source_ability_name": ability["name"], **(entry.get("overrides") or {})}
+                yield f"ABILITIES.{ability_id}", effects.build_effect(entry["id"], overrides=overrides)
     for pet_id, pet in PETS.items():
         for special_id, special in (pet.get("specials") or {}).items():
             if special.get("target") == "enemies":
@@ -446,6 +448,17 @@ def test_crowd_control_on_enemies_is_tagged() -> None:
         assert effects.is_crowd_control_effect(effect) == effects.effect_has_tag(effect, "incapacitating_cc"), (
             f"{source}: {effect['id']} needs the incapacitating_cc tag exactly when it stops its target from acting."
         )
+
+
+def test_effects_on_enemies_carry_the_school_of_their_spell() -> None:
+    # Protection reads the effect's own school. A magical spell that shares the
+    # school-less ``stunned`` effect would not be stopped by Cloak of Shadows.
+    for source, effect in _hostile_effects():
+        spell = ABILITIES.get(source.removeprefix("ABILITIES."), {})
+        for field in ("school", "subschool"):
+            assert spell.get(field) in (None, effect.get(field)), (
+                f"{source}: the spell's {field} is {spell[field]}, but {effect['id']} has {effect.get(field)}."
+            )
 
 
 def test_effect_panel_lists_debuffs_under_their_school() -> None:
@@ -483,6 +496,7 @@ def run_all() -> list[tuple[str, bool, str]]:
         test_phase_c_resolution_layer_guardrails,
         test_effects_on_enemies_are_marked_harmful,
         test_crowd_control_on_enemies_is_tagged,
+        test_effects_on_enemies_carry_the_school_of_their_spell,
         test_effect_panel_lists_debuffs_under_their_school,
     ]
     results: list[tuple[str, bool, str]] = []

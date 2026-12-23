@@ -901,11 +901,18 @@ ABILITIES = {
         "name": "Hammer of Justice",
         "cost": {"mp": 0},
         "dice": None,
-        "tags": ["control"],
+        "tags": ["spell", "control"],
+        "school": "magical",
+        "subschool": "holy",
         "cooldown": 15,
         "classes": ["paladin"],
         "target_effects": [
-            {"id": "stunned", "duration": 2, "log": "Enemy is stunned."}
+            {
+                "id": "stunned",
+                "duration": 2,
+                "overrides": {"school": "magical", "subschool": "holy"},
+                "log": "Enemy is stunned.",
+            }
         ],
     },
     "divine_shield": {
