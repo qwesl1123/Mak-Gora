@@ -327,7 +327,7 @@ function testStatusTransitions() {
     for (const [label, source, style] of [
       ["Stunned", "paladin", "pulse"], ["Stunned", "rogue", "pulse"], ["CYCLONED", "druid", "pulse"],
       ["Guarded", "hunter", "pulse"], ["Immune", "mage", "pulse"], ["Frozen", "hunter", "ice"],
-      ["Feared", "priest", "terror"], ["Stealthed", "druid", "sandfall"], ["Empowered", "mage", "embers"],
+      ["Feared", "priest", "terror"], ["Stealthed", "druid", "water"], ["Empowered", "mage", "embers"],
       ["Blinked", "mage", "wraith"], ["Teleported", "warlock", "wraith"], ["Disengaged", "hunter", "wraith"],
       ["Bear Form", "druid", "impact"], ["Cat Form", "druid", "sever"],
       ["Moonkin Form", "druid", "sweep"], ["Tree Form", "druid", "sweep"],
@@ -376,9 +376,11 @@ function testStatusTransitions() {
     const stale = frames.keys().next().value;
     show([form, stealth]);
     stale(performance.now() + 2000);
-    check(canvas()?.dataset.transition === "sandfall" && frames.size === 1, "priority interruption");
+    check(canvas()?.dataset.transition === "water" && frames.size === 1, "priority interruption");
     show([form]);
     check(friendlyStatus.textContent === "Cat Form" && canvas()?.dataset.phase === "exit", "form restoration");
+    advance(450);
+    check(canvas() && friendlyStatus.style.opacity > 0, "form shows through the exit");
     show([{ ...effect("Phase Shift", "mage"), blink_like: true }]);
     check(canvas()?.dataset.transition === "wraith", "future blink");
     show([], "instant");
@@ -468,10 +470,10 @@ function testStatusPlayback(timers) {
     begin(name);
     through(name === "vanish" ? "vanishes into the shadows." : "slips into a prowling stealth.");
     status("Stealthed");
-    check(fx()?.dataset.transition === "sandfall", name + " stealth entrance");
+    check(fx()?.dataset.transition === "water", name + " stealth entrance");
     through("Flare reveals the target.", () => status("Stealthed"));
     status(name === "vanish" ? "--" : "Cat Form");
-    check(fx()?.dataset.phase === "exit" && fx().dataset.transition === "sandfall", name + " Flare");
+    check(fx()?.dataset.phase === "exit" && fx().dataset.transition === "water", name + " Flare");
   }
   for (const [form, style] of [["Bear", "impact"], ["Moonkin", "sweep"], ["Tree", "sweep"]]) {
     begin("prowl-" + form.toLowerCase());
