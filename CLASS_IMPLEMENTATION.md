@@ -112,6 +112,7 @@ Repeat this block for **every** ability:
 - **Pet / summon interaction:**
 - **Log text:**
 - **Tooltip / documentation text:**
+final ability implementation check: does this ability shows status text?(immune/stealth/empower/xxx) If so what animation does it use? Does this ability show or proc one or more physical/magical buff/debuff under active effects panel? if so how many stacks if stackable? and what will the mouseover text be?
 
 ## 6. Interaction matrix
 
