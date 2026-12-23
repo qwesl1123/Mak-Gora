@@ -890,13 +890,20 @@ def scenario_codex_crowd_control_cards_show_their_school() -> bool:
             real_school = effects.normalize_school(by_name[name].get("school") or by_name[name].get("damage_type"))
             assert real_school == school, f"{name} has the {school} icon, combat uses {real_school}"
 
-    # Typhoon and the Capacitor Totem only have the icon: one spoils attacks, the other stuns through its totem.
-    controls = icon_members("Crowd Control") | {
-        ability["name"]
-        for ability in ABILITIES.values()
-        for entry in [*(ability.get("target_effects") or []), *(ability.get("target_effects_on_hit") or [])]
-        if entry.get("id") and effects.is_crowd_control_effect(effects.build_effect(entry["id"]))
-    }
+    def applying_crowd_control(field: str) -> set[str]:
+        return {
+            ability["name"]
+            for ability in ABILITIES.values()
+            for entry in ability.get(field) or []
+            if entry.get("id") and effects.is_crowd_control_effect(effects.build_effect(entry["id"]))
+        }
+
+    # Typhoon and the Capacitor Totem have the icon as well: one spoils attacks, the other stuns through its totem.
+    # Frost Shock is an attack that also freezes, so it goes without.
+    missing = applying_crowd_control("target_effects") - icon_members("Crowd Control")
+    assert not missing, f"{sorted(missing)} should have the Crowd Control icon"
+    assert "Psychic Scream" not in icon_members("Defensive"), "Psychic Scream is crowd control, not a defensive"
+    controls = icon_members("Crowd Control") | applying_crowd_control("target_effects_on_hit")
     assert {"Kidney Shot", "Psychic Scream", "Frost Shock", "Typhoon", "Capacitor Totem"} <= controls, sorted(controls)
     for name in sorted(controls):
         ability = by_name[name]
