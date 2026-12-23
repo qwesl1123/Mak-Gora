@@ -4828,18 +4828,19 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     # player-produced-healing service exist. Action-time Mindgames twists can
     # therefore use the same immunity, absorb, reaction, and pet-defeat path as
     # every other damage packet.
-    result1 = finalize_action(
-        sids[0],
-        sids[1],
-        a1,
-        turn_ctx.immediate_contexts[sids[0]],
-    )
-    result2 = finalize_action(
-        sids[1],
-        sids[0],
-        a2,
-        turn_ctx.immediate_contexts[sids[1]],
-    )
+    #
+    # An action on the caster's own pets can end a boar's guard or start one, so
+    # it goes before the enemy's attack, whoever is player 1.
+    def acts_on_own_pets(action: Dict[str, Any]) -> bool:
+        ability = ABILITIES.get(action.get("ability_id"), {})
+        return "summon_pet_id" in ability or "pet_heal" in ability
+
+    casts = [(sids[0], sids[1], a1), (sids[1], sids[0], a2)]
+    results = {
+        actor_sid: finalize_action(actor_sid, target_sid, action, turn_ctx.immediate_contexts[actor_sid])
+        for actor_sid, target_sid, action in sorted(casts, key=lambda cast: not acts_on_own_pets(cast[2]))
+    }
+    result1, result2 = results[sids[0]], results[sids[1]]
 
     # Action results credit only healing/overhealing here. result["damage"] is
     # the pre-application calculated amount (pre-absorb / pre-immunity /

@@ -733,6 +733,8 @@ AoE should not accidentally use single-target redirect logic.
 
 Look up a guarding pet only with `effects.single_target_redirect_pet()`. A guarded hit, from a champion or a pet, stays unmitigated until `apply_damage()` mitigates it once for whoever takes it, so never apply the champion's armor first. The result's `recipient` is where an attached DoT goes, and a DoT ends with a pet that the hit killed.
 
+An action on the caster's own pets (`summon_pet_id` or `pet_heal`) resolves before the enemy's attack, whoever is player 1, because it can end a guard, start one or add a pet for an area attack to hit.
+
 Pets obey effects that stop or spoil an attack, such as crowd control and `forced_miss`, like champions do.
 
 Queued proc damage must resolve against the actual final target at application time, not the originally assumed target.

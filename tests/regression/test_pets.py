@@ -640,6 +640,54 @@ def scenario_guard_lost_before_the_hit_lands() -> bool:
     return True
 
 
+def scenario_own_pet_actions_go_before_the_enemy_attack() -> bool:
+    # The Hunter's own cast can end the boar's guard, and calling back a boar
+    # with Rage left starts one. Both count for this turn's attack, whoever is
+    # player 1.
+    attacks = (
+        ("shaman", "frost_shock", None, "frost_shock_freeze"),
+        ("shaman", "earth_shock", None, "earth_shock"),
+        ("warlock", "agony", None, "agony"),
+        ("priest", "vampiric_touch", None, "vampiric_touch"),
+        ("warrior", "basic_attack", "wand_of_fire", "burn"),
+    )
+    for enemy_class, attack, weapon, effect_id in attacks:
+        for action, guarded in (("call_serpent", False), ("kill_command", False), ("call_boar", True)):
+            for order in (1, -1):
+                items = [{"weapon": weapon} if weapon else None, None][::order]
+                match = make_match(*(enemy_class, "hunter")[::order], *items, seed=123)
+                enemy, hunter = _player_states(match)[::order]
+                enemy.stats["acc"] = 1000
+                with patch.dict(PETS["barrens_boar"], {"special_chance": 1.0}):
+                    submit_turn(match, *(_DEF_PASS, "call_boar")[::order])
+                    boar = _active_pet(hunter, "barrens_boar")
+                    boar.rage = boar.rage_max
+                    if action == "kill_command":  # Mindgames twists its healing, which kills the boar.
+                        boar.hp = 1
+                        effects.apply_effect_by_id(hunter, "mindgames", overrides={"duration": 1, "source_sid": enemy.sid})
+                    elif action == "call_boar":  # It has to leave before it can come back.
+                        submit_turn(match, *(_DEF_PASS, "call_serpent")[::order])
+                    submit_turn(match, *(attack, action)[::order])
+                where = f"{attack} into {action}, Hunter is player {2 if order == 1 else 1}"
+                boar = _active_pet(hunter, "barrens_boar")
+                assert (boar is not None) is guarded, where
+                assert _has_effect(boar or hunter, effect_id), f"{where}: {effect_id} should land on whoever takes the hit"
+                if guarded:
+                    assert hunter.res.hp == hunter.res.hp_max and not _has_effect(hunter, effect_id), f"{where}: the boar should take the whole hit"
+                elif attack != "agony":  # Its first tick comes a turn later.
+                    assert hunter.res.hp < hunter.res.hp_max, f"{where}: the Hunter should take the damage"
+
+    # A pet called this turn is already there for the enemy's area attack.
+    for order in (1, -1):
+        match = make_match(*("shaman", "hunter")[::order], seed=123)
+        shaman, hunter = _player_states(match)[::order]
+        effects.add_absorb(shaman, 12, source_name="Astral Shield", effect_id="astral_shield")
+        submit_turn(match, *("astral_explosion", "call_serpent")[::order])
+        serpent = _active_pet(hunter, "emerald_serpent")
+        assert serpent.hp < serpent.hp_max, f"Astral Explosion should hit the new pet, order={order}"
+    return True
+
+
 def scenario_pets_obey_miss_debuffs() -> bool:
     for owner_class, template_id in (("hunter", "barrens_boar"), ("priest", "shadowfiend"), ("warlock", "imp")):
         for debuff in ("earth_shock", "typhoon_disoriented"):
