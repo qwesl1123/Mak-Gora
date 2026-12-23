@@ -873,6 +873,48 @@ def scenario_ability_doc_type_labels_and_druid_stat_rows() -> bool:
     return True
 
 
+def scenario_codex_crowd_control_cards_show_their_school() -> bool:
+    """Every crowd control card has the icon of its school, and a magical one names its subschool."""
+    html = _detect_duel_html_path().read_text(encoding="utf-8")
+
+    def icon_members(category: str) -> set[str]:
+        return set(re.findall(r'"([^"]+)"', re.search(rf'"{category}": \[([^\]]*)\]', html)[1]))
+
+    # The icon's mouseover is its category name.
+    assert '"Physical Attack": ' not in html and '"Magical Attack": ' not in html, "The school icons should not say Attack"
+    icons = {"physical": icon_members("Physical"), "magical": icon_members("Magical")}
+
+    by_name = {ability["name"]: ability for ability in ABILITIES.values()}
+    for school, names in icons.items():
+        for name in names:
+            real_school = effects.normalize_school(by_name[name].get("school") or by_name[name].get("damage_type"))
+            assert real_school == school, f"{name} has the {school} icon, combat uses {real_school}"
+
+    def applying_crowd_control(field: str) -> set[str]:
+        return {
+            ability["name"]
+            for ability in ABILITIES.values()
+            for entry in ability.get(field) or []
+            if entry.get("id") and effects.is_crowd_control_effect(effects.build_effect(entry["id"]))
+        }
+
+    # Typhoon and the Capacitor Totem have the icon as well: one spoils attacks, the other stuns through its totem.
+    # Frost Shock is an attack that also freezes, so it goes without.
+    missing = applying_crowd_control("target_effects") - icon_members("Crowd Control")
+    assert not missing, f"{sorted(missing)} should have the Crowd Control icon"
+    assert "Psychic Scream" not in icon_members("Defensive"), "Psychic Scream is crowd control, not a defensive"
+    controls = icon_members("Crowd Control") | applying_crowd_control("target_effects_on_hit")
+    assert {"Kidney Shot", "Psychic Scream", "Frost Shock", "Typhoon", "Capacitor Totem"} <= controls, sorted(controls)
+    for name in sorted(controls):
+        ability = by_name[name]
+        assert name in icons[ability["school"]], f"{name} needs the {ability['school']} icon"
+        if ability["school"] == "magical":
+            card = html.split(f"<h4>{name}</h4>")[1].split("</div>")[0]
+            description = re.sub(r"<[^>]+>", "", card.split("<p>")[-1])
+            assert ability["subschool"].title() in description, f"{name} should say that it is {ability['subschool']}: {description}"
+    return True
+
+
 def scenario_codex_ability_cards_match_the_data() -> bool:
     """The numbers on every hand-written Codex ability card are the ones combat uses."""
     html = _detect_duel_html_path().read_text(encoding="utf-8")

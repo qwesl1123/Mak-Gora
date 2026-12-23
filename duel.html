@@ -2690,7 +2690,7 @@
             <h4>Ring of Ice</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 6</span></p>
             <p><span class="stat">Command: <span class="kbd">ring_of_ice</span></span></p>
-            <p>Freezes the enemy for 2 turns. Any damage taken immediately breaks the freeze.</p>
+            <p>Freezes the enemy with Frost magic for 2 turns. Any damage taken immediately breaks the freeze.</p>
           </div>
 
           <div class="doc-item">
@@ -2881,13 +2881,13 @@
               <h4>Cyclone</h4>
               <p><span class="stat">Cost: 0 Mana</span> | <span class="stat">Cooldown: 20</span></p>
               <p><span class="stat">Command: <span class="kbd">cyclone</span></span></p>
-              <p>Traps enemy in a cyclone for 3 turns. Enemy cannot act, and cannot take damage or healing while affected.</p>
+              <p>Traps enemy in a cyclone of Nature magic for 3 turns. Enemy cannot act, and cannot take damage or healing while affected.</p>
             </div>
             <div class="doc-item">
               <h4>Typhoon</h4>
               <p><span class="stat">Cost: 0 Mana</span> | <span class="stat">Cooldown: 5</span></p>
               <p><span class="stat">Command: <span class="kbd">typhoon</span></span></p>
-              <p>Blasts enemy away and causes their attacks to miss this turn and next turn.</p>
+              <p>Blasts enemy away with Nature magic and causes their attacks to miss this turn and next turn.</p>
             </div>
           </div>
 
@@ -2968,7 +2968,7 @@
             <h4>Fear</h4>
             <p><span class="stat">Cost: 5 Mana</span> | <span class="stat">Cooldown: 7</span></p>
             <p><span class="stat">Command: <span class="kbd">fear</span></span></p>
-            <p>Fears the enemy for 2 turns. Any damage will cancel the effect.</p>
+            <p>Fears the enemy with Shadow magic for 2 turns. Any damage will cancel the effect.</p>
           </div>
           <div class="doc-item">
             <h4>Summon Imp</h4>
@@ -3033,7 +3033,7 @@
             <h4>Hammer of Justice</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 15</span></p>
             <p><span class="stat">Command: <span class="kbd">hammer_of_justice</span></span></p>
-            <p>Stuns the enemy for 2 turns. The stun is magical, so Cloak of Shadows blocks it.</p>
+            <p>Stuns the enemy for 2 turns with Holy magic, so Cloak of Shadows blocks it.</p>
           </div>
           <div class="doc-item">
             <h4>Divine Shield</h4>
@@ -3121,7 +3121,7 @@
             <h4>Psychic Scream</h4>
             <p><span class="stat">Cost: 6 Mana</span> | <span class="stat">Cooldown: 15</span></p>
             <p><span class="stat">Command: <span class="kbd">psychic_scream</span></span></p>
-            <p>Lets out a terrifying scream fearing all enemies away for 2 turns. Fear will break on damage.</p>
+            <p>Lets out a terrifying scream of Shadow magic, fearing all enemies away for 2 turns. Fear will break on damage.</p>
           </div>
           <div class="doc-item">
             <h4>Mass Dispel</h4>
@@ -3174,7 +3174,7 @@
             <h4>Freezing Trap</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 10</span></p>
             <p><span class="stat">Command: <span class="kbd">freezing_trap</span></span></p>
-            <p>Freezes the target for 2 turns. Any damage taken immediately breaks the freeze.</p>
+            <p>Freezes the target with Frost magic for 2 turns. Any damage taken immediately breaks the freeze.</p>
           </div>
           <div class="doc-item">
             <h4>Disengage</h4>
@@ -3306,7 +3306,7 @@
             <h4>Capacitor Totem</h4>
             <p><span class="stat">Cost: 20 Mana</span> | <span class="stat">Cooldown: 6</span></p>
             <p><span class="stat">Command: <span class="kbd">capacitor_totem</span></span></p>
-            <p>Summons a 5 HP totem that charges after it is placed. The next turn opens with its discharge, which breaks stealth and stuns the enemy champion and all their pets for 2 turns, then it disappears. A Blink, Vanish or boar guard used that turn comes too late. Immunity, Cloak of Shadows, Aspect of the Turtle or an already active dodge such as Blink protects the champion, but not their pets.</p>
+            <p>Summons a 5 HP totem that charges after it is placed. The next turn opens with its discharge of Nature magic, which breaks stealth and stuns the enemy champion and all their pets for 2 turns, then it disappears. A Blink, Vanish or boar guard used that turn comes too late. Immunity, Cloak of Shadows, Aspect of the Turtle or an already active dodge such as Blink protects the champion, but not their pets.</p>
           </div>
           <div class="doc-item">
             <h4>Astral Explosion</h4>
@@ -3631,8 +3631,8 @@
 
 
       const docIconSvgByCategory = {
-        "Physical Attack": `<svg class="doc-icon-svg" width="16" height="16" viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg"><line x1="5" y1="5" x2="23" y2="23" stroke="#e8a030" stroke-width="2.5" stroke-linecap="round"/><line x1="23" y1="5" x2="5" y2="23" stroke="#e8a030" stroke-width="2.5" stroke-linecap="round"/><line x1="8" y1="8" x2="12" y2="4" stroke="#e8a030" stroke-width="1.8" stroke-linecap="round"/><line x1="8" y1="8" x2="4" y2="12" stroke="#e8a030" stroke-width="1.8" stroke-linecap="round"/><line x1="20" y1="20" x2="24" y2="16" stroke="#e8a030" stroke-width="1.8" stroke-linecap="round"/><line x1="20" y1="20" x2="16" y2="24" stroke="#e8a030" stroke-width="1.8" stroke-linecap="round"/><circle cx="5" cy="23" r="1.5" fill="#e8a030"/><circle cx="23" cy="5" r="1.5" fill="#e8a030"/></svg>`,
-        "Magical Attack": `<svg class="doc-icon-svg" width="16" height="16" viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg"><polygon points="14,3 16.5,10.5 24,10.5 18,15.5 20.5,23 14,18.5 7.5,23 10,15.5 4,10.5 11.5,10.5" fill="none" stroke="#3FC7EB" stroke-width="1.6" stroke-linejoin="round"/><circle cx="14" cy="14" r="3" fill="#3FC7EB" opacity=".9"/><line x1="14" y1="1" x2="14" y2="4" stroke="#3FC7EB" stroke-width="1.2" stroke-linecap="round"/><line x1="14" y1="24" x2="14" y2="27" stroke="#3FC7EB" stroke-width="1.2" stroke-linecap="round"/><line x1="1" y1="14" x2="4" y2="14" stroke="#3FC7EB" stroke-width="1.2" stroke-linecap="round"/><line x1="24" y1="14" x2="27" y2="14" stroke="#3FC7EB" stroke-width="1.2" stroke-linecap="round"/></svg>`,
+        "Physical": `<svg class="doc-icon-svg" width="16" height="16" viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg"><line x1="5" y1="5" x2="23" y2="23" stroke="#e8a030" stroke-width="2.5" stroke-linecap="round"/><line x1="23" y1="5" x2="5" y2="23" stroke="#e8a030" stroke-width="2.5" stroke-linecap="round"/><line x1="8" y1="8" x2="12" y2="4" stroke="#e8a030" stroke-width="1.8" stroke-linecap="round"/><line x1="8" y1="8" x2="4" y2="12" stroke="#e8a030" stroke-width="1.8" stroke-linecap="round"/><line x1="20" y1="20" x2="24" y2="16" stroke="#e8a030" stroke-width="1.8" stroke-linecap="round"/><line x1="20" y1="20" x2="16" y2="24" stroke="#e8a030" stroke-width="1.8" stroke-linecap="round"/><circle cx="5" cy="23" r="1.5" fill="#e8a030"/><circle cx="23" cy="5" r="1.5" fill="#e8a030"/></svg>`,
+        "Magical": `<svg class="doc-icon-svg" width="16" height="16" viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg"><polygon points="14,3 16.5,10.5 24,10.5 18,15.5 20.5,23 14,18.5 7.5,23 10,15.5 4,10.5 11.5,10.5" fill="none" stroke="#3FC7EB" stroke-width="1.6" stroke-linejoin="round"/><circle cx="14" cy="14" r="3" fill="#3FC7EB" opacity=".9"/><line x1="14" y1="1" x2="14" y2="4" stroke="#3FC7EB" stroke-width="1.2" stroke-linecap="round"/><line x1="14" y1="24" x2="14" y2="27" stroke="#3FC7EB" stroke-width="1.2" stroke-linecap="round"/><line x1="1" y1="14" x2="4" y2="14" stroke="#3FC7EB" stroke-width="1.2" stroke-linecap="round"/><line x1="24" y1="14" x2="27" y2="14" stroke="#3FC7EB" stroke-width="1.2" stroke-linecap="round"/></svg>`,
         "Single Target": `<svg class="doc-icon-svg" width="16" height="16" viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg"><circle cx="14" cy="14" r="8" fill="none" stroke="#f4e4c1" stroke-width="1.6"/><circle cx="14" cy="14" r="3" fill="none" stroke="#f4e4c1" stroke-width="1.4"/><circle cx="14" cy="14" r="1" fill="#f4e4c1"/><line x1="14" y1="2" x2="14" y2="9" stroke="#f4e4c1" stroke-width="1.4" stroke-linecap="round"/><line x1="14" y1="19" x2="14" y2="26" stroke="#f4e4c1" stroke-width="1.4" stroke-linecap="round"/><line x1="2" y1="14" x2="9" y2="14" stroke="#f4e4c1" stroke-width="1.4" stroke-linecap="round"/><line x1="19" y1="14" x2="26" y2="14" stroke="#f4e4c1" stroke-width="1.4" stroke-linecap="round"/></svg>`,
         "AoE": `<svg class="doc-icon-svg" width="16" height="16" viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg"><polygon points="14,2 15.9,9.4 22.5,5.5 18.6,12.1 26,14 18.6,15.9 22.5,22.5 15.9,18.6 14,26 12.1,18.6 5.5,22.5 9.4,15.9 2,14 9.4,12.1 5.5,5.5 12.1,9.4" fill="rgba(255,124,10,0.18)" stroke="#FF7C0A" stroke-width="1.5" stroke-linejoin="round"/><circle cx="14" cy="14" r="2.5" fill="#FF7C0A"/></svg>`,
         "Crowd Control": `<svg class="doc-icon-svg" width="16" height="16" viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg"><g stroke="#8788EE" stroke-width="1.7" stroke-linecap="round"><line x1="14" y1="3" x2="14" y2="25"/><line x1="3.5" y1="8.5" x2="24.5" y2="19.5"/><line x1="24.5" y1="8.5" x2="3.5" y2="19.5"/><line x1="11" y1="7" x2="14" y2="10"/><line x1="17" y1="7" x2="14" y2="10"/><line x1="11" y1="21" x2="14" y2="18"/><line x1="17" y1="21" x2="14" y2="18"/><line x1="6" y1="10" x2="8.5" y2="12.5"/><line x1="6" y1="14" x2="8.5" y2="12.5"/><line x1="22" y1="18" x2="19.5" y2="15.5"/><line x1="22" y1="14" x2="19.5" y2="15.5"/><line x1="22" y1="10" x2="19.5" y2="12.5"/><line x1="22" y1="14" x2="19.5" y2="12.5"/><line x1="6" y1="18" x2="8.5" y2="15.5"/><line x1="6" y1="14" x2="8.5" y2="15.5"/></g><circle cx="14" cy="14" r="2.2" fill="#8788EE"/></svg>`,
@@ -3646,13 +3646,13 @@
       };
 
       const abilityIconCategories = {
-        "Physical Attack": ["Overpower", "Victory Rush", "Rampage", "Mortal Strike", "Execute", "Dragon Roar", "Cleave", "Eviscerate", "Shadowstrike", "Ambush", "Maul", "Swipe", "Claw", "Shred", "Rip", "Crusader Strike", "Final Verdict", "Aimed Shot", "Raptor Strike", "Multi-Shot"],
-        "Magical Attack": ["Fireball", "Fire Blast", "Arcane Barrage", "Pyroblast", "Wrath", "Starfire", "Agony", "Corruption", "Unstable Affliction", "Drain Life", "Judgment", "Shield of Vengeance", "Mind Flay", "Mind Blast", "Vampiric Touch", "Devouring Plague", "Penance", "Mindgames", "Shadow Word: Death", "Wildfire Bomb", "Arcane Shot", "Earth Shock", "Flame Shock", "Frost Shock", "Lightning Bolt", "Lava Lash", "Chain Lightning", "Astral Explosion", "Divine Storm"],
+        "Physical": ["Overpower", "Victory Rush", "Rampage", "Mortal Strike", "Execute", "Dragon Roar", "Cleave", "Eviscerate", "Shadowstrike", "Ambush", "Maul", "Swipe", "Claw", "Shred", "Rip", "Crusader Strike", "Final Verdict", "Aimed Shot", "Raptor Strike", "Multi-Shot", "Cheap Shot", "Kidney Shot", "Maim"],
+        "Magical": ["Fireball", "Fire Blast", "Arcane Barrage", "Pyroblast", "Wrath", "Starfire", "Agony", "Corruption", "Unstable Affliction", "Drain Life", "Judgment", "Shield of Vengeance", "Mind Flay", "Mind Blast", "Vampiric Touch", "Devouring Plague", "Penance", "Mindgames", "Shadow Word: Death", "Wildfire Bomb", "Arcane Shot", "Earth Shock", "Flame Shock", "Frost Shock", "Lightning Bolt", "Lava Lash", "Chain Lightning", "Astral Explosion", "Divine Storm", "Ring of Ice", "Cyclone", "Typhoon", "Fear", "Hammer of Justice", "Psychic Scream", "Freezing Trap", "Capacitor Totem"],
         "Single Target": ["Overpower", "Victory Rush", "Rampage", "Mortal Strike", "Execute", "Fireball", "Fire Blast", "Arcane Barrage", "Pyroblast", "Ring of Ice", "Eviscerate", "Shadowstrike", "Ambush", "Maul", "Claw", "Shred", "Rip", "Cheap Shot", "Kidney Shot", "Maim", "Wrath", "Starfire", "Cyclone", "Typhoon", "Agony", "Corruption", "Unstable Affliction", "Drain Life", "Fear", "Crusader Strike", "Judgment", "Final Verdict", "Hammer of Justice", "Mind Flay", "Mind Blast", "Vampiric Touch", "Devouring Plague", "Penance", "Shadow Word: Death", "Wildfire Bomb", "Arcane Shot", "Freezing Trap", "Aimed Shot", "Raptor Strike", "Earth Shock", "Flame Shock", "Frost Shock", "Lightning Bolt", "Lava Lash"],
         "AoE": ["Dragon Roar", "Cleave", "Swipe", "Shield of Vengeance", "Psychic Scream", "Multi-Shot", "Chain Lightning", "Astral Explosion", "Divine Storm"],
-        "Crowd Control": ["Ring of Ice", "Cheap Shot", "Kidney Shot", "Maim", "Cyclone", "Typhoon", "Fear", "Hammer of Justice", "Freezing Trap", "Capacitor Totem"],
+        "Crowd Control": ["Ring of Ice", "Cheap Shot", "Kidney Shot", "Maim", "Cyclone", "Typhoon", "Fear", "Hammer of Justice", "Psychic Scream", "Freezing Trap", "Capacitor Totem"],
         "Immunity": ["Ice Block", "Unending Resolve", "Divine Shield"],
-        "Defensive": ["Die by the Sword", "Ignore Pain", "Ice Barrier", "Vanish", "Cloak of Shadows", "Evasion", "Prowl", "Frenzied Regeneration", "Barkskin", "Dark Pact", "Shield of Vengeance", "Power Word: Shield", "Pain Suppression", "Mindgames", "Psychic Scream", "Aspect of the Turtle", "Ancestral Guidance"],
+        "Defensive": ["Die by the Sword", "Ignore Pain", "Ice Barrier", "Vanish", "Cloak of Shadows", "Evasion", "Prowl", "Frenzied Regeneration", "Barkskin", "Dark Pact", "Shield of Vengeance", "Power Word: Shield", "Pain Suppression", "Mindgames", "Aspect of the Turtle", "Ancestral Guidance"],
         "Mobility": ["Blink", "Demonic Gateway", "Demonic Circle: Teleport", "Disengage"],
         "Healing": ["Wild Growth", "Regrowth", "Victory Rush", "Healthstone", "Drain Life", "Holy Light", "Lay on Hands", "Vampiric Touch", "Devouring Plague", "Penance", "Flash Heal", "Healing Stream", "Kill Command"],
         "Utility": ["Thistle Tea", "Innervate", "Demonic Circle", "Mass Dispel", "Flare", "Astral Shift", "Mana Tide Totem", "Kill Command"],

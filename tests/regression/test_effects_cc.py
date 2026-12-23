@@ -142,6 +142,51 @@ def scenario_hammer_of_justice_is_a_magical_stun() -> bool:
     return True
 
 
+def scenario_physical_stuns_land_through_physical_protection() -> bool:
+    # Die by the Sword and Evasion stop physical damage only. Giving a stun the
+    # physical school must not make either of them stop it.
+    stuns = (("rogue", "cheap_shot"), ("rogue", "kidney_shot"), ("druid", "maim"))
+    protections = (("warrior", "die_by_sword", "Immune!"), ("rogue", "evasion", "Evaded!"))
+
+    def attack(attacker_class: str, action: str, defender_class: str, first: str, second: str, order: int) -> tuple[Any, list[str]]:
+        """Return the defender and the lines of turn 2, where ``action`` meets ``second``."""
+        match = make_match(*(attacker_class, defender_class)[::order], seed=123)
+        attacker, defender = _player_states(match)[::order]
+        if attacker_class == "druid":
+            effects.apply_form(attacker, "cat_form")
+        attacker.stats["acc"] = 999
+        effects.remove_stealth(attacker)
+        effects.remove_stealth(defender)
+        submit_turn(match, *(_DEF_PASS, first)[::order])
+        submit_turn(match, *(action, second)[::order])
+        return defender, _turn_lines(match, 2)
+
+    for order in (1, -1):
+        for defender_class, protection, reason in protections:
+            name = ABILITIES[protection]["name"]
+            defender, lines = attack("rogue", "basic_attack", defender_class, protection, _DEF_PASS, order)
+            assert defender.res.hp == defender.res.hp_max and any(reason in line for line in lines), f"{name}, order {order}: {lines}"
+            for attacker_class, stun in stuns:
+                assert ABILITIES[stun]["school"] == "physical" and "subschool" not in ABILITIES[stun], stun
+                case = f"{stun} into {protection}, order {order}"
+
+                # Already protected, the champion is still stunned on the spot.
+                defender, lines = attack(attacker_class, stun, defender_class, protection, "basic_attack", order)
+                assert any("tries to use Basic Attack but is stunned and cannot act." in line for line in lines), f"{case}: {lines}"
+                assert not any(reason in line for line in lines), f"{case}: {lines}"
+                stunned = effects.get_effect(defender, "stunned")
+                if ABILITIES[stun]["target_effects"][0]["duration"] > 1:
+                    assert stunned["school"] == "physical" and stunned.get("subschool") is None, f"{case}: {stunned}"
+                else:
+                    assert stunned is None, f"{case}: a 1-turn stun ends with its turn"
+
+                # Cast on the same turn, the protection is denied by the stun.
+                defender, lines = attack(attacker_class, stun, defender_class, _DEF_PASS, protection, order)
+                assert any(f"tries to use {name} but" in line and "cannot act." in line for line in lines), f"{case}: {lines}"
+                assert not _has_effect(defender, protection), case
+    return True
+
+
 def scenario_protection_reads_flags_not_effect_names() -> bool:
     # Protection is data: an effect the engine has never heard of must protect
     # exactly like the named one that carries the same flag.

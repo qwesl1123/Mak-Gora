@@ -691,7 +691,8 @@ unless the object type is explicit and constrained.
 * `target` is who the source aimed at. Their `incoming_cc_miss` and `untargetable` flags are dodges.
 * `recipient` is who receives the effect after a redirect. Their `immune_all` and `immune_magic` flags are immunities.
 * An effect only counts as harmful when its template says so (a `debuff`, `dot` or `cc` category, or `harmful`). The effect-tag suite checks this for everything abilities and pet specials put on enemies.
-* The effect's own school decides whether magic immunity stops it. A magical spell that uses the shared `stunned` effect, such as Hammer of Justice, sets `school` and `subschool` in that entry's `overrides` too. The effect-tag suite checks this as well.
+* Every harmful effect that an ability or pet special puts on an enemy is `physical`, or `magical` with a subschool, and so is its ability. The shared `stunned` effect has no school of its own, so an ability that uses it, such as Kidney Shot or Hammer of Justice, sets the school in that entry's `overrides` too. The effect-tag suite checks this as well.
+* The effect's own school decides whether magic immunity stops it. Physical immunity, such as Die by the Sword, stops physical damage only, never a physical stun.
 * An area effect asks once per target, so a protected champion never shields their pets.
 * A control ability that stops its target from acting still lands on the turn a dodge is cast, and denies the dodge.
 * A pet special aimed at `enemies`, such as the Capacitor Totem's discharge, opens the turn. A champion it stops from acting is denied at once, like one who started the turn crowd controlled. No dodge, stealth, pet command or crowd control of their own goes off, only a `priority_defensive` that blocks the special.
@@ -823,7 +824,9 @@ in from the item or effect. Rows for equipped items are listed by passive type
 in `_ITEM_PASSIVE_PANEL_ROWS`, so a new item with a known passive needs no
 engine change. A regression compares every Codex ability card with `ABILITIES`,
 so keep the cards' `Cost: 10 Mana`, `Cooldown: 6`, `Type: Fire` and
-`[Intellect (0.4x) + d6]` notation.
+`[Intellect (0.4x) + d6]` notation. `Type:` is for damage only. A crowd control
+card has the Physical or Magical icon, and a magical one names its subschool in
+the description.
 
 Keep one duel template and DOM. Use Flask's static URLs for both phone assets.
 Reuse the template's renderers, tooltip data, FX and command handlers. Keep
