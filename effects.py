@@ -2822,11 +2822,20 @@ def challenger_resource_cost_multiplier(player: PlayerState, resource: str, mode
             multiplier *= float(passive.get("high_resource_cost_multiplier", 1.0) or 1.0)
     return multiplier
 
-def damage_multiplier_from_passives(attacker: PlayerState, challenger_mode: Optional[str] | object = _LIVE_CHALLENGER_MODE) -> float:
-    """Apply conditional damage multipliers from item passives."""
+def damage_multiplier_from_passives(
+    attacker: PlayerState,
+    challenger_mode: Optional[str] | object = _LIVE_CHALLENGER_MODE,
+    hp_pct: Optional[float] = None,
+) -> float:
+    """Apply conditional damage multipliers from item passives.
+
+    A cast passes the attacker's turn-start HP share as ``hp_pct``. Without it,
+    live HP is read.
+    """
     if not attacker.res:
         return 1.0
-    hp_pct = attacker.res.hp / max(1, attacker.res.hp_max)
+    if hp_pct is None:
+        hp_pct = attacker.res.hp / max(1, attacker.res.hp_max)
     multiplier = 1.0
     for effect in attacker.effects:
         if effect.get("type") != "item_passive":
