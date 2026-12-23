@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import random
 import re
+from unittest.mock import patch
 
 from harness import (
     ABILITIES,
@@ -21,6 +22,7 @@ from harness import (
     effects,
     make_match,
     resolver,
+    state_extract,
     submit_turn,
 )
 from games.duel.engine.combat_log import damage_text, participant_ref
@@ -1866,6 +1868,105 @@ def scenario_death_backlash_absorption_log() -> bool:
         assert line in view["log"]
         index = view["log"].index(line)
         assert view["log_damage"][index] == [(15, 24, "shadow")]
+    return True
+
+
+def _cast_from_both_seats(caster_class, ability_id, target_class, reply, *, hp, items=None, caster_hp=1000):
+    """Play one turn with the caster in each seat and return the result both must share.
+
+    Both champions have 1000 max HP. Rolls are fixed because the seats draw
+    from the same seeded stream in a different order.
+    """
+    results = []
+    for order in (("caster", "target"), ("target", "caster")):
+        classes = {"caster": caster_class, "target": target_class}
+        worn = {"caster": items, "target": None}
+        match = make_match(*(classes[sid] for sid in order), *(worn[sid] for sid in order), seed=20, players=order)
+        caster, target = match.state["caster"], match.state["target"]
+        for champion, current in ((caster, caster_hp), (target, hp)):
+            champion.res.hp_max, champion.res.hp = 1000, current
+            champion.stats.update({"crit": 0, "eva": 0, "def": 0, "magic_resist": 0})
+        caster.stats.update({"atk": 50, "int": 50})
+        caster.res.rage = caster.res.rage_max
+        actions = {"caster": ability_id, "target": reply}
+        with patch.object(resolver, "roll", return_value=3), patch.object(resolver, "hit_chance", return_value=100):
+            submit_turn(match, *(actions[sid] for sid in order))
+        results.append((state_extract(match)["players"], match.combat_totals, sorted(_turn_lines(match, 1))))
+    assert results[0] == results[1], f"{ability_id} against {reply} must not depend on the seat"
+    players, totals, lines = results[0]
+    return players["caster"], players["target"], totals, "\n".join(lines)
+
+
+def scenario_execute_reads_turn_start_hp() -> bool:
+    refused = "Execute can only be used as an execute."
+    _, unhealed, totals, _ = _cast_from_both_seats("warrior", "execute", "paladin", _DEF_PASS, hp=199)
+    hit = totals["caster"]["damage"]
+    assert hit > 0 and unhealed["hp"] == 199 - hit
+
+    # The heal takes the target over 20%, but it still lands and so does Execute.
+    for target_class, heal in (("paladin", "holy_light"), ("warlock", "healthstone"), ("paladin", "lay_on_hands")):
+        _, target, totals, log = _cast_from_both_seats("warrior", "execute", target_class, heal, hp=199)
+        healed = totals["target"]["healing"]
+        assert healed > 0, heal
+        assert totals["caster"]["damage"] > 0 and refused not in log, heal
+        assert target["hp"] == 199 + healed - totals["caster"]["damage"], heal
+
+    # Exactly 20% is too healthy, and an HP cost paid this turn does not help.
+    for target_class, reply, hp in (("paladin", _DEF_PASS, 200), ("paladin", "holy_light", 200),
+                                    ("warlock", "dark_pact", 240), ("shaman", "astral_shift", 400)):
+        _, target, totals, log = _cast_from_both_seats("warrior", "execute", target_class, reply, hp=hp)
+        assert refused in log and totals["caster"]["damage"] == 0, reply
+        if reply in {"dark_pact", "astral_shift"}:
+            assert target["hp"] < 200, reply
+    return True
+
+
+def scenario_shadow_word_death_doubling_reads_turn_start_hp() -> bool:
+    def cast(target_class, reply, hp):
+        caster, target, totals, log = _cast_from_both_seats("priest", "death", target_class, reply, hp=hp)
+        dealt = totals["caster"]["damage"]
+        assert target["hp"] == hp + totals["target"]["healing"] - dealt, reply
+        assert 1000 - caster["hp"] == dealt, "The backlash must match the damage dealt"
+        assert f"suffers {dealt} Shadow damage from the backlash" in log, reply
+        return dealt
+
+    for target_class, heal in (("priest", "flash_heal"), ("paladin", "holy_light")):
+        base = cast(target_class, _DEF_PASS, 200)
+        assert cast(target_class, _DEF_PASS, 199) == 2 * base
+        # Doubled although the heal takes the target over 20%, never at exactly 20%.
+        assert cast(target_class, heal, 199) == 2 * base, heal
+        assert cast(target_class, heal, 200) == base, heal
+
+    # Dark Pact takes the Warlock under 20% this turn, which must not double the hit.
+    results = {}
+    for hp in (240, 199):
+        _, target, _, log = _cast_from_both_seats("priest", "death", "warlock", "dark_pact", hp=hp)
+        assert target["hp"] < 200
+        results[hp] = int(re.search(r"Shadow Word: Death.*?Deals (\d+) Shadow damage", log)[1])
+    assert results[199] == 2 * results[240] > 0
+    return True
+
+
+def scenario_caster_hp_checks_read_turn_start_hp() -> bool:
+    # No ability changes an enemy's HP before they cast, so a stand-in for
+    # Healthstone does. It only comes first when the target is player 1.
+    def cast(hp, moved_to, *, trinket=None, requires=None):
+        def move_enemy_hp(ctx):
+            ctx.target.res.hp = moved_to
+            return {"damage": 0, "healing": 0, "log": "", "ability_id": ctx.ability_id}
+
+        with patch.dict(resolver.SPECIAL_ABILITY_HANDLERS, {"healthstone": move_enemy_hp}), \
+             patch.dict(ABILITIES["basic_attack"], {"requires_actor_hp_below": requires}):
+            _, _, totals, _ = _cast_from_both_seats(
+                "warrior", "basic_attack", "warlock", "healthstone",
+                hp=1000, caster_hp=hp, items={"trinket": trinket} if trinket else None,
+            )
+        return totals["caster"]["damage"]
+
+    for trinket, multiplier, active, inactive in (("focus_charm", 1.10, 701, 700), ("rage_crystal", 1.15, 299, 300)):
+        plain = cast(inactive, active, trinket=trinket)
+        assert plain > 0 and cast(active, inactive, trinket=trinket) == int(plain * multiplier) > plain, trinket
+    assert cast(499, 500, requires=0.5) > 0 and cast(500, 499, requires=0.5) == 0
     return True
 
 

@@ -599,6 +599,8 @@ Use action-start or turn-start snapshots for:
 * simultaneous-turn fairness
 * effects where spending a cost should not change the current action’s mode
 
+During a turn, every check of a champion's HP percentage uses the HP and max HP they had when the turn began, whoever is player 1. Read it with `hp_share()` and the turn's `hp_pct_by_sid`, also for new abilities. The action bar, submission, next-turn reminders, panel rows and end-of-turn items use live HP.
+
 Use live state only when the mechanic is intentionally reactive to the current board state, such as end-of-turn regen or passive effects that are meant to observe the current resource/HP state.
 
 `None` snapshot values should mean “no modifier,” not “low-resource/wrath/default negative state.”

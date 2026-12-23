@@ -450,8 +450,15 @@ def _apply_clarity_of_mind_bonus(amount: int, consumed: bool) -> int:
     return int(amount * CLARITY_OF_MIND_MULTIPLIER)
 
 
-def death_damage_doubled(target: PlayerState) -> bool:
-    return target.res.hp / max(1, target.res.hp_max) < 0.2
+def hp_share(player: PlayerState, hp_pct_by_sid: Mapping[str, float] | None = None) -> float:
+    """Share of max HP: from the turn-start snapshot when one is passed, else live."""
+    if hp_pct_by_sid is not None:
+        return hp_pct_by_sid[player.sid]
+    return player.res.hp / max(1, player.res.hp_max)
+
+
+def death_damage_doubled(target: PlayerState, hp_pct_by_sid: Mapping[str, float] | None = None) -> bool:
+    return hp_share(target, hp_pct_by_sid) < 0.2
 
 
 # Ability-specific empowerment ("empowered_by" ability metadata). Fixed
@@ -1330,6 +1337,9 @@ class TurnResolutionContext:
     stealth_start_at_turn_begin: dict[str, bool]
     stealth_targeting: dict[str, bool]
     challenger_mode_by_sid: dict[str, str | None]
+    # Player 1's action resolves first. Checks read these turn-start HP shares
+    # so a heal or HP cost earlier in the turn affects both seats alike.
+    hp_pct_by_sid: dict[str, float]
     immediate_contexts: dict[str, dict[str, Any]] = field(default_factory=dict)
     start_of_turn_cant_act: dict[str, bool] = field(default_factory=dict)
     deferred_pet_pre_action_logs: list[str] = field(default_factory=list)
@@ -2430,6 +2440,7 @@ def setup_turn_resolution_context(
         stealth_start_at_turn_begin=stealth_start_at_turn_begin,
         stealth_targeting=stealth_targeting,
         challenger_mode_by_sid=challenger_mode_by_sid,
+        hp_pct_by_sid={sid: hp_share(match.state[sid]) for sid in sids},
     )
 
 
@@ -2466,6 +2477,7 @@ def ability_selection_error(
     *,
     private: bool,
     challenger_mode: str | None | object = _LIVE_CHALLENGER_MODE,
+    hp_pct_by_sid: Mapping[str, float] | None = None,
 ) -> str | None:
     """Read only combat state. Private feedback and historical logs share the same gates."""
     ability = ABILITIES.get(ability_id)
@@ -2501,13 +2513,13 @@ def ability_selection_error(
         return ability.get("requires_weapon_log", "The required weapon is not equipped.")
 
     threshold = ability.get("requires_target_hp_below")
-    if threshold is not None and target.res.hp / max(1, target.res.hp_max) >= float(threshold):
+    if threshold is not None and hp_share(target, hp_pct_by_sid) >= float(threshold):
         if private:
             return f"{name} requires a target below {float(threshold):.0%} HP."
         return f"{name} can only be used as an execute."
 
     threshold = ability.get("requires_actor_hp_below")
-    if threshold is not None and actor.res.hp / max(1, actor.res.hp_max) >= float(threshold):
+    if threshold is not None and hp_share(actor, hp_pct_by_sid) >= float(threshold):
         return str(ability.get("requires_actor_hp_below_log") or f"{name} cannot be used right now.")
 
     if ability.get("requires_circle") and not has_circle(actor):
@@ -2550,6 +2562,7 @@ def resolve_action_selection_modifiers(
     error = ability_selection_error(
         actor, target, ability_id, private=False,
         challenger_mode=turn_ctx.challenger_mode_by_sid.get(actor_sid),
+        hp_pct_by_sid=turn_ctx.hp_pct_by_sid,
     )
     if error:
         return {"resolved": True, "damage": 0, "healing": 0, "log": error}
@@ -3235,6 +3248,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         action_passive_damage_multiplier = damage_multiplier_from_passives(
             actor,
             challenger_mode=action_challenger_mode,
+            hp_pct=hp_share(actor, turn_ctx.hp_pct_by_sid),
         )
         # Special-case player-produced damage branches may return before the
         # generic ActionResult path, so capture the producer state once here.
@@ -3606,7 +3620,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         aoe_critical = False
         aoe_damage_instances: list[int] = []
         aoe_raw_damage_instances: list[int] = []
-        death_doubled = ability_id == "death" and death_damage_doubled(target)
+        death_doubled = ability_id == "death" and death_damage_doubled(target, turn_ctx.hp_pct_by_sid)
         # Ability empowerment ("empowered_by") is snapshotted once for the whole
         # cast: pre-resolution protection and hit resolution have already been
         # cleared, so from here the cast is committed and the snapshot both
