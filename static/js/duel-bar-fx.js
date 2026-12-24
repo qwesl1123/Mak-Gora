@@ -115,10 +115,15 @@
     [0.55, "#ffc27a"],
     [1, "#d9803a"],
   ];
+  // Paint sets next to the old health first, or it ends there in a straight line that can be seen
+  // to the last. How much is left at x, in units of u, once k of the rest has gone.
+  const melt = (e, x, k) => 1 - Math.min(1, k * 2.5) * (1 - ease((x - e.x0 / e.u) / 10));
   function cool(c, e, a, b, stops, heat) {
     if (b - a <= 0.05) return;
     const each = typeof heat === "function" || e.still,
-      step = each ? 2 : b - a;
+      level = each ? 1 : clamp(heat),
+      near = level < 1 ? e.x0 + 10 * e.u : 0; // where melt() ends
+    if (!each) heat = x => level * melt(e, x / e.u, 1 - level);
     if (e.still) {
       // Over a full bar it only tints: feathered in, light added to the red.
       const set = heat;
@@ -133,8 +138,8 @@
       c.fillStyle = paint;
       // Whole-pixel columns, because overlapping soft edges would show as stripes.
       for (let x = a; x < b;) {
-        const next = each ? Math.min(b, Math.floor(x) + step) : b,
-          v = clamp(each ? heat((x + next) / 2) : heat);
+        const next = Math.min(b, each ? Math.floor(x) + 2 : x < near ? Math.floor(x) + 1 : b),
+          v = clamp(heat((x + next) / 2));
         const alpha = lift ? (e.still ? 0 : 1.5 * v * (1 - v)) : v;
         if (alpha > 0.004) {
           e.a(c, alpha);
@@ -493,13 +498,47 @@
     const color = shine(paint(0.1 + 0.7 * side * side + 0.08 * Math.min(1, f)), 0xff6a5aff | 0, edge * edge * 0.28);
     return veil(glint > 0.02 ? shine(color, 0xfff2faff | 0, glint * 1.5) : color, a);
   }
-  // Paint of a heal that turns into plain health at (x, y) as k goes to 1, like cool().
+  // Color q lying on top of p.
+  function over(p, q, k = 1) {
+    const a = (clamp(k) * (q >>> 24)) / 255,
+      b = ((p >>> 24) / 255) * (1 - a),
+      n = a + b;
+    if (n < 0.004) return 0;
+    const lay = shift => (((q >> shift) & 255) * a + ((p >> shift) & 255) * b) / n;
+    return rgba(lay(0), lay(8), lay(16), n * 255);
+  }
+  // Paint of a heal that turns into plain health at (x, y) as k goes to 1, like cool(). It thins
+  // out over the bar's own fill, which has a sheen that paint would cut off in a line. So the
+  // edge() of the heal has to be there by then.
   const HEALTH = ramp(RED),
     WARM = rgba(255, 208, 146);
+  let settling = false,
+    melted = 0; // how far this row of a field has set next to the old health
   function settle(e, color, x, y, k) {
-    const q =
-      k <= 0 ? color : k >= 1 ? HEALTH(y / 18) : blend(shine(color, WARM, 1.5 * k * (1 - k)), HEALTH(y / 18), k);
+    if (k > 0) {
+      settling = true;
+      if (x - e.x0 / e.u < 2) melted = Math.max(melted, Math.min(1, k * 2.5));
+      k = 1 - (1 - k) * melt(e, x, k);
+    }
+    if (k >= 1) return 0;
+    const q = k > 0 ? veil(shine(color, WARM, 1.5 * k * (1 - k)), 1 - k) : color;
     return e.still ? veil(q, ease((x - e.x0 / e.u) / ((e.cw / e.u) * 0.8)) * ease(e.now / 0.2)) : q;
+  }
+  // Light on the health: as thin as it can be and still look like shine(HEALTH, color, k) there.
+  function gleam(y, color, k) {
+    const h = HEALTH(y / 18),
+      q = shine(h, color, k);
+    let a = 0;
+    for (const shift of [0, 8, 16]) {
+      const base = (h >> shift) & 255;
+      a = Math.max(a, (((q >> shift) & 255) - base) / Math.max(1, 255 - base));
+    }
+    if (a < 0.004) return 0;
+    const part = shift => {
+      const base = (h >> shift) & 255;
+      return Math.min(255, base + (((q >> shift) & 255) - base) / a);
+    };
+    return rgba(part(0), part(8), part(16), a * 255);
   }
 
   // Sheets are shared: each one is filled and stamped in the same breath.
@@ -531,7 +570,8 @@
   // The picture's own light, spilled round it. Only what glows counts: green or blue
   // brighter than key, so plain red health throws none.
   let sum = new Float32Array(0);
-  function halo(c, e, data, W, H, l, t, w, h, a, size, key) {
+  // From column `from` on lies paint that settles, which stops glowing well before it is gone.
+  function halo(c, e, data, W, H, l, t, w, h, a, size, key, from) {
     const sw = Math.ceil(W / size) + 2,
       sh = Math.ceil(H / size) + 2,
       n = sw * sh * 3;
@@ -545,7 +585,8 @@
           b = (v >> 16) & 255,
           top = (g > b ? g : b) - key;
         if (top <= 0 || !(v >>> 24)) continue;
-        const k = ((top / 110) * (v >>> 24)) / 255,
+        const thin = (v >>> 24) / 255,
+          k = (top / 110) * (x < from ? thin : thin * thin * thin),
           i = (row + ((x / size) | 0) + 1) * 3;
         sum[i] += (v & 255) * k;
         sum[i + 1] += g * k;
@@ -586,7 +627,7 @@
     e,
     [l, t, r, b],
     shade,
-    { a = 1, mode = "", bloom = 0, spread = 6, key = 110, px = 30000, feather = 0 } = {},
+    { a = 1, mode = "", bloom = 0, spread = 6, key = 110, px = 30000, feather = 0, whole = false } = {},
   ) {
     const w = r - l,
       h = b - t;
@@ -596,9 +637,17 @@
     const W = Math.max(2, Math.ceil(w * s)),
       H = Math.max(2, Math.ceil(h * s)),
       { cv, g, image, data } = sheet(W, H, true);
+    settling = false;
+    // The columns that only light the old health: they start softly on the left, and go together
+    // with what lies next to them. Not for a picture that covers the whole bar.
+    const tint = whole || !e.rising || t !== 0 || h !== e.h ? 0 : clamp(Math.ceil((e.x0 - l) * s - 0.5), 0, W);
     for (let j = 0, i = 0; j < H; j++) {
+      melted = 0;
       for (let k = 0, y = t / e.u + (j + 0.5) * step, x = l / e.u + 0.5 * step; k < W; k++, x += step)
         data[i++] = shade(x, y);
+      if (melted || l > 0)
+        for (let k = 0, n = i - W; k < tint; k++, n++)
+          data[n] = veil(data[n], (1 - melted) * (l > 0 ? ease((k + 0.5) / (tint * 0.6)) : 1));
     }
     if (feather) {
       // No picture may end in a straight cut: its borders melt away over so many units.
@@ -620,7 +669,10 @@
     e.a(c, a);
     c.drawImage(cv, l, t, W / s, H / s);
     if (mode) c.restore();
-    if (bloom > 0.01) halo(c, e, data, W, H, l, t, W / s, H / s, a * bloom, Math.max(3, Math.round(spread * s)), key);
+    if (bloom > 0.01) {
+      const from = settling ? (e.x0 - l) * s - 1 : W;
+      halo(c, e, data, W, H, l, t, W / s, H / s, a * bloom, Math.max(3, Math.round(spread * s)), key, from);
+    }
   }
   // Ordinary drawing that throws its own light.
   function bloomed(c, e, [l, t, r, b], strength, paint, { spread = 5, a = 1 } = {}) {
@@ -685,6 +737,17 @@
       }),
       { x: 0, y: 0, size: 1, number: 1 },
     );
+  // The same movement at `k` of its strength. One too small to see is over: a bar that ended its
+  // effect on the last bit of it would twitch.
+  function calm({ x = 0, y = 0, size = 1, number = 1 }, k = 1) {
+    const near = (v, least) => (Math.abs(v * k) < least ? 0 : v * k);
+    return {
+      x: near(x, 0.05),
+      y: near(y, 0.05),
+      size: 1 + near(size - 1, 0.0008),
+      number: 1 + near(number - 1, 0.004),
+    };
+  }
 
   // ---- one effect in flight ----------------------------------------------------------
   let serial = 0;
@@ -713,7 +776,6 @@
       fade: 1,
       memo: {},
       res, // "mana", "rage" or "energy", nothing for HP
-      full: x1 >= w - 0.5,
       cw: Math.abs(x0 - x1),
       mid: (x0 + x1) / 2,
       // Small changes stay small: 0.35 for 1 HP, 1 for a quarter of the bar.
@@ -759,6 +821,8 @@
         canvas,
         c: canvas.getContext("2d"),
         runs: [],
+        glides: [],
+        edge: 0,
         bar: box.querySelector(".bar-fill:not(.absorb)"),
         shield: box.querySelector(".absorb"),
         text: box.querySelector(".bar-text"),
@@ -784,19 +848,52 @@
     });
   }
 
-  function play(box, id, { from, to }) {
-    const effect = effects.get(id);
-    if (!effect || !visible(box)) return;
+  // ---- a change of the bar -----------------------------------------------------------
+  // Where the page shows the end of the health and the size of the shield on it, in pixels. At
+  // full HP it pins the shield to the right end, 5 pixels wide and over the health.
+  const PINNED = 5,
+    GLINT = 0.34; // seconds that a streak of light takes to cross a shield that a heal moved
+  const shown = (w, hp, shield) => {
+    const pinned = hp >= 1 && shield > 0 ? PINNED : 0;
+    return { end: Math.min(hp * w, w - pinned), size: Math.max(shield * w, pinned) };
+  };
+  // The health a heal adds pushes the shield along. `room: [from, to]` of a heal is when it needs
+  // that space: an ease over the time stays just ahead of what the heal paints. Below zero means
+  // that the heal waits for the shield to get going.
+  const roomOf = effect => effect.room || [0, 0.3];
+  // A change with no effect of its own. At rest the page's own transition does this. While an
+  // effect holds the bar it starts from what is painted, and a heal still playing makes way.
+  const slide = { secs: 0.3, edge: (t, e) => mix(e.x0, e.x1, ease(seg(t, 0, 0.3))), draw() {} };
+
+  // `from` and `to` are shares of the bar, from 0 to 1. `shield` has the same two for the shield.
+  function change(box, effect, { from, to, shield = { from: 0, to: 0 } }) {
+    if (!effect && !live.has(stages.get(box))) return;
+    if (!visible(box)) return;
     const s = stageFor(box);
     measure(s);
     if (!s.w) return;
-    const res = ["mana", "rage", "energy"].find(name => s.bar.classList.contains(name));
-    const run = makeRun(effect, { w: s.w, h: s.h, from, to, res, start: clock });
-    for (const old of s.runs) if (old.rising !== run.rising && old.cut < 0) old.cut = clock - old.start;
-    if (s.runs.length > 4) s.runs.shift();
-    s.runs.push(run);
-    s.lead = run; // The newest change moves the fill until the page renders another value.
-    s.width = s.bar.style.width;
+    const old = shown(s.w, from, shield.from),
+      goal = (s.goal = shown(s.w, to, shield.to)),
+      falls = to < from,
+      heals = effect && to > from,
+      broken = falls && shield.from > 0 && !(shield.to > 0);
+    let start = clock;
+    if (shield.from > 0 || shield.to > 0) {
+      const [a, b] = heals ? roomOf(effect) : [0, broken ? 0.24 : 0.3];
+      start += Math.max(0, -a);
+      // `stays`: a shield that breaks shrinks where it stood and doesn't follow the health down.
+      s.glides.push({ start, a, b, end: goal.end - old.end, size: goal.size - old.size, heals, stays: broken });
+    }
+    if (to !== from) {
+      const res = ["mana", "rage", "energy"].find(name => s.bar.classList.contains(name));
+      const x0 = effect ? old.end : reached(s);
+      const run = makeRun(effect || slide, { w: s.w, h: s.h, from: x0 / s.w, to: goal.end / s.w, res, start });
+      run.hits = effect && falls;
+      for (const e of s.runs) if (e.rising === falls && e.cut < 0) e.cut = clock - e.start;
+      if (s.runs.length > 4) s.runs.shift();
+      s.runs.push(run);
+      s.lead = run; // The newest change moves the fill.
+    }
     live.add(s);
     box.classList.add("bar-fx");
     draw(s);
@@ -804,6 +901,13 @@
       last = performance.now();
       frame = requestAnimationFrame(tick);
     }
+  }
+  // The heals that still play, and how much of its room one has filled, from 0 to 1.
+  const healsOn = s => s.runs.filter(e => e.rising && !e.still && e.cut < 0);
+  const filled = e => ease(seg(clock - e.start, ...roomOf(e.effect)));
+  // How far the health reads right now: to the end of the fill, or of a heal painted past it.
+  function reached(s) {
+    return Math.max(s.edge, ...healsOn(s).map(e => mix(e.x0, e.x1, filled(e))));
   }
   function draw(s) {
     try {
@@ -816,15 +920,25 @@
   }
   function paint(s) {
     const { box, c, dpr, pad } = s;
-    s.runs = s.runs.filter(e => clock - e.start < e.effect.secs);
-    if (!s.runs.length) return release(s);
+    s.runs = s.runs.filter(e => {
+      const t = clock - e.start;
+      return t < e.effect.secs && (e.cut < 0 || t < e.cut + 0.13);
+    });
+    s.glides = s.glides.filter(g => clock - g.start < g.b + (g.heals ? GLINT : 0));
+    if (!s.runs.includes(s.lead)) s.lead = null;
+    if (!s.runs.length && !s.glides.length) return release(s);
+    if (s.lead || s.glides.length) hold(s);
+    else handBack(s);
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, s.canvas.width, s.canvas.height);
     c.setTransform(dpr, 0, 0, dpr, pad * dpr, pad * dpr);
     let move = both();
     for (const e of s.runs) {
       const t = (e.now = clock - e.start);
-      e.fade = (e.still ? 0.6 : 1) * (e.cut < 0 ? 1 : 1 - seg(t, e.cut, e.cut + 0.13));
+      if (t < 0) continue; // It waits for the shield.
+      const stay = e.cut < 0 ? 1 : 1 - seg(t, e.cut, e.cut + 0.13);
+      // Whatever an effect still shows at its end fades out, so nothing vanishes in one frame.
+      e.fade = (e.still ? 0.6 : 1) * stay * (1 - seg(t, e.effect.secs - 0.15, e.effect.secs));
       if (e.fade > 0) {
         c.save();
         c.lineCap = "round";
@@ -832,28 +946,78 @@
         e.effect.draw(c, t, e);
         c.restore();
       }
-      if (e.effect.move && !e.still && e.cut < 0) move = both(move, e.effect.move(t, e) || {});
-    }
-    if (!s.runs.includes(s.lead) || s.bar.style.width !== s.width) s.lead = null;
-    box.classList.toggle("bar-fx-moving", Boolean(s.lead));
-    if (s.lead) {
-      const { x1, still, now, effect, full } = s.lead;
-      const edge = (clamp(effect.edge && !still ? effect.edge(now, s.lead) : x1, 0, s.w) / s.w) * 100 + "%";
-      box.style.setProperty("--bar-fx-edge", edge);
-      // A shield rides on the end of the fill. On a full bar it stays pinned to the frame.
-      if (s.shield) box.style.setProperty("--bar-fx-shield", full ? s.shield.style.left : edge);
+      if (e.effect.move && !e.still) move = both(move, calm(e.effect.move(t, e) || {}, stay));
     }
     const { x, y, size, number } = move;
     box.style.transform =
       x || y || size !== 1 ? `translate(${x.toFixed(2)}px,${y.toFixed(2)}px) scale(${size.toFixed(4)})` : "";
     s.text.style.transform = number === 1 ? "" : `translate(-50%,-50%) scale(${number.toFixed(3)})`;
   }
+
+  // Draws the ends of the health and the shield where the effects have them. The inline styles
+  // already hold the real values.
+  function hold(s) {
+    const { w, lead, goal, box } = s;
+    let edge = goal.end;
+    if (lead) {
+      const t = clock - lead.start;
+      if (t < 0) edge = lead.x0;
+      else if (lead.effect.edge && !lead.still) edge = lead.effect.edge(t, lead);
+    }
+    // A heal that hasn't filled yet keeps the health back when a newer one starts.
+    for (const e of healsOn(s)) if (e !== lead && filled(e) < 1) edge = Math.min(edge, e.x0);
+    s.edge = clamp(edge, 0, w);
+    const set = (name, px) => box.style.setProperty("--bar-fx-" + name, px.toFixed(2) + "px");
+    // Every change moves the shield by its own share, so they add up to one smooth glide.
+    let { end, size } = goal,
+      glint = 0;
+    for (const g of s.glides) {
+      const t = clock - g.start,
+        left = 1 - ease(seg(t, g.a, g.b));
+      end -= g.end * (g.stays ? Math.ceil(left) : left);
+      size -= g.size * left;
+      if (g.heals) glint = Math.max(glint, seg(t, g.b - 0.04, g.b + GLINT));
+    }
+    // Under a heal's paint the old health goes on for one more pixel. Its end mostly falls inside
+    // a pixel of the screen, and what lies behind it would show there as a thin line.
+    const under = lead && lead.rising && !lead.still && lead.effect !== slide && s.edge === lead.x0;
+    set("edge", under ? clamp(end, s.edge, s.edge + 1) : s.edge);
+    if (s.shield) {
+      // The shield reaches left behind the health, so a heal that fills unevenly shows it and
+      // not the empty bar. Not under a hit, there the lost health would read as more shield.
+      const back = s.runs.some(e => e.hits && e.cut < 0) ? 0 : end;
+      size = size < 0.5 ? 0 : Math.min(size, w - end);
+      set("shield-left", end - back);
+      set("shield-width", size && back + size);
+      set("shield-back", size && back);
+      set("shield-size", size);
+      box.style.setProperty("--bar-fx-glint", glint.toFixed(3));
+    }
+    box.classList.add("bar-fx-moving");
+  }
+  // Gives both back to the page. They first take their real values, and the browser has to see
+  // that before the class goes. Or the page's transition slides from the last drawn frame, and
+  // after a long frame that would fill the heal a second time.
+  function handBack(s) {
+    const { box, bar, shield } = s;
+    if (!box.classList.contains("bar-fx-moving")) return;
+    box.style.setProperty("--bar-fx-edge", bar.style.width);
+    if (shield) {
+      box.style.setProperty("--bar-fx-shield-left", shield.style.left);
+      box.style.setProperty("--bar-fx-shield-width", shield.style.width);
+      box.style.setProperty("--bar-fx-shield-back", "0px");
+    }
+    void box.offsetWidth;
+    box.classList.remove("bar-fx-moving");
+  }
   function release(s) {
     live.delete(s);
-    s.runs.length = 0;
+    handBack(s);
+    s.runs.length = s.glides.length = 0;
     s.canvas.width = s.canvas.height = s.w = 0; // A bar at rest holds no canvas memory.
+    s.edge = 0;
     s.box.style.transform = s.text.style.transform = "";
-    s.box.classList.remove("bar-fx", "bar-fx-moving");
+    s.box.classList.remove("bar-fx");
   }
   function tick(now) {
     clock += Math.max(0, Math.min(50, now - last)) / 1000;
@@ -871,6 +1035,9 @@
   }
   function stop(box) {
     for (const s of [...live]) if (!box || s.box === box) release(s);
+    if (live.size) return;
+    cancelAnimationFrame(frame);
+    frame = 0;
   }
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) stop();
@@ -882,7 +1049,12 @@
   });
 
   window.barFx = {
-    play,
+    play(box, id, values) {
+      change(box, effects.get(id), values);
+    },
+    slide(box, values) {
+      change(box, null, values);
+    },
     stop,
     has: id => effects.has(id),
     add: (id, effect) => effects.set(id, effect),
@@ -926,7 +1098,10 @@
       shine,
       lit,
       gloss,
+      over,
       settle,
+      gleam,
+      melt,
       HEALTH,
       WARM,
       field,

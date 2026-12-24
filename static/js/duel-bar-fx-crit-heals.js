@@ -15,12 +15,13 @@
     dist,
     ease,
     field,
+    gleam,
     gloss,
     glow,
     hash,
-    HEALTH,
     inn,
     inside,
+    melt,
     kick,
     layered,
     lit,
@@ -28,6 +29,7 @@
     mix,
     noise,
     out,
+    over,
     place,
     poly,
     ramp,
@@ -206,9 +208,10 @@
   // its straps.
   add("warheart", {
     secs: 1.55,
+    room: [0.08, 0.38],
     beat: 0.32,
     edge(t, e) {
-      return t < this.secs - 0.07 ? e.x0 : e.x1;
+      return t < 0.63 ? e.x0 : e.x1;
     },
     // One beat: the heart, the bar, the number and the health all go up once and settle, with no bounce that
     // could read as a second heal.
@@ -287,26 +290,22 @@
           return veil(
             settle(
               e,
-              blend(
-                shine(
-                  gloss(
-                    WET,
-                    0.5 + n * 0.55 + p * 0.7 + k * 0.22,
-                    gx * 2.2 * fresh + edge * edge * 1.9,
-                    gy * 2.2 * fresh - (y - 9) * 0.11 * fresh,
-                    1,
-                  ),
-                  rgba(255, 150, 60),
-                  hot * 0.7,
+              shine(
+                gloss(
+                  WET,
+                  0.5 + n * 0.55 + p * 0.7 + k * 0.22,
+                  gx * 2.2 * fresh + edge * edge * 1.9,
+                  gy * 2.2 * fresh - (y - 9) * 0.11 * fresh,
+                  1,
                 ),
-                HEALTH(y / 18),
-                1 - fresh,
+                rgba(255, 150, 60),
+                hot * 0.7,
               ),
               x,
               y,
-              fresh > 0 ? 0 : 1,
+              0,
             ),
-            Math.min(1, d * 1.6 + 1 - fresh),
+            fresh * melt(e, x, 1 - fresh) * Math.min(1, d * 1.6 + 1 - fresh),
           ); // cools straight to red, with no last glow
         },
         { bloom: 0.5 * fresh, px: 18000, key: 90, spread: 5 },
@@ -441,9 +440,10 @@
   // wound is healed.
   add("refuge", {
     secs: 1.5,
+    room: [0.2, 0.54],
     burst: 0.4,
     edge(t, e) {
-      return t < this.secs - 0.07 ? e.x0 : e.x1;
+      return t < 0.53 ? e.x0 : e.x1;
     },
     push(v) {
       return v <= 0 ? 0 : v >= Math.PI / 18 ? 1 : 1 - Math.exp(-8 * v) * Math.cos(v * 9);
@@ -601,7 +601,8 @@
           let col = 0;
           const bend = (plate - 0.5) * 7,
             d = reach - Math.abs(x + bend - mid) + (soft(y * 4, t * 20) - 0.5) * 4;
-          if (x >= x0 - 0.8 && x < x1 && d > 0) {
+          const healed = x >= x0 - 0.8 && x < x1 && d > 0;
+          if (healed) {
             const k1 = ease(seg(s, 0.1 + (0.3 * Math.abs(x - mid)) / span, 0.55 + (0.4 * Math.abs(x - mid)) / span)),
               glowW = noise(x * 2.6 - t * 30, y * 3.4 + t * 22 + S);
             col = settle(
@@ -620,9 +621,9 @@
               rgba(255, 255, 255),
               sheen * 0.5,
             );
-          return col ? blend(col, glass, Math.min(1, ice) * 0.72) : veil(glass, Math.min(1, ice));
+          return over(col, glass, Math.min(1, ice) * (healed ? 1 - 0.28 * ease((x - x0) / 10) : 1));
         },
-        { bloom: 0.3 * (1 - thaw), px: 20000, key: 180, spread: 5 },
+        { bloom: 0.3 * (1 - thaw), px: 20000, key: 180, spread: 5, whole: true },
       );
       c.restore();
       if (t < this.burst)
@@ -670,6 +671,7 @@
   // smoke, the wound is gone.
   add("vanishingact", {
     secs: 2.05,
+    room: [-0.04, 0.28],
     away: 0.78,
     edge(t, e) {
       return t < 0.5 ? e.x0 : e.x1;
@@ -713,7 +715,11 @@
           (x, y) => {
             const v = clamp(1 - Math.abs(Math.abs(x - X) - half) / 24) * (1 - seg(s, 0, 0.4)),
               late = 1 - ease(seg(s, 0.05, 0.7));
-            return shine(HEALTH(y / 18), GILT(0.42 + 0.4 * noise(x * 3 - t * 60, y * 4 + S)), v * 0.7 + late * 0.5);
+            return gleam(
+              y,
+              GILT(0.42 + 0.4 * noise(x * 3 - t * 60, y * 4 + S)),
+              (v * 0.7 + late * 0.5) * melt(e, x, 1 - late),
+            );
           },
           { bloom: 0.35 * (1 - seg(s, 0.1, 0.6)), px: 12000, key: 150 },
         );
@@ -875,9 +881,10 @@
   // once.
   add("soulharvest", {
     secs: 1.6,
+    room: [0.24, 0.54],
     last: 0.4,
     edge(t, e) {
-      return t < this.secs - 0.07 ? e.x0 : e.x1;
+      return t < 0.62 ? e.x0 : e.x1;
     },
     count: 5,
     // one tick: all of them go in together
@@ -1127,6 +1134,7 @@
   // Worldroot. A whole tree grows out of the bar in a second, then gives itself back as light.
   add("worldroot", {
     secs: 1.8,
+    room: [0.2, 0.84],
     edge: (t, e) => mix(e.x0, e.x1, ease(seg(t, 0.22, 0.86))),
     move(t) {
       const k = swell(t - 0.88);
@@ -1292,6 +1300,7 @@
   // and drives the health in.
   add("wings", {
     secs: 2.1,
+    room: [0.34, 0.64],
     beat: 0.5,
     edge(t, e) {
       return mix(e.x0, e.x1, out(seg(t, this.beat, this.beat + 0.24)));
@@ -1558,9 +1567,10 @@
   // the wound.
   add("rosewindow", {
     secs: 2.1,
+    room: [0.04, 0.4],
     lit: 0.5,
     edge(t, e) {
-      return t < 1.98 ? e.x0 : e.x1;
+      return t < 0.9 ? e.x0 : e.x1;
     },
     move(t) {
       return kick(t, this.lit, 0.05, 0.34);
@@ -1852,10 +1862,12 @@
   // Full Draw. A longbow as tall as the screen allows draws itself around the bar, and holds its
   // breath. The arrow is the heal: it flies down the bar, and the health rides in behind it.
   add("fulldraw", {
+    keep: 1.26,
     edge(t, e) {
-      return t < this.secs - 0.06 ? e.x0 : e.x1;
+      return t < this.keep ? e.x0 : e.x1;
     },
     secs: 2,
+    room: [0.76, 1.06],
     loose: 0.92,
     move(t, e) {
       const hold = seg(t, 0.5, 0.86) * (t < this.loose),
@@ -1967,6 +1979,8 @@
               c.lineTo((grip + 3) * u, (1.8 + i * 1.75) * u);
               c.stroke();
             }
+            // The string goes first, or it ends as a stray line at the old health.
+            c.globalAlpha = 1 - ease(seg(t, 1.2, 1.38));
             for (const [w, col] of [
               [1.15, "rgba(20,12,4,.7)"],
               [0.62, "#f6ecd0"],
@@ -1981,6 +1995,8 @@
               } else c.quadraticCurveTo((nock + ring) * u, 9 * u, b[0] * u, b[1] * u);
               c.stroke();
             }
+            // The light covers this part of the bow and thins out over the health.
+            if (t >= this.keep) c.clearRect((x0 - 0.5) * u, 0, (span + 0.5) * u, 18 * u);
           },
           { a: show * e.fade },
         );
@@ -2162,9 +2178,10 @@
   // leaves health behind.
   add("hightide", {
     secs: 2.05,
+    room: [0.08, 0.78],
     crash: 0.82,
     edge(t, e) {
-      return t < 1.94 ? e.x0 : e.x1;
+      return t < 0.98 ? e.x0 : e.x1;
     },
     move(t, e) {
       const m = kick(t, this.crash, 0.05, 0.4),
@@ -2246,8 +2263,8 @@
           const sheer = e.still ? ease((x - x0) / (span * 0.8)) : 1;
           return wet >= 1
             ? veil(col, sheer)
-            // the water line sinks and the health under it is already red
-            : blend(settle(e, blend(col, WARM, 0.6), x, y, clamp(drain * 1.5 + 0.4)), veil(col, sheer), wet);
+            : // the water line sinks and the health under it is already red
+              over(settle(e, blend(col, WARM, 0.6), x, y, clamp(drain * 1.5 + 0.4)), veil(col, sheer), wet);
         },
         { bloom: 0.3 * (1 - seg(t, 1, 1.6)), px: 16000, key: 180 },
       );
@@ -2375,10 +2392,11 @@
   // Grand Elixir. A flask uncorks above the bar, tips, and pours it full of glowing red elixir.
   add("elixir", {
     secs: 2.1,
+    room: [0.34, 0.98],
     pour: 0.34,
     full: 0.98,
     edge(t, e) {
-      return t < 1.98 ? e.x0 : e.x1;
+      return t < 1.15 ? e.x0 : e.x1;
     },
     move(t) {
       return kick(t, this.full, 0.06, 0.36);
@@ -2603,6 +2621,7 @@
   // gold floods the whole bar.
   add("titan", {
     secs: 2.75,
+    room: [0.8, 1.1],
     clamped: 0.2,
     strike: 1.02,
     marks: [
@@ -2662,7 +2681,7 @@
       ],
     ],
     edge(t, e) {
-      return t < 2.6 ? e.x0 : e.x1;
+      return t < 1.7 ? e.x0 : e.x1;
     },
     move(t, e) {
       const jolt = (at, x, y, d) => {
@@ -3132,9 +3151,10 @@
   // light pours in.
   add("healthstone", {
     secs: 2.1,
+    room: [0.64, 0.98],
     crack: 0.78,
     edge(t, e) {
-      return t < 2.03 ? e.x0 : e.x1;
+      return t < 1.18 ? e.x0 : e.x1;
     },
     move(t, e) {
       return both(

@@ -13,15 +13,17 @@
     dist,
     ease,
     field,
+    gleam,
     gloss,
     glow,
     GREEN,
     hash,
-    HEALTH,
     inside,
+    melt,
     mix,
     noise,
     out,
+    over,
     place,
     ramp,
     rgba,
@@ -39,7 +41,8 @@
   // Transfusion. Bright blood is pumped back in. One heartbeat fills the whole wound.
   add("transfusion", {
     secs: 1.15,
-    keep: 1.11,
+    room: [0.04, 0.36],
+    keep: 0.58,
     beat: 0.15,
     edge(t, e) {
       return t < this.keep ? e.x0 : e.x1;
@@ -108,8 +111,8 @@
             ),
             foam = edge * clamp(1 - bubble * 3) * 0.5;
           return veil(
-            settle(e, blend(shine(col, rgba(255, 220, 212), foam), HEALTH(y / 18), 1 - fresh), x, y, fresh > 0 ? 0 : 1),
-            Math.min(1, d * 1.6 + 1 - fresh),
+            settle(e, shine(col, rgba(255, 220, 212), foam), x, y, 0),
+            fresh * melt(e, x, 1 - fresh) * Math.min(1, d * 1.6 + 1 - fresh),
           ); // cools straight to red: a last warm glow would look like one more tick
         },
         { bloom: 0.5 * fresh, px: 16000, key: 90, spread: 5 },
@@ -139,7 +142,8 @@
   // Winterbloom. Frost flowers race across the glass and fill the gap. The ice thaws into health.
   add("winterbloom", {
     secs: 1.3,
-    keep: 1.26,
+    room: [0.06, 0.4],
+    keep: 0.54,
     edge(t, e) {
       return t < this.keep ? e.x0 : e.x1;
     },
@@ -275,7 +279,8 @@
   // gone.
   add("smokescreen", {
     secs: 1.3,
-    keep: 1.26,
+    room: [-0.14, 0.18],
+    keep: 0.5,
     edge(t, e) {
       return t < this.keep ? e.x0 : e.x1;
     },
@@ -309,10 +314,10 @@
               clamp((1.12 - off * 1.35 + (n - 0.5) * 1.7 - Math.max(0, open + 0.5) * 1.25) * 1.9) * seg(t, 0, 0.05);
           let col = 0;
           if (part > 0 && x >= x0 - 0.8 && x < x1) {
-            col = shine(
-              HEALTH(y / 18),
+            col = gleam(
+              y,
               rgba(255, 214, 84),
-              0.6 * clamp(1.2 - Math.abs(open - 0.3) * 1.6) * (1 - seg(t, 1, 1.2)),
+              0.6 * melt(e, x, part) * clamp(1.2 - Math.abs(open - 0.3) * 1.6) * (1 - seg(t, 1, 1.2)),
             );
             if (e.still) col = settle(e, col, x, y, 0);
           }
@@ -324,7 +329,7 @@
               rgba(255, 224, 96),
               edge * 0.4 * seg(t, 0.5, 0.62) + glint * 0.32 * n,
             );
-          return col ? blend(col, fog, thick) : veil(fog, thick * (e.still ? 0.7 : 1));
+          return over(col, fog, thick * (e.still && !col ? 0.7 : 1));
         },
         { bloom: 0.3, px: 18000, key: 190, spread: 4, feather: 0 },
       );
@@ -357,7 +362,8 @@
   // them.
   add("siphon", {
     secs: 1.3,
-    keep: 1.26,
+    room: [0.1, 0.64],
+    keep: 0.66,
     edge(t, e) {
       return t < this.keep ? e.x0 : e.x1;
     },
@@ -470,6 +476,7 @@
   // Overgrowth. A vine runs along the bar, leaves open behind it and melt into new health.
   add("overgrowth", {
     secs: 1.2,
+    room: [0.06, 0.58],
     edge: (t, e) => mix(e.x0, e.x1, ease(seg(t, 0.1, 0.62))),
     draw(c, t, e) {
       inside(c, e);
@@ -536,7 +543,8 @@
   // glass, and sets.
   add("sunlight", {
     secs: 1.4,
-    keep: 1.36,
+    room: [-0.1, 0.38],
+    keep: 0.62,
     edge(t, e) {
       return t < this.keep ? e.x0 : e.x1;
     },
@@ -619,7 +627,8 @@
   // Vigil. Candles light one after another along the wound, and their white glow becomes health.
   add("vigil", {
     secs: 1.3,
-    keep: 1.26,
+    room: [-0.02, 0.42],
+    keep: 0.73,
     edge(t, e) {
       return t < this.keep ? e.x0 : e.x1;
     },
@@ -716,10 +725,12 @@
   // Rawhide. Two flaps of hide are pulled over the wound. A bone needle laces them shut, and every
   // stitch draws the seam tighter.
   add("rawhide", {
+    keep: 0.83,
     edge(t, e) {
-      return t < this.secs - 0.04 ? e.x0 : e.x1;
+      return t < this.keep ? e.x0 : e.x1;
     },
     secs: 1.45,
+    room: [-0.1, 0.22],
     draw(c, t, e) {
       inside(c, e);
       const { u, x0, x1, span, S } = place(e),
@@ -855,7 +866,8 @@
   // there.
   add("clearwater", {
     secs: 1.25,
-    keep: 1.21,
+    room: [-0.1, 0.26],
+    keep: 0.5,
     edge(t, e) {
       return t < this.keep ? e.x0 : e.x1;
     },
@@ -915,7 +927,7 @@
           col = veil(col, sheer);
           return wet >= 1
             ? col
-            : blend(settle(e, blend(col | 0xff000000, WARM, 0.6), x, y, clamp(drain * 1.5 + 0.4)), col, wet);
+            : over(settle(e, blend(col | 0xff000000, WARM, 0.6), x, y, clamp(drain * 1.5 + 0.4)), col, wet);
         },
         { bloom: 0.3 * (1 - seg(t, 0.6, 1)), px: 18000, key: 180 },
       );
@@ -940,6 +952,7 @@
   // Swift Mending. Green health flows into place behind a bright edge and cools to red.
   add("mending", {
     secs: 0.85,
+    room: [-0.12, 0.3],
     edge: (t, e) => mix(e.x0, e.x1, out(seg(t, 0, 0.44))),
     draw(c, t, e) {
       inside(c, e);
@@ -959,7 +972,8 @@
   // they turn to health.
   add("communion", {
     secs: 1.3,
-    keep: 1.26,
+    room: [0, 0.58],
+    keep: 0.64,
     edge(t, e) {
       return t < this.keep ? e.x0 : e.x1;
     },
@@ -1046,10 +1060,8 @@
   // Blight, played backwards.
   add("regrowth", {
     secs: 1.4,
-    keep: 1.36,
-    edge(t, e) {
-      return t < this.keep ? e.x0 : e.x1;
-    },
+    room: [0.06, 0.54],
+    edge: (t, e) => mix(e.x0, e.x1, seg(t, 0.58, 0.88)),
     draw(c, t, e) {
       inside(c, e);
       const { u, w } = e,

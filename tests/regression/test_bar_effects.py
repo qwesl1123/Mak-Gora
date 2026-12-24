@@ -89,6 +89,17 @@ def scenario_bar_effects_cover_every_class_and_school() -> bool:
              re.findall(r'^ +add\("(\w+)", \{', (static / file).read_text(encoding="utf-8"), flags=re.M)]
     named = {effect for pair in (*damage.values(), *healing.values(), *sources.values()) for effect in pair}
     assert len(drawn) == len(set(drawn)) and set(drawn) == named | {effect for _, effect in resource}
+
+    # Every heal says when it needs the space of a shield, with time for one smooth glide.
+    heals = {effect for pair in (*healing.values(), *_pairs(special, "healing").values()) for effect in pair}
+    for file in ("duel-bar-fx-heals.js", "duel-bar-fx-crit-heals.js"):
+        for block in re.split(r"^ +add\(", (static / file).read_text(encoding="utf-8"), flags=re.M)[1:]:
+            name = re.match(r'"(\w+)"', block)[1]
+            start, end = map(float, re.search(r"^ +room: \[(-?[\d.]+), ([\d.]+)\],$", block, flags=re.M).groups())
+            seconds = float(re.search(r"^ +secs: ([\d.]+),$", block, flags=re.M)[1])
+            assert 0.3 <= round(end - start, 3) <= end - min(start, 0) < seconds, f"{name} has room from {start} to {end}"
+            heals.remove(name)
+    assert not heals, sorted(heals)
     return True
 
 

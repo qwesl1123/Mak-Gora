@@ -5,14 +5,41 @@
 .bar-container.bar-fx { overflow: visible; }
 .bar-fx .bar-fill:not(.absorb) { border-radius: 2px 0 0 2px; }
 
-/* Over the fills and under .bar-text (z-index 1), so the number always wins. */
-.bar-fx-canvas { position: absolute; z-index: 0; max-width: none; pointer-events: none; }
+/* From back to front: the shield, the health, the effect, the number. At rest the page keeps
+   the shield over the health, where a full bar needs it. */
+.bar-fx-moving .bar-fill:not(.absorb) { z-index: 1; }
+.bar-fx-canvas { position: absolute; z-index: 1; max-width: none; pointer-events: none; }
+/* The number wears a heavier outline over an effect. It comes and goes smoothly, or the number
+   pops when the effect ends. */
+.bar-container .bar-text { transition: text-shadow .25s ease; }
 .bar-fx .bar-text {
+  z-index: 2;
   text-shadow: 0 0 2px #000, 0 0 2px #000, 1px 1px 1px #000, -1px -1px 1px rgba(0, 0, 0, .8),
     1px -1px 1px rgba(0, 0, 0, .8), -1px 1px 1px rgba(0, 0, 0, .8);
 }
 
-/* The fill follows the effect, and a shield rides on its end. Their inline styles already
-   hold the real values. The bar slides to them if they change meanwhile. */
+/* duel-bar-fx.js draws the ends of the health and the shield. Their inline styles already hold
+   the real values, and take over again when it is done. The shield is one piece that reaches
+   left behind the health: its padding is that part, so the light and the shimmer keep to the
+   part that shows at rest. */
 .bar-fx-moving .bar-fill:not(.absorb) { width: var(--bar-fx-edge) !important; transition: none; }
-.bar-fx-moving .bar-fill.absorb { left: var(--bar-fx-shield) !important; }
+.bar-fx-moving .bar-fill.absorb {
+  left: var(--bar-fx-shield-left) !important;
+  width: var(--bar-fx-shield-width) !important;
+  padding-left: var(--bar-fx-shield-back);
+  transition: none;
+  background: linear-gradient(90deg,
+    rgba(185, 215, 255, .42) var(--bar-fx-shield-back),
+    rgba(210, 232, 255, .55) calc(var(--bar-fx-shield-back) + 65% - .65 * var(--bar-fx-shield-back)),
+    rgba(255, 255, 255, .8) 100%);
+}
+.bar-fx-moving .absorb-shimmer { position: relative; }
+/* One streak of light crosses the shield when a heal has moved it into place. */
+.bar-fx-moving .bar-fill.absorb::after {
+  display: block;
+  inset: 0 auto 0 calc(100% - var(--bar-fx-shield-size) * 1.5 * (1 - var(--bar-fx-glint)));
+  width: calc(var(--bar-fx-shield-size) / 2);
+  height: auto;
+  background: linear-gradient(100deg, transparent 15%, rgba(255, 255, 255, .6) 50%, transparent 85%);
+  animation: none;
+}

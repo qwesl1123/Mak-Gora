@@ -58,25 +58,28 @@
 
   // Runs after the page rendered a champion's bars. `now` holds the shares they show, from
   // 0 to 1, and the cue's event. Only a cue of the playing log has an effect. A cost paid in
-  // HP has no event, so like every other quiet change it only moves the bar.
+  // HP has no event, so like every other quiet change it only slides the bar.
   window.renderBarEffects = (bars, now, phase) => {
     const { hpContainer, shown } = bars,
       powerContainer = bars.primaryBar.parentElement;
     bars.shown = now;
-    if (phase === "instant") {
+    if (phase === "instant" || !now) {
       barFx.stop(hpContainer);
       barFx.stop(powerContainer);
     }
-    if (phase !== "cue" || !now || !shown) return;
-    const { hp, power, resource: id, event } = now;
-    if (event && hp !== shown.hp && hp > shown.hp === (event.kind === "healing")) {
-      barFx.play(hpContainer, effectFor(event), { from: shown.hp, to: hp });
+    if (!now || !shown) return;
+    const { hp, absorb, power, resource: id, event } = now;
+    if (hp !== shown.hp || absorb !== shown.absorb) {
+      const values = { from: shown.hp, to: hp, shield: { from: shown.absorb, to: absorb } };
+      if (phase === "cue" && event && hp !== shown.hp && hp > shown.hp === (event.kind === "healing")) {
+        barFx.play(hpContainer, effectFor(event), values);
+      } else barFx.slide(hpContainer, values);
     }
-    if (id === shown.resource && power !== shown.power) {
-      barFx.play(powerContainer, power < shown.power ? resource.spend : resource.gain, {
-        from: shown.power,
-        to: power,
-      });
+    if (power !== shown.power) {
+      const values = { from: shown.power, to: power };
+      if (phase === "cue" && id === shown.resource) {
+        barFx.play(powerContainer, power < shown.power ? resource.spend : resource.gain, values);
+      } else barFx.slide(powerContainer, values);
     }
   };
   window.barEffects = { damage, healing, special, resource, effectFor };

@@ -835,6 +835,8 @@
         position: absolute;
         top: 0;
         height: 100%;
+        /* It sits on the end of the health, so it slides along with it. */
+        transition: left 0.3s ease, width 0.3s ease;
         background: linear-gradient(90deg,
           rgba(185, 215, 255, 0.42) 0%,
           rgba(210, 232, 255, 0.55) 65%,
@@ -4968,7 +4970,8 @@
         elements.primaryText.textContent = `${primaryResource.value} / ${primaryResource.max}`;
         elements.primaryBar.style.width = primaryPercent + "%";
         window.renderBarEffects?.(elements, {
-          hp: hpPercent / 100, power: primaryPercent / 100, resource: resource.id, event,
+          hp: hpPercent / 100, absorb: hasAbsorb ? absorbPercentOfHp / 100 : 0,
+          power: primaryPercent / 100, resource: resource.id, event,
         }, phase);
       }
 
