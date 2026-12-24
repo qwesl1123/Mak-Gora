@@ -9,6 +9,9 @@ DEFAULTS = {
     "mp_regen_per_turn": 2,
 }
 
+# Critical hits and critical heals.
+CRITICAL_MULTIPLIER = 1.5
+
 CAPS = {
     "crit_min": 0,
     "crit_max": 60,

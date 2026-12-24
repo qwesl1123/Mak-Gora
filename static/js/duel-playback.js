@@ -4,7 +4,7 @@ function createLogPlayback(mount, extend, applyCue) {
 
   // The renderer has already escaped the text and stamped names, FX, hits and
   // tooltips. Move those nodes intact and split only their plain-text siblings.
-  const words = /\s*(?:Roll d\d+ = \d+|Critical hit!|Hit \d+:|(?:Gains |grants )?\d+(?:\/\d+|%)? (?:HP|absorb|mana|energy|rage|turns?|stacks?|healing)\b|\S+)[.,!?;:]?/gi;
+  const words = /\s*(?:Roll d\d+ = \d+|Critical (?:hit|heal)!|Hit \d+:|(?:Gains |grants )?\d+(?:\/\d+|%)? (?:HP|absorb|mana|energy|rage|turns?|stacks?|healing)\b|\S+)[.,!?;:]?/gi;
   function unitsFor(line) {
     const units = [];
     let space = "";

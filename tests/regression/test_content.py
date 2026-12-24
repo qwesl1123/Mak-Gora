@@ -119,7 +119,7 @@ def _effect_fields(path, data):
         if field in data:
             _integer(f"{path}.{field}", data[field], 1)
     if "regen" in data:
-        _resources(f"{path}.regen", data["regen"], {"hp", "mp", "energy"})
+        _resources(f"{path}.regen", data["regen"], {"hp", "hp_pct", "mp", "energy"})
 
 
 def _check_ability(path, data):
@@ -177,6 +177,9 @@ def _check_ability(path, data):
             )
         if "effect_id" in entry:
             _ref(f"{sub}.effect_id", entry.get("effect_id"), EFFECT_TEMPLATES)
+    _flag(f"{path}.heal_can_crit", data.get("heal_can_crit", False))
+    if "heal_hp_pct" in data:
+        _integer(f"{path}.heal_hp_pct", data["heal_hp_pct"], 1)
     _flag(f"{path}.reject_if_active", data.get("reject_if_active", False))
     assert "dot" in data or not data.get("reject_if_active"), f"{path}.reject_if_active: requires a dot"
 
@@ -239,6 +242,9 @@ def _check_item(path, key, data):
                         _ref(f"{sub}.resource", passive.get("resource"), _RESOURCES)
                     else:
                         _positive(f"{sub}.{field}", passive.get(field))
+        _flag(f"{sub}.heal_can_crit", passive.get("heal_can_crit", False))
+        if kind == periodic_items.PERIODIC_SELF_HEAL_HANDLER:
+            _integer(f"{sub}.hp_pct", passive.get("hp_pct"), 1)
         if "resource" in passive:
             _ref(f"{sub}.resource", passive["resource"], _RESOURCES)
         if "effect_id" in passive or kind == periodic_items.PERIODIC_SELF_SACRIFICE_EMPOWER_HANDLER:

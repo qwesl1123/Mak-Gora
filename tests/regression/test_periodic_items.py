@@ -768,13 +768,13 @@ def scenario_periodic_self_heal_item_metadata_and_handler_validation() -> bool:
         "spirit_light_sword": 3,
         "staff_of_immortality": 4,
     }
-    for item_id, heal_value in expected_values.items():
+    for item_id, hp_pct in expected_values.items():
         assert ITEMS[item_id]["passive"] == {
             "type": periodic_items.PERIODIC_SELF_HEAL_HANDLER,
             "trigger": periodic_items.PERIODIC_ITEM_TRIGGER,
             "interval": 1,
             "first_trigger_turn": 1,
-            "value": heal_value,
+            "hp_pct": hp_pct,
             "target_mode": "self",
         }, f"{item_id} must use the complete periodic self-heal schedule"
 
@@ -821,11 +821,11 @@ def scenario_periodic_self_heal_item_metadata_and_handler_validation() -> bool:
 
     invalid_passives = (
         ({**valid_passive, "target_mode": "enemy"}, "target_mode"),
-        ({**valid_passive, "value": True}, "positive integer"),
-        ({**valid_passive, "value": 0}, "positive integer"),
-        ({**valid_passive, "value": -1}, "positive integer"),
-        ({**valid_passive, "value": 3.0}, "positive integer"),
-        ({**valid_passive, "value": "3"}, "positive integer"),
+        ({**valid_passive, "hp_pct": True}, "positive integer"),
+        ({**valid_passive, "hp_pct": 0}, "positive integer"),
+        ({**valid_passive, "hp_pct": -1}, "positive integer"),
+        ({**valid_passive, "hp_pct": 3.0}, "positive integer"),
+        ({**valid_passive, "hp_pct": "3"}, "positive integer"),
     )
     hp_before = match.state[owner_sid].res.hp
     totals_before = copy.deepcopy(match.combat_totals)

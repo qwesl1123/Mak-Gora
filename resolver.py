@@ -22,7 +22,7 @@ from .rules import base_damage, hit_chance, clamp
 from ..content.abilities import ABILITIES
 from ..content.classes import CLASSES, class_display_name, normalize_class_id
 from ..content.items import ITEMS
-from ..content.balance import DEFAULTS, CAPS
+from ..content.balance import CRITICAL_MULTIPLIER, DEFAULTS, CAPS
 from ..content.pets import PETS
 
 
@@ -104,6 +104,8 @@ from .effects import (
     grant_player_resource,
     apply_player_hp_sacrifice,
     apply_player_healing,
+    percent_of_max_hp,
+    roll_critical_heal,
     challenger_resource_cost_multiplier,
     challenger_resource_stance_mode,
     end_of_turn,
@@ -254,6 +256,7 @@ class PlayerHealingApplicationResult(TypedDict, total=False):
     """
 
     requested_healing: int
+    critical: bool  # the heal's own roll, never inferred from the amount or log
     healing_gained: int
     resource_cue: str  # playback reference for the actual gain
     overhealing: int
@@ -318,6 +321,7 @@ def resolve_player_produced_healing(
     apply_damage: Callable[..., DamageApplicationResult],
     recipient_label: str | None = None,
     source_kind: str | None = None,
+    critical: bool = False,
     handle_pet_defeat: Callable[[PetState], None] | None = None,
 ) -> PlayerHealingApplicationResult:
     """Resolve player-produced HP healing for a final player or pet recipient.
@@ -332,6 +336,7 @@ def resolve_player_produced_healing(
     final_label = recipient_label or _entity_log_label(recipient, include_pet_id=True)
     result: PlayerHealingApplicationResult = {
         "requested_healing": requested,
+        "critical": critical,
         "healing_gained": 0,
         "overhealing": 0,
         "twisted_by_mindgames": False,
@@ -1407,14 +1412,18 @@ def _handle_kill_command_special(ctx: SpecialAbilityHandlerContext) -> Dict[str,
             heal_roll,
         )
     heal_value = max(0, int(heal_value))
+    heal_value, critical = roll_critical_heal(ctx.actor, heal_value, ctx.ability, ctx.rng)
     healing_result = ctx.resolve_player_produced_healing(
         ctx.actor,
         pet,
         heal_value,
         source_name="Kill Command",
+        critical=critical,
     )
     healed = int(healing_result.get("healing_gained", 0) or 0)
     ctx.log_parts.append(f"Roll d4 = {heal_roll}.")
+    if critical:
+        ctx.log_parts.append("Critical heal!")
     if healing_result.get("twisted_by_mindgames"):
         ctx.log_parts.append(str(healing_result.get("log") or ""))
         if healing_result.get("pet_defeated"):
@@ -1434,7 +1443,7 @@ def _handle_kill_command_special(ctx: SpecialAbilityHandlerContext) -> Dict[str,
     }
 
 def _handle_healthstone_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, Any]:
-    heal_value = max(1, int(ctx.actor.res.hp_max * 0.25))
+    heal_value = percent_of_max_hp(ctx.actor, ctx.ability["heal_hp_pct"])
     healing_result = ctx.resolve_player_produced_healing(
         ctx.actor,
         ctx.actor,
@@ -1467,13 +1476,17 @@ def _handle_innervate_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, An
 def _handle_holy_light_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, Any]:
     intellect = modify_stat(ctx.actor, "int", ctx.actor.stats.get("int", 0))
     heal_value = int(intellect * 2.0) + int(roll("d4", ctx.rng))
+    heal_value, critical = roll_critical_heal(ctx.actor, heal_value, ctx.ability, ctx.rng)
     healing_result = ctx.resolve_player_produced_healing(
         ctx.actor,
         ctx.actor,
         heal_value,
         source_name="Holy Light",
+        critical=critical,
     )
     healed = int(healing_result.get("healing_gained", 0) or 0)
+    if critical:
+        ctx.log_parts.append("Critical heal!")
     if healing_result.get("twisted_by_mindgames"):
         ctx.log_parts.append(str(healing_result.get("log") or ""))
     else:
@@ -1491,14 +1504,19 @@ def _handle_holy_light_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, A
 def _handle_flash_heal_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, Any]:
     clarity_consumed = ctx.clarity_of_mind_consumed
     intellect = modify_stat(ctx.actor, "int", ctx.actor.stats.get("int", 0))
-    heal_value = _apply_clarity_of_mind_bonus(int(intellect * 1.5) + int(roll("d8", ctx.rng)), clarity_consumed)
+    heal_value = int(intellect * 1.5) + int(roll("d8", ctx.rng))
+    heal_value, critical = roll_critical_heal(ctx.actor, heal_value, ctx.ability, ctx.rng)
+    heal_value = _apply_clarity_of_mind_bonus(heal_value, clarity_consumed)
     healing_result = ctx.resolve_player_produced_healing(
         ctx.actor,
         ctx.actor,
         heal_value,
         source_name="Flash Heal",
+        critical=critical,
     )
     healed = int(healing_result.get("healing_gained", 0) or 0)
+    if critical:
+        ctx.log_parts.append("Critical heal!")
     if healing_result.get("twisted_by_mindgames"):
         ctx.log_parts.append(str(healing_result.get("log") or ""))
     else:
@@ -1597,17 +1615,16 @@ def _handle_mass_dispel_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, 
 def _handle_frenzied_regeneration_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, Any]:
     if ctx.actor.res.rage <= 0:
         return {"damage": 0, "healing": 0, "log": resource_failure_log(ctx.actor_sid, ctx.ability["name"], "rage")}
-    total_heal = int(ctx.actor.res.rage)
-    per_tick = total_heal // 4
+    spent_rage = int(ctx.actor.res.rage)
     ctx.actor.res.rage = 0
     # This handler spends its variable cost outside consume_costs().
-    ctx.log_parts[0] += resource_cue(ctx.actor, rage=-total_heal)
+    ctx.log_parts[0] += resource_cue(ctx.actor, rage=-spent_rage)
     apply_effect_by_id(
         ctx.actor,
         "frenzied_regeneration",
         overrides={
             "duration": 4,
-            "regen": {"hp": per_tick},
+            "regen": {"hp_pct": spent_rage // 4},
             "healing_producer": "player",
             "healing_producer_sid": ctx.actor.sid,
             "healing_source_name": "Frenzied Regeneration",
@@ -1626,12 +1643,16 @@ def _handle_wild_growth_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, 
     healing_done = 0
     overhealing = 0
     if not has_flag(ctx.actor, "cycloned"):
+        heal_value, critical = roll_critical_heal(ctx.actor, heal_value, ctx.ability, ctx.rng)
         healing_result = ctx.resolve_player_produced_healing(
             ctx.actor,
             ctx.actor,
             heal_value,
             source_name="Wild Growth",
+            critical=critical,
         )
+        if critical:
+            ctx.log_parts.append("Critical heal!")
         healing_done = int(healing_result.get("healing_gained", 0) or 0)
         overhealing = int(healing_result.get("overhealing", 0) or 0)
         if healing_result.get("twisted_by_mindgames"):
@@ -3522,13 +3543,16 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             overhealing = 0
             for hit_index in range(1, 4):
                 roll_power = roll("d4", r)
-                heal_value = _apply_clarity_of_mind_bonus(base_damage(intellect, 0.4, roll_power), clarity_consumed)
+                heal_value, critical = roll_critical_heal(actor, base_damage(intellect, 0.4, roll_power), ability, r)
+                heal_value = _apply_clarity_of_mind_bonus(heal_value, clarity_consumed)
                 healing_result = resolve_current_player_produced_healing(
                     actor,
                     actor,
                     heal_value,
                     source_name="Penance (Self)",
+                    critical=critical,
                 )
+                prefix = f"Hit {hit_index}: " + ("Critical heal! " if critical else "")
                 gained = int(healing_result.get("healing_gained", 0) or 0)
                 healing += gained
                 overhealing += int(
@@ -3536,10 +3560,10 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 )
                 if healing_result.get("twisted_by_mindgames"):
                     log_parts.append(
-                        f"Hit {hit_index}: {healing_result.get('log') or ''}"
+                        f"{prefix}{healing_result.get('log') or ''}"
                     )
                 else:
-                    log_parts.append(f"Hit {hit_index}: Restores {gained} HP{healing_result.get('resource_cue', '')}.")
+                    log_parts.append(f"{prefix}Restores {gained} HP{healing_result.get('resource_cue', '')}.")
             set_cooldown(actor, ability_id, ability)
             return {"damage": 0, "healing": healing, "overhealing": overhealing, "log": " ".join(log_parts), "ability_id": ability_id}
 
@@ -3702,7 +3726,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             crit_chance = modify_stat(actor, "crit", actor.stats.get("crit", 0))
             did_crit = bool(ability.get("always_crit")) or (raw > 0 and r.randint(1, 100) <= crit_chance)
             if raw > 0 and did_crit:
-                raw = int(raw * 1.5)
+                raw = int(raw * CRITICAL_MULTIPLIER)
                 log_parts.append(f"{prefix}Critical hit!")
 
             # Resolution layer: damage_modification
@@ -3922,23 +3946,26 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                         roll_power,
                     )
             if reduced > 0 and heal_on_hit > 0:
+                heal_on_hit, heal_critical = roll_critical_heal(actor, heal_on_hit, ability, r)
                 healing_result = resolve_current_player_produced_healing(
                     actor,
                     actor,
                     heal_on_hit,
                     source_name=str(ability.get("name") or "ability"),
+                    critical=heal_critical,
                 )
+                heal_prefix = prefix + ("Critical heal! " if heal_critical else "")
                 healed = int(healing_result.get("healing_gained", 0) or 0)
                 total_healing += healed
                 if healing_result.get("twisted_by_mindgames"):
                     log_parts.append(
-                        f"{prefix}{healing_result.get('log') or ''}"
+                        f"{heal_prefix}{healing_result.get('log') or ''}"
                     )
                 else:
                     total_overhealing += int(
                         healing_result.get("overhealing", 0) or 0
                     )
-                    log_parts.append(f"{prefix}Heals {healed} HP{healing_result.get('resource_cue', '')}.")
+                    log_parts.append(f"{heal_prefix}Heals {healed} HP{healing_result.get('resource_cue', '')}.")
 
             total_damage += reduced
 
@@ -4821,6 +4848,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         source_name: str,
         recipient_label: str | None = None,
         source_kind: str | None = None,
+        critical: bool = False,
     ) -> PlayerHealingApplicationResult:
         def defeat_pet_if_needed(pet: PetState) -> None:
             owner = match.state.get(pet.owner_sid)
@@ -4834,6 +4862,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             source_name=source_name,
             recipient_label=recipient_label,
             source_kind=source_kind,
+            critical=critical,
             apply_damage=apply_damage,
             handle_pet_defeat=defeat_pet_if_needed,
         )

@@ -677,7 +677,7 @@ function testPlayback(input) {
     if (expected) check(row().textContent.endsWith(expected), "expected " + expected + ", got " + row().textContent);
   }
   try {
-    log.push(cast, "Restores 21 HP.");
+    log.push(cast, "Critical heal! Restores 21 HP.");
     snap(1);
     const header = row();
     snap(1);
@@ -710,7 +710,8 @@ function testPlayback(input) {
     check(row().textContent === cast && row().querySelectorAll(".log-absorb [data-tip-ability]").length === 2 &&
       row().querySelector(".log-damage") === hit && logDiv.scrollWidth <= logDiv.clientWidth,
       "shield grouping, retained markup and width");
-    tick(470, "Restores");
+    tick(470, "Critical heal!");
+    tick(95, "Restores");
     tick(95, "21 HP.");
     check(getComputedStyle(row().querySelector(".log-heal")).color === "rgb(77, 255, 77)", "healing emphasis");
 
