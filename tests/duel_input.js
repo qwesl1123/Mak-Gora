@@ -611,12 +611,15 @@ function testBarPainting() {
     show(80, 30, undefined, "instant");
     void box.offsetWidth;
     show(100, 30, { kind: "healing", by: "priest" });
+    let over = 0;
     for (let i = 0; i < 100 && playing(); i++) {
+      over = Number(box.style.getPropertyValue("--bar-fx-over"));
       const at = painted();
       check(at.size > 1 && (!box.classList.contains("bar-fx-moving") || at.hp <= at.left + 0.1), "health covers the full bar's shield");
       frame();
     }
     check(!playing() && painted().hp > 99.5 && painted().size > 1, "full bar rests at " + JSON.stringify(painted()));
+    check(over > 0.99, "the shield of a full bar changes its color at the end: " + over);
     // HP paid while a heal still plays shows at once, with no dip under the new value.
     for (const by of Object.keys(barEffects.healing)) {
       show(40, 16, undefined, "instant");

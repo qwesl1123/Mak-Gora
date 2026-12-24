@@ -855,7 +855,7 @@
     GLINT = 0.34; // seconds that a streak of light takes to cross a shield that a heal moved
   const shown = (w, hp, shield) => {
     const pinned = hp >= 1 && shield > 0 ? PINNED : 0;
-    return { end: Math.min(hp * w, w - pinned), size: Math.max(shield * w, pinned) };
+    return { end: Math.min(hp * w, w - pinned), size: Math.max(shield * w, pinned), over: pinned ? 1 : 0 };
   };
   // The health a heal adds pushes the shield along. `room: [from, to]` of a heal is when it needs
   // that space: an ease over the time stays just ahead of what the heal paints. Below zero means
@@ -882,7 +882,8 @@
       const [a, b] = heals ? roomOf(effect) : [0, broken ? 0.24 : 0.3];
       start += Math.max(0, -a);
       // `stays`: a shield that breaks shrinks where it stood and doesn't follow the health down.
-      s.glides.push({ start, a, b, end: goal.end - old.end, size: goal.size - old.size, heals, stays: broken });
+      const [end, size, over] = ["end", "size", "over"].map(part => goal[part] - old[part]);
+      s.glides.push({ start, a, b, end, size, over, heals, stays: broken });
     }
     if (to !== from) {
       const res = ["mana", "rage", "energy"].find(name => s.bar.classList.contains(name));
@@ -969,13 +970,14 @@
     s.edge = clamp(edge, 0, w);
     const set = (name, px) => box.style.setProperty("--bar-fx-" + name, px.toFixed(2) + "px");
     // Every change moves the shield by its own share, so they add up to one smooth glide.
-    let { end, size } = goal,
+    let { end, size, over } = goal,
       glint = 0;
     for (const g of s.glides) {
       const t = clock - g.start,
         left = 1 - ease(seg(t, g.a, g.b));
       end -= g.end * (g.stays ? Math.ceil(left) : left);
       size -= g.size * left;
+      over -= g.over * (g.heals ? 1 - ease(seg(t, g.b, g.b + GLINT)) : left);
       if (g.heals) glint = Math.max(glint, seg(t, g.b - 0.04, g.b + GLINT));
     }
     // Under a heal's paint the old health goes on for one more pixel. Its end mostly falls inside
@@ -991,6 +993,8 @@
       set("shield-width", size && back + size);
       set("shield-back", size && back);
       set("shield-size", size);
+      // The sliver of a full bar lies over red health at rest, so it turns that color on the way.
+      box.style.setProperty("--bar-fx-over", clamp(over).toFixed(3));
       box.style.setProperty("--bar-fx-glint", glint.toFixed(3));
     }
     box.classList.add("bar-fx-moving");

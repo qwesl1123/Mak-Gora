@@ -987,6 +987,12 @@ only slides. Effects also play when the device asks for reduced motion. They
 draw on a canvas and move the fill through CSS variables. Never write a bar's
 text, width or shield from an effect.
 
+While an effect plays, the shield is one piece that reaches left behind the
+health. A heal pushes it along, so every heal names its `room`: when it needs that
+space. Its `edge()` brings the real fill to the new HP while the paint still
+covers it, and the paint then thins out through `settle()`, `cool()` or `melt()`.
+Paint that stays until the end leaves a line at the old HP.
+
 ### Match-scoped combat log delivery
 
 `duel_role` sends the role and room ID as separate arguments. Reset the cursor,
