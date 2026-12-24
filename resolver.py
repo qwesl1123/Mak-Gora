@@ -114,6 +114,9 @@ from .effects import (
     damage_event,
     healing_event,
     resource_cue,
+    GainCues,
+    reserve_gain_cues,
+    fill_gain_cues,
     status_cue,
     status_playback,
     FORM_CLEAR_EFFECT_IDS,
@@ -606,6 +609,7 @@ def _resolve_target_post_damage_reactions_stage(
     *,
     target_entity: PlayerState | PetState,
     hp_damage: int,
+    instances: list[Dict[str, Any]],
     is_player_entity: bool,
     source_ability_name: str,
     stealth_damage_taken_by_sid: Dict[str, int],
@@ -640,7 +644,8 @@ def _resolve_target_post_damage_reactions_stage(
                 + status_cue(target_entity, effect_id)
             )
         if current_form_id(target_entity) == "bear_form":
-            grant_resource(target_entity, "rage", hp_damage)
+            gained = grant_resource(target_entity, "rage", hp_damage)
+            fill_gain_cues(reserve_gain_cues(target_entity, instances), "rage", gained, hp_damage)
         return
     broken_effects = _break_effects_and_collect_labels(
         target_entity,
@@ -666,6 +671,7 @@ def _resolve_actor_post_damage_reactions_stage(
     grant_resource: Callable[[PlayerState, str, int], int],
     combat_totals: Dict[str, Dict[str, int]],
     log: list[str],
+    gain_cues: GainCues,
     resource_challenger_mode: str | None = None,
 ) -> None:
     if dealt > 0 and ability.get("heal_from_dealt_damage") and actor.res:
@@ -735,6 +741,7 @@ def _resolve_actor_post_damage_reactions_stage(
     # real HP dealt (post redirect / absorb / mitigation / Mindgames) rather than
     # speculative pre-resolution damage. Same-action gains use the actor's
     # action-start Challenger snapshot (``resource_challenger_mode``).
+    # ``gain_cues`` holds the reserved cue of each of those hits.
     dealt_resource_gain = ability.get("resource_gain_on_dealt", {})
     if dealt > 0 and dealt_resource_gain and actor.res:
         for resource, gain in dealt_resource_gain.items():
@@ -745,7 +752,9 @@ def _resolve_actor_post_damage_reactions_stage(
             else:
                 gain_value = int(gain or 0)
             if gain_value > 0 and hasattr(actor.res, resource):
-                grant_resource(actor, resource, gain_value, challenger_mode=resource_challenger_mode)
+                gained = grant_resource(actor, resource, gain_value, challenger_mode=resource_challenger_mode)
+                # A flat amount is one gain, so all of it lands with the first hit.
+                fill_gain_cues(gain_cues if isinstance(gain, str) else gain_cues[:1], resource, gained, gain_value)
 
     # Deferred damage-based ``resource_gain`` entries. Flat entries were already
     # granted immediately in resolve_action; only "damage"/"damage_x3" are credited
@@ -761,7 +770,8 @@ def _resolve_actor_post_damage_reactions_stage(
             else:
                 continue
             if gain_value > 0 and hasattr(actor.res, resource):
-                grant_resource(actor, resource, gain_value, challenger_mode=resource_challenger_mode)
+                gained = grant_resource(actor, resource, gain_value, challenger_mode=resource_challenger_mode)
+                fill_gain_cues(gain_cues, resource, gained, gain_value)
 
 
 def _self_effect_cue(actor: PlayerState, effect_id: str) -> str:
@@ -3665,6 +3675,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         on_hit_base_damage = 0
         per_hit_damage_values: list[int] = []
         per_hit_secondary_proc_base_values: list[int] = []
+        first_damage_index = 0
         # Index the displayed damage placeholders, skipping misses and zeroes.
         critical_instances: set[int] = set()
         aoe_critical = False
@@ -3857,6 +3868,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 if reduced > 0:
                     if did_crit:
                         critical_instances.add(len(per_hit_damage_values))
+                    first_damage_index = first_damage_index or len(log_parts)
                     log_parts.append(f"Deals __DMG_{len(per_hit_damage_values)}__ damage.")
                 else:
                     packet = {"school": ability_school, "subschool": ability_subschool}
@@ -4092,7 +4104,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     continue
                 gain_value = int(gain)
                 if gain_value > 0 and hasattr(actor.res, resource):
-                    grant_resource(actor, resource, gain_value, challenger_mode=action_challenger_mode)
+                    gained = grant_resource(actor, resource, gain_value, challenger_mode=action_challenger_mode)
+                    # One gain for the whole cast, so it moves its bar once, with the first hit.
+                    log_parts[first_damage_index] += resource_cue(actor, **{resource: gained})
 
         if ability_id == "lightning_bolt" and total_damage > 0:
             for reset_entry in ability.get("on_hit_cooldown_resets", []) or []:
@@ -4850,6 +4864,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         _resolve_target_post_damage_reactions_stage(
             target_entity=target,
             hp_damage=total_remaining,
+            instances=instance_results,
             is_player_entity=is_player_target,
             source_ability_name=source_ability_name,
             stealth_damage_taken_by_sid=stealth_damage_taken_by_sid,
@@ -4954,6 +4969,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         max_targets: int | None = None,
         resolve_non_player_mitigation: bool = True,
         source_kind: str | None = None,
+        gain_cues: GainCues | None = None,
     ) -> Dict[str, Any]:
         actor = match.state[actor_sid]
         target = match.state[target_sid]
@@ -5027,6 +5043,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             total_incoming = remaining + absorbed + flipped_heal
             if total_incoming > 0:
                 phrase = damage_phrase(total_incoming, pet_result, critical=critical)
+                if remaining > 0 and gain_cues is not None:
+                    gain_cues += reserve_gain_cues(actor, pet_result["instances"])
+                    phrase += "".join(instance["resource_cue"] for instance in pet_result["instances"])
                 pet_log = f"{source_name} hits {pet_label} for {phrase}."
                 if absorbed > 0:
                     pet_log = f"{pet_log} {absorb_suffix(absorbed, breakdown).strip()}"
@@ -5192,6 +5211,12 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     dealt1 = int(dealt1_data.get("hp_damage", 0) or 0)
     dealt2 = int(dealt2_data.get("hp_damage", 0) or 0)
     total_dealt_by_actor = {sids[0]: dealt1, sids[1]: dealt2}
+    # A resource gain from damage is one grant, made once every hit of the cast
+    # has landed. Each hit keeps a place for its part next to its own number.
+    gain_cues_by_actor: Dict[str, GainCues] = {
+        sid: reserve_gain_cues(match.state[sid], data["instances"]) if data["hp_damage"] > 0 else []
+        for sid, data in ((sids[0], dealt1_data), (sids[1], dealt2_data))
+    }
 
     # Direct-action damage totals credit actual post-application HP damage
     # only: absorbed, immune, redirect-adjusted, and Mindgames-converted
@@ -5278,6 +5303,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 totals = combat_totals_entry(match.combat_totals, actor_sid)
                 totals["damage"] += dealt_amount
                 total_dealt_by_actor[actor_sid] = int(total_dealt_by_actor.get(actor_sid, 0) or 0) + dealt_amount
+                gain_cues_by_actor[actor_sid] += reserve_gain_cues(match.state[actor_sid], dealt_data["instances"])
             formatted = format_damage_log(str(entry.get("log_template") or ""), dealt_data)
             formatted = f"{formatted}{mindgames_flip_suffix(dealt_data)}"
             if formatted:
@@ -5312,20 +5338,15 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         ability_id = turn_ctx.submitted_actions[sid].get("ability_id")
         return _action_log_priority(ABILITIES.get(ability_id, {}))
 
-    # Casts with a fixed order are shown in it, so a dodge comes before the
-    # Typhoon or Mindgames that it stopped.
-    for sid in (first_sid, second_sid) if fixed_order else sorted(sids, key=display_priority):
-        match.log.extend(action_logs[sid])
-
-    # Deferred dispels must follow the same-turn effects they can remove.
+    deferred_dispel_logs: list[str] = []
     if result1.get("deferred"):
         result1 = resolve_action(sids[0], sids[1], a1)
         if result1.get("log"):
-            match.log.append(result1["log"])
+            deferred_dispel_logs.append(result1["log"])
     if result2.get("deferred"):
         result2 = resolve_action(sids[1], sids[0], a2)
         if result2.get("log"):
-            match.log.append(result2["log"])
+            deferred_dispel_logs.append(result2["log"])
 
     for actor_sid, target_sid, result in ((sids[0], sids[1], result1), (sids[1], sids[0], result2)):
         ability = ABILITIES.get(result.get("ability_id", ""), {})
@@ -5350,6 +5371,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             source_kind=normalize_damage_source_kind(
                 result.get("source_kind"), default=DAMAGE_SOURCE_DIRECT_ABILITY
             ),
+            gain_cues=gain_cues_by_actor[actor_sid],
         )
         pet_damage = int(aoe_result.get("pet_total_damage", 0) or 0)
         if pet_damage > 0:
@@ -5377,8 +5399,17 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             grant_resource=grant_resource,
             combat_totals=match.combat_totals,
             log=secondary_logs[actor_sid],
+            gain_cues=gain_cues_by_actor[actor_sid],
             resource_challenger_mode=result.get("resource_challenger_mode"),
         )
+
+    # The casts enter the log only now, because their hits show the gains above.
+    # Casts with a fixed order are shown in it, so a dodge comes before the
+    # Typhoon or Mindgames that it stopped.
+    for sid in (first_sid, second_sid) if fixed_order else sorted(sids, key=display_priority):
+        match.log.extend(action_logs[sid])
+    # Deferred dispels must follow the same-turn effects they can remove.
+    match.log.extend(deferred_dispel_logs)
 
     # Drain in player order. Shared damage and AoE helpers now write directly
     # to the chronological log for the entire end-of-turn stage.

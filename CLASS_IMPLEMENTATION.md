@@ -109,7 +109,7 @@ Repeat this block for **every** ability:
 - **Effect tags:**
 - **Resolution layer:**
 - **Empowered variant:**
-- **Resource gain:**
+- **Resource gain (how much, once per cast or per point of damage, and which log text its bar moves with):**
 - **Pet / summon interaction:**
 - **Log text:**
 - **Tooltip / documentation text:**

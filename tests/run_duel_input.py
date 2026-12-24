@@ -96,6 +96,7 @@ if __name__ == "__main__":
         ("rescue", "priest", "mage", 5, ("flash_heal", "fireball")),
         ("lethal", "priest", "mage", 3, ("pass_turn", "fireball")),
         ("form", "druid", "mage", None, ("bear", "fireball")),
+        ("victory", "warrior", "mage", 40, ("victory_rush", "pass_turn")),
         ("pact", "warlock", "warrior", None, ("dark_pact", "basic_attack")),
     ):
         # The low champion acts second, so its heal is logged after the hit.

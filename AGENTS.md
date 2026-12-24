@@ -440,6 +440,15 @@ Do not subtract ability costs manually in unrelated branches.
 
 When a resource gain is logged, the log must use the actual amount returned by `grant_player_resource()`, not the base amount from ability data.
 
+Every gain needs a cue in the log text, or its bar moves only after the whole turn has played:
+
+* A gain set in ability data (`resource_gain`, `resource_gain_on_dealt`, `on_hit_resource_gains`) has one already. It needs no words of its own, because its bar moves with the number of the hit.
+* New code that grants a resource puts `resource_cue(player, rage=gained)` on the text of what caused it, with the returned amount.
+* A flat gain moves its bar once, with the first hit. A gain from damage is still one grant, but each hit shows its own part, extra strikes and pets hit by an area attack included. `reserve_gain_cues()` keeps a place at each number and `fill_gain_cues()` splits the granted amount over them. Log those lines only after the grant.
+* Only the small mana and energy refill at the end of a turn has no cue.
+
+`scenario_every_ability_shows_its_resource_changes` casts every ability and fails when a resource changes without a cue.
+
 Same-action resource gains that depend on an action-start state must use the correct action snapshot. Do not let paying an action cost change that same action’s resource-gain stance mid-cast.
 
 ## Player healing application contract
