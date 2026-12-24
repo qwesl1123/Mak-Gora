@@ -626,7 +626,7 @@ function testResourcePlayback(timers) {
   try {
     for (const [name, expected] of Object.entries({
       multihit: "power spend,enemy HP unmaking,enemy HP unmaking",
-      drain: "power spend,enemy HP blight,enemy power spend,HP smolder,HP siphon",
+      drain: "power spend,enemy HP blacktide,enemy power spend,HP smolder,HP siphon",
       rescue: "enemy power spend,HP smolder,power spend,HP vigil",
       lethal: "enemy power spend,HP smolder",
       form: "enemy power spend,HP smolder",

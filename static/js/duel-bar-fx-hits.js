@@ -2,7 +2,32 @@
 // duel-bar-fx.js explains what an effect is and holds the tools they draw with.
 (() => {
   const { add, kit } = window.barFx;
-  const { clamp, down, drop, ease, glow, inn, inside, layered, mix, out, poly, RED, seg, shards, slab, tone } = kit;
+  const {
+    blend,
+    clamp,
+    down,
+    drop,
+    ease,
+    field,
+    glow,
+    HEALTH,
+    inn,
+    inside,
+    layered,
+    mix,
+    noise,
+    out,
+    poly,
+    ramp,
+    RED,
+    rgba,
+    seg,
+    shards,
+    slab,
+    soft,
+    tone,
+    veil,
+  } = kit;
 
   const star = (c, x, y, long, thin, turn = 0) => {
     // four long points and a waist
@@ -410,86 +435,79 @@
     },
   });
 
-  // Blight. Rot spots open in the lost health, spread, meet, and leave nothing behind.
-  add("blight", {
-    secs: 1.15,
+  // Black Tide. Liquid void floods in with drowned stars in it, drinks the health and seeps away.
+  add("blacktide", {
+    secs: 1.25,
     draw(c, t, e) {
       inside(c, e);
-      const { x0, x1, cw, h, u } = e,
-        S = 2,
-        m = e.memo;
-      if (!m.sheet) {
-        // the spots are punched out of a private copy of the lost health
-        m.sheet = document.createElement("canvas");
-        m.sheet.width = Math.ceil(cw * S) + 2;
-        m.sheet.height = Math.ceil(h * S);
-        m.g = m.sheet.getContext("2d");
-        const n = clamp(Math.round((cw * h) / (46 * u * u)), 5, 34);
-        m.spots = Array.from({ length: n }, (_, i) => ({
-          x: ((i + 0.5 + (e.r(i) - 0.5) * 1.6) / n) * cw,
-          y: h * (((i * 0.618) % 1) * 1.1 - 0.05),
-          wait: 0.28 * e.r(i + 50) + 0.02,
-          size: (8 + 5 * e.r(i + 90)) * u,
-          turn: e.r(i + 120) * 6,
-        }));
-      }
-      const g = m.g,
-        sick = ease(seg(t, 0, 0.5));
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.globalCompositeOperation = "source-over";
-      g.globalAlpha = 1;
-      g.clearRect(0, 0, m.sheet.width, m.sheet.height);
-      g.setTransform(S, 0, 0, S, 0, 0);
-      g.fillStyle = down(g, h, [
-        [0, tone("#ff5555", "#8d4a86", sick)],
-        [0.55, tone("#cc1111", "#58204f", sick)],
-        [1, tone("#990000", "#2a0a2c", sick)],
-      ]);
-      g.fillRect(0, 0, cw, h);
-      const blob = (spot, r) => {
-        g.beginPath();
-        for (let k = 0; k <= 14; k++) {
-          const a = (k / 14) * 6.283,
-            d = r * (1 + 0.16 * Math.sin(a * 3 + spot.turn) + 0.1 * Math.sin(a * 5 - spot.turn * 2 + t * 4));
-          g.lineTo(spot.x + Math.cos(a) * d, spot.y + Math.sin(a) * d);
-        }
-        g.closePath();
-        g.fill();
-      };
-      const size = spot => spot.size * Math.pow(seg(t, spot.wait, spot.wait + 0.62), 1.5) * 1.25;
-      g.globalCompositeOperation = "source-atop";
-      for (const [grow, color] of [
-        [3.4, "#33083a"],
-        [1.7, "#a23bd0"],
-        [0.8, "#f0b6ff"],
-      ]) {
-        g.fillStyle = color;
-        for (const spot of m.spots) {
-          const r = size(spot);
-          if (r > 0) blob(spot, r + grow * u * Math.min(1, r / (2 * u)));
-        }
-      }
-      g.globalCompositeOperation = "destination-out";
-      g.fillStyle = "#000";
-      for (const spot of m.spots) {
-        const r = size(spot);
-        if (r > 0) blob(spot, r);
-      }
-      e.a(c, 1 - ease(seg(t, 0.78, 1)));
-      c.drawImage(m.sheet, 0, 0, cw * S, h * S, x1 - 0.5, 0, cw + 0.5, h);
-      for (let i = 0; i < Math.round(8 + 10 * e.pow); i++) {
-        // spores
-        const q = seg(t, 0.22 + 0.4 * e.r(i + 200), 0.6 + 0.5 * e.r(i + 200));
-        if (q <= 0 || q >= 1) continue;
-        e.a(c, Math.sin(q * Math.PI));
-        c.fillStyle = i % 3 ? "#c77af0" : "#f2d2ff";
-        const z = (0.8 + 0.9 * e.r(i + 220)) * u;
-        c.fillRect(
-          x1 + e.r(i + 210) * cw + Math.sin(q * 6 + i) * 3 * u,
-          h * (0.95 - 0.9 * q * (0.5 + 0.5 * e.r(i + 230))),
-          z,
-          z,
-        );
+      const { u } = e,
+        x1 = e.x1 / u,
+        x0 = e.x0 / u,
+        far = Math.min(e.w / u, x0 + 34),
+        front = mix(far + 8, x1, ease(seg(t, 0, 0.5))),
+        ebb = ease(seg(t, 0.5, 1.14)),
+        S = e.r(1) * 200;
+      const DEEP = (this.deep ||= ramp([
+          [0, "#020006"],
+          [0.5, "#0a021d"],
+          [0.78, "#25085a"],
+          [0.93, "#4a18a0"],
+          [1, "#7a3ee0"],
+        ])),
+        RIM = (this.rim ||= ramp([
+          [0, "#ffffff"],
+          [0.16, "#f0c4ff"],
+          [0.42, "#a13dff"],
+          [0.75, "#3d0a8c"],
+          [1, "#12022e"],
+        ]));
+      const curl = (x, y) =>
+        (soft(x * 1.6 + 8 * Math.sin(y * 0.36 + t * 9), y * 3.4 + S + t * 30) - 0.5) * 17 +
+        (soft(x * 4 - t * 40, y * 5.4 + S) - 0.5) * 7;
+      field(
+        c,
+        e,
+        [e.x1 - 9 * u, 0, far * u, e.h],
+        (x, y) => {
+          const grip = Math.min(1, Math.max(0, (x - x1 + 9) / 14)),
+            d = x - front - curl(x, y) * grip * (1 - 0.6 * seg(t, 0.42, 0.56)),
+            safe = x < x0 && x >= x1 - 0.8 ? HEALTH(y / 18) : 0;
+          if (x < x1 - 0.8) {
+            const lick = clamp(1 - (x1 - x) / 9) * seg(t, 0.3, 0.5) * (1 - ebb);
+            return veil(rgba(70, 10, 150), lick * (0.35 + 0.5 * noise(x * 6, y * 6 + t * 40)));
+          }
+          if (d < 0) {
+            if (d < -5 || !safe) return safe ? safe : d > -2.4 ? veil(RIM(0.4 - d * 0.24), (1 + d / 2.4) * 0.8) : 0;
+            return blend(safe, rgba(58, 4, 60), 1 + d / 5);
+          }
+          const fog = noise(x * 2.4 - t * 22, y * 3.4 + 6 * Math.sin(x * 0.2 + t * 5) + S),
+            dry = soft(x * 2.5 + S, y * 3.4 - t * 18) * 0.72 + 0.28 * (1 - clamp((x - x1) / (far - x1))),
+            left = dry - ebb * 1.12 + 0.02,
+            shore = clamp((far - x) * 0.2 + soft(x * 3 + t * 30, y * 4) * 1.6 - 1.1);
+          if (left < 0) return 0;
+          let col = d < 4.6 ? blend(RIM(d / 4.6), DEEP(fog), seg(d, 1.4, 4.6)) : DEEP(fog);
+          if (ebb > 0.01 && left < 0.13)
+            col = blend(rgba(226, 170, 255), blend(rgba(120, 40, 235), col, seg(left, 0.05, 0.13)), seg(left, 0, 0.05));
+          return veil(col, left * 18 * shore);
+        },
+        { bloom: 0.6, px: 32000 },
+      );
+      for (let i = 0; i < 26; i++) {
+        // stars, drifting with the current
+        const x = mix(x1 + 1, far, e.r(i + 10)) - t * (7 + 12 * e.r(i + 30)),
+          y = 1.5 + 15 * e.r(i + 50),
+          on =
+            seg(x - front, 2, 7) *
+            (1 - seg(t, 0.55 + 0.4 * e.r(i + 70), 0.72 + 0.4 * e.r(i + 70))) *
+            (0.55 + 0.45 * Math.sin(t * 24 + i * 2));
+        if (on <= 0 || x < x1) continue;
+        const z = (0.35 + 0.75 * Math.pow(e.r(i + 90), 3)) * u;
+        glow(c, e, x * u, y * u, z * 5, z * 5, "#b58aff", on * 0.8);
+        e.a(c, on);
+        c.fillStyle = "#ffffff";
+        c.beginPath();
+        c.arc(x * u, y * u, z * 0.7, 0, 7);
+        c.fill();
       }
     },
   });

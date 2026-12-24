@@ -18,7 +18,7 @@
     fire: ["smolder", "pyre"],
     frost: ["frostsplinter", "deepfreeze"],
     nature: ["chainspark", "stormsplitter"],
-    shadow: ["blight", "voidrift"],
+    shadow: ["blacktide", "voidrift"],
     holy: ["smite", "verdict"],
     arcane: ["unmaking", "orrery"],
   };
