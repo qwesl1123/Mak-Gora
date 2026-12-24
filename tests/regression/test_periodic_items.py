@@ -100,6 +100,7 @@ def _resolve_test_player_healing(
     source_name: str,
     recipient_label: str | None = None,
     source_kind: str | None = None,
+    **event_data: Any,
 ) -> dict[str, Any]:
     return resolver.resolve_player_produced_healing(
         producer,
@@ -109,6 +110,7 @@ def _resolve_test_player_healing(
         recipient_label=recipient_label,
         source_kind=source_kind,
         apply_damage=_unused_apply_damage,
+        **event_data,
     )
 
 

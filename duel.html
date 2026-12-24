@@ -766,21 +766,6 @@
         display: flex;
       }
 
-      /* Hit flash overlay — triggered by adding .hit-flash class in JS */
-      .bar-container.hit-flash::before {
-        content: '';
-        position: absolute;
-        inset: 0;
-        background: rgba(255, 60, 60, 0.35);
-        z-index: 3;
-        animation: hitFlash 0.4s ease-out forwards;
-        pointer-events: none;
-      }
-      @keyframes hitFlash {
-        0%   { opacity: 1; }
-        100% { opacity: 0; }
-      }
-
       .bar-fill {
         height: 100%;
         transition: width 0.3s ease;
@@ -850,6 +835,8 @@
         position: absolute;
         top: 0;
         height: 100%;
+        /* It sits on the end of the health, so it slides along with it. */
+        transition: left 0.3s ease, width 0.3s ease;
         background: linear-gradient(90deg,
           rgba(185, 215, 255, 0.42) 0%,
           rgba(210, 232, 255, 0.55) 65%,
@@ -2034,6 +2021,7 @@
     <link rel="stylesheet" href="{{ versioned_static('css/duel-mobile.css') }}" />
     <link rel="stylesheet" href="{{ versioned_static('css/duel-input.css') }}" />
     <link rel="stylesheet" href="{{ versioned_static('css/duel-playback.css') }}" />
+    <link rel="stylesheet" href="{{ versioned_static('css/duel-bar-fx.css') }}" />
   </head>
 
   <body>
@@ -3353,6 +3341,13 @@
     <script src="https://cdn.socket.io/4.6.1/socket.io.min.js"></script>
     <script src="{{ versioned_static('js/duel-status.js') }}"></script>
     <script src="{{ versioned_static('js/duel-status-water.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-bar-fx.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-bar-fx-hits.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-bar-fx-crits.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-bar-fx-heals.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-bar-fx-crit-heals.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-bar-fx-resources.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-bar-effects.js') }}"></script>
     <script src="{{ versioned_static('js/duel-playback.js') }}"></script>
     <script>
       const logDiv = document.getElementById("log");
@@ -4579,6 +4574,7 @@
       function resetLogSync(matchId = null) {
         playback.finish();
         renderSnapshotStatuses({});
+        window.barFx?.stop();
         currentTurn = null;
         lockBtn.disabled = true;
         duelInput?.reset();
@@ -4907,11 +4903,11 @@
         },
       };
 
-      function renderChampionResources({ side, res, resource }, phase) {
-        renderRes(res, championBars[side], resource || { id: "mp", label: "Mana", color: "var(--mana-blue)" }, phase);
+      function renderChampionResources({ side, res, resource, event }, phase) {
+        renderRes(res, championBars[side], resource || { id: "mp", label: "Mana", color: "var(--mana-blue)" }, phase, event);
       }
 
-      function renderRes(res, elements, resource, phase) {
+      function renderRes(res, elements, resource, phase, event) {
         // Label the bar before there are values to show, or a new duel on this
         // page would keep naming the resource of the last champion.
         // Apply resource type as a CSS class so gradients work (avoids inline backgroundColor override)
@@ -4929,6 +4925,7 @@
           }
           elements.primaryText.textContent = "--";
           elements.primaryBar.style.width = "0%";
+          window.renderBarEffects?.(elements, null, phase);
           return;
         }
 
@@ -4961,20 +4958,6 @@
         const primaryResource = primaryResourceFrom(res, resource);
         const primaryPercent = barPercent(primaryResource.value, primaryResource.max);
 
-        // Flash the HP container when HP drops. Compare exact values, since the
-        // browser rounds the stored width and unrelated cues also render here.
-        const prevPct = elements.hpPercent || 0;
-        elements.hpPercent = hpPercent;
-        if (hpPercent < prevPct && elements.hpContainer && !isDead) {
-          const c = elements.hpContainer;
-          c.classList.remove("hit-flash");
-          void c.offsetWidth; // reflow restarts the animation
-          c.classList.add("hit-flash");
-          // Consecutive hits restart the flash. An older timer must not end it.
-          clearTimeout(elements.flashTimer);
-          elements.flashTimer = setTimeout(() => c.classList.remove("hit-flash"), 420);
-        }
-
         elements.hpText.textContent = hasAbsorb
           ? `${res.hp} / ${res.hp_max} (+${absorbRemaining})`
           : `${res.hp} / ${res.hp_max}`;
@@ -4986,6 +4969,10 @@
         }
         elements.primaryText.textContent = `${primaryResource.value} / ${primaryResource.max}`;
         elements.primaryBar.style.width = primaryPercent + "%";
+        window.renderBarEffects?.(elements, {
+          hp: hpPercent / 100, absorb: hasAbsorb ? absorbPercentOfHp / 100 : 0,
+          power: primaryPercent / 100, resource: resource.id, event,
+        }, phase);
       }
 
       function renderChampionStatus({ side, effects, stealthed, panel }, phase) {

@@ -522,6 +522,140 @@ function testStatusPlayback(timers) {
   status("--");
 }
 
+// Steps the bar effects by hand, 20 frames a second, and compares the end of the health and the
+// shield that the browser computes with the real values. No time passes for CSS transitions here,
+// so one that starts by mistake keeps the old value and fails the check.
+function testBarPainting() {
+  receive("duel_role", "P1", "mage");
+  receive("duel_snapshot", fixture.snapshots.mage);
+  const box = friendlyHpContainer;
+  box.scrollIntoView({ block: "center" });
+  const { top, bottom } = box.getBoundingClientRect();
+  if (document.hidden || bottom <= 0 || top >= innerHeight) return;
+  barFx.stop();
+  const real = { now: performance.now, request: window.requestAnimationFrame };
+  let clock = performance.now(), queue = [];
+  performance.now = () => clock;
+  window.requestAnimationFrame = fn => queue.push(fn);
+  const frame = () => {
+    clock += 50;
+    for (const fn of queue.splice(0)) fn(clock);
+  };
+  const percent = (bar, name) => parseFloat(getComputedStyle(bar)[name]) / box.clientWidth * 100;
+  // The padding of a shield is the part behind the health.
+  const painted = () => {
+    const [left, width, behind] = ["left", "width", "paddingLeft"].map(name => percent(friendlyAbsorbBar, name));
+    return { hp: percent(friendlyHpBar, "width"), left: left + behind, size: width - behind, behind };
+  };
+  // How much thicker the paint lies on the new health than on the old, next to where the old ended.
+  // From 0 to 255, by the middle row, so single sparks don't count.
+  const seam = share => {
+    const canvas = box.querySelector(".bar-fx-canvas"), scale = canvas.width / parseFloat(canvas.style.width);
+    const pad = -parseFloat(canvas.style.left), x = (pad + box.clientWidth * share) * scale, rows = [];
+    const height = Math.floor((box.clientHeight - 2) * scale), wide = Math.ceil(2 * scale);
+    const alphas = at => {
+      const { data } = canvas.getContext("2d").getImageData(Math.round(at), Math.round((pad + 1) * scale), wide, height);
+      return Array.from({ length: height }, (_, y) => {
+        let sum = 0;
+        for (let i = 0; i < wide; i++) sum += data[(y * wide + i) * 4 + 3];
+        return sum / wide;
+      });
+    };
+    const left = alphas(x - 4 * scale), right = alphas(x + 2 * scale);
+    for (let y = 0; y < height; y++) rows.push(right[y] - left[y]);
+    return rows.sort((a, b) => a - b)[height >> 1];
+  };
+  const show = (hp, absorb, event, phase = "cue") =>
+    renderChampionResources({ side: "you", res: { hp, hp_max: 100, absorb, mp: 0, mp_max: 0 }, event }, phase);
+  const playing = () => box.classList.contains("bar-fx");
+  const rests = (hp, absorb, label) => {
+    const at = painted();
+    check(!playing() && Math.abs(at.hp - hp) < 0.5 && Math.abs(at.left - hp) < 0.5 && Math.abs(at.size - absorb) < 0.5,
+      label + " rests at " + JSON.stringify(at));
+  };
+  try {
+    const heals = [...Object.keys(fixture.snapshots), "item"].filter(by => barEffects.healing[by])
+      .flatMap(by => [{ by }, { by, critical: true }]);
+    for (const source of Object.keys(barEffects.special.healing)) heals.push({ by: "item", source });
+    for (const heal of heals) {
+      const event = { kind: "healing", ...heal }, name = barEffects.effectFor(event);
+      show(40, 16, undefined, "instant");
+      void box.offsetWidth;
+      show(72, 16, event);
+      check(playing(), name + " did not start");
+      const layer = element => Number(getComputedStyle(element).zIndex) || 0;
+      check(layer(friendlyAbsorbBar) < layer(friendlyHpBar) && layer(friendlyHpBar) < layer(friendlyHpText),
+        name + " stacks the bar wrong");
+      // The shield only ever moves right, in one glide, and leaves no hole behind the heal.
+      let { left } = painted();
+      check(Math.abs(left - 40) < 0.5, name + " moved the shield at once");
+      const past = [];
+      for (let i = 0; i < 100 && playing(); i++) {
+        past.push({ seam: seam(0.4), hp: painted().hp, moves: box.style.transform + friendlyHpText.style.transform });
+        frame();
+        const at = painted();
+        check(at.size > 15.5 && at.left > left - 0.1 && at.left - left < 12, name + " shield went from " + left + " to " + at.left);
+        check(!box.classList.contains("bar-fx-moving") || at.left - at.behind < 0.1, name + " left a gap before the shield");
+        left = at.left;
+      }
+      rests(72, 16, name);
+      // Well before its end the bar's own health lies under the effect, with no paint that ends in
+      // a line where the old health did, and the number has come to rest.
+      const late = past[Math.floor(past.length * 0.85)];
+      check(Math.abs(late.hp - 72) < 0.5 && Math.abs(late.seam) < 40, name + " leaves a line at the old health: " + JSON.stringify(late));
+      check(!past.at(-1).moves, name + " still moves the bar in its last frame: " + past.at(-1).moves);
+    }
+    const { transitionProperty, transitionDuration } = getComputedStyle(friendlyHpText);
+    check(/text-shadow|all/.test(transitionProperty) && parseFloat(transitionDuration) > 0, "the outline of the number switches at once");
+    // On a full bar the health stops at the sliver of shield, until the page lays it on top again.
+    show(80, 30, undefined, "instant");
+    void box.offsetWidth;
+    show(100, 30, { kind: "healing", by: "priest" });
+    let over = 0;
+    for (let i = 0; i < 100 && playing(); i++) {
+      over = Number(box.style.getPropertyValue("--bar-fx-over"));
+      const at = painted();
+      check(at.size > 1 && (!box.classList.contains("bar-fx-moving") || at.hp <= at.left + 0.1), "health covers the full bar's shield");
+      frame();
+    }
+    check(!playing() && painted().hp > 99.5 && painted().size > 1, "full bar rests at " + JSON.stringify(painted()));
+    check(over > 0.99, "the shield of a full bar changes its color at the end: " + over);
+    // HP paid while a heal still plays shows at once, with no dip under the new value.
+    for (const by of Object.keys(barEffects.healing)) {
+      show(40, 16, undefined, "instant");
+      void box.offsetWidth;
+      show(76, 16, { kind: "healing", by });
+      for (let i = 0; i < 18; i++) frame();
+      show(69, 16);
+      for (let i = 0; i < 9; i++) {
+        frame();
+        check(painted().hp > 68.5, by + " heal dips after a cost");
+      }
+      if (!playing()) rests(69, 16, by + " heal after a cost");
+      check(!playing(), by + " heal hides HP already spent");
+    }
+    // A hit that breaks the shield leaves it where it stood.
+    for (const by of Object.keys(barEffects.damage)) {
+      for (const critical of [false, true]) {
+        show(60, 14, undefined, "instant");
+        void box.offsetWidth;
+        show(38, 0, { kind: "damage", by, critical });
+        for (let i = 0; i < 100 && playing(); i++) {
+          const at = painted();
+          check(at.size < 0.5 || Math.abs(at.left - 60) < 0.5, by + " hit drags the broken shield to " + at.left);
+          frame();
+        }
+        rests(38, 0, by + " hit");
+      }
+    }
+  } finally {
+    barFx.stop();
+    performance.now = real.now;
+    window.requestAnimationFrame = real.request;
+    receive("disconnect");
+  }
+}
+
 function testResourcePlayback(timers) {
   const send = data => receive("duel_snapshot", data);
   const bars = {
@@ -541,8 +675,10 @@ function testResourcePlayback(timers) {
     check(primary.textContent === value + " / " + max && near(primaryBar.style.width, max ? value / max * 100 : 0) &&
       name.textContent === resource.label && primaryBar.classList.contains(
         { mp: "mana", rage: "rage", energy: "energy" }[resource.id]), label + " " + side + " resource");
-    check(getComputedStyle(hpBar).transitionProperty === "width" &&
-      getComputedStyle(hpBar).transitionDuration === "0.3s", label + " transition");
+    // An effect moves the fill itself.
+    check(hpBar.parentElement.classList.contains("bar-fx-moving") ||
+      (getComputedStyle(hpBar).transitionProperty === "width" &&
+      getComputedStyle(hpBar).transitionDuration === "0.3s"), label + " transition");
   }
   const final = (data, label) => ["you", "enemy"].forEach(side =>
     shows(side, data[side], data[side + "_resource"], label, data[side].hp <= 0));
@@ -609,14 +745,52 @@ function testResourcePlayback(timers) {
   check(seen.size === 4, "multi-hit updates " + [...seen]);
   step();
 
-  // A mana cost must not flash the HP bar, including at widths the browser rounds.
-  const flash = friendlyHpBar.parentElement;
-  begin("drain");
-  flash.classList.remove("hit-flash");
-  while (!logDiv.lastElementChild.textContent.endsWith("cast Drain Life.")) step();
-  check(!flash.classList.contains("hit-flash"), "cost flashed HP");
-  while (friendlyHpText.textContent.startsWith("40 ")) step();
-  check(flash.classList.contains("hit-flash"), "damage lost its existing flash");
+  // Effects start with the event that a cue carries. A cost has none and a snapshot never.
+  const { play } = barFx;
+  let played = [];
+  const names = new Map([[friendlyHpBar, "HP"], [enemyHpBar, "enemy HP"],
+    [friendlyPrimaryBar, "power"], [enemyPrimaryBar, "enemy power"]]);
+  barFx.play = (box, id, change) => {
+    const bar = box.querySelector(".bar-fill");
+    played.push(names.get(bar) + " " + id);
+    // The page shows the new value first.
+    check(near(bar.style.width, change.to * 100), "effect " + played.at(-1) + " ahead of its bar");
+    play(box, id, change);
+  };
+  try {
+    for (const [name, expected] of Object.entries({
+      multihit: "power spend,enemy HP unmaking,enemy HP unmaking",
+      drain: "power spend,enemy HP blacktide,enemy power spend,HP smolder,HP siphon",
+      rescue: "enemy power spend,HP smolder,power spend,HP vigil",
+      lethal: "enemy power spend,HP smolder",
+      form: "enemy power spend,HP smolder",
+      pact: "power spend",
+    })) {
+      played = [];
+      begin(name);
+      while (timers.size) step();
+      check(played.join() === expected, name + " played " + played);
+    }
+    // The heal's own flag picks the effect, also for a class with no critical heal today.
+    for (const by of [...Object.keys(fixture.snapshots), "item"]) {
+      const [normal, critical] = [false, true].map(critical =>
+        barEffects.effectFor({ kind: "healing", by, source: "empowerment", critical }));
+      check(barFx.has(normal) && barFx.has(critical) && normal !== critical, by + " heal effects");
+    }
+    check(barEffects.effectFor({ kind: "healing", by: "priest", source: "vampiric_touch" }) === "communion" &&
+      barEffects.effectFor({ kind: "healing", by: "priest", source: "vampiric_touch", critical: true }) === "rosewindow",
+      "special effect and its fallback");
+    played = [];
+    begin("multihit");
+    while (!played.includes("enemy HP unmaking")) step();
+    const { top, bottom } = enemyHpBar.getBoundingClientRect();
+    check(document.hidden || bottom <= 0 || top >= innerHeight ||
+      enemyHpBar.parentElement.querySelector(".bar-fx > .bar-fx-canvas"), "effect did not start");
+    receive("disconnect");
+    check(!document.querySelector(".bar-fx") && !enemyHpBar.parentElement.style.transform, "effect outlived its duel");
+  } finally {
+    barFx.play = play;
+  }
 
   // A newer turn settles this one first and then starts from its result.
   const { turn } = begin("multihit");
@@ -752,6 +926,7 @@ function testPlayback(input) {
     check(!timers.size && row().textContent.includes("DUEL ENDED!"), "reconnected history replayed");
     testStatusPlayback(timers);
     testResourcePlayback(timers);
+    testBarPainting();
     testStatusTransitions();
   } finally {
     window.setTimeout = schedule;

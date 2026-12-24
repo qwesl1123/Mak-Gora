@@ -19,6 +19,7 @@ See [`AGENTS.md`](AGENTS.md) for the binding architecture contracts and the clas
 - **Class ID:**
 - **Display name:**
 - **Class color (#RRGGBB):**
+- **HP bar effects (normal heal and critical heal, both required even with no critical heal yet):**
 - **Class description (Codex and champion tooltip):**
 - **Intended playstyle:**
 - **Strengths:**
@@ -214,6 +215,7 @@ forms and dynamic resources separately when applicable.
 - [ ] Verify picker and typed commands submit the same ID
 - [ ] Verify champion, ability and log colors and class descriptions
 - [ ] Verify resource bars and any form changes
+- [ ] Normal and critical heal effects in `static/js/duel-bar-effects.js`
 - [ ] Ability buttons
 - [ ] Tooltips
 - [ ] In-game static docs (`duel.html`)

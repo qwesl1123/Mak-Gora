@@ -3,7 +3,7 @@ import json
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Dict, Any, List, Optional, Tuple, Callable, Mapping, TypedDict
+from typing import Dict, Any, List, Optional, Tuple, Callable, Collection, Mapping, TypedDict
 from .combat_log import damage_phrase, participant_ref
 from .models import MatchState, PlayerState, PlayerBuild, Resources, PetState, combat_totals_entry, new_combat_totals
 from .damage_events import PassiveDamageEvent, make_queued_damage_event
@@ -111,6 +111,8 @@ from .effects import (
     end_of_turn,
     end_of_turn_pet,
     apply_effect_by_id,
+    damage_event,
+    healing_event,
     resource_cue,
     status_cue,
     status_playback,
@@ -319,6 +321,8 @@ def resolve_player_produced_healing(
     *,
     source_name: str,
     apply_damage: Callable[..., DamageApplicationResult],
+    source_id: str | None = None,
+    from_item: bool = False,
     recipient_label: str | None = None,
     source_kind: str | None = None,
     critical: bool = False,
@@ -330,6 +334,9 @@ def resolve_player_produced_healing(
     pet HP application stays local. When the producer has Mindgames, the full
     requested pre-cap amount becomes terminal Shadow damage through the shared
     damage pipeline.
+
+    ``source_id`` (an ability, effect or item ID) and ``from_item`` only tell
+    the HP bar which effect to play.
     """
 
     requested = max(0, int(requested_amount or 0))
@@ -360,7 +367,8 @@ def resolve_player_produced_healing(
             recipient.hp = min(int(recipient.hp_max), hp_before + requested)
             gained = max(0, int(recipient.hp) - hp_before)
         result["healing_gained"] = gained
-        result["resource_cue"] = resource_cue(recipient, hp=gained)
+        result["resource_cue"] = resource_cue(recipient, hp=gained, event=healing_event(
+            producer, source_id=source_id, from_item=from_item, critical=critical))
         result["overhealing"] = max(0, requested - gained)
         return result
 
@@ -531,27 +539,32 @@ def _apply_damage_application_stage(
     instance_damage: list[int],
     *,
     is_player_entity: bool,
+    school: str,
+    source_id: str | None = None,
+    critical_instances: Collection[int] = (),
 ) -> tuple[list[Dict[str, Any]], int, int, list[Dict[str, Any]]]:
     """
     Resolution layer: damage_application.
     Applies absorb consumption in instance order and then subtracts remaining HP.
+    The school, source and critical hits only describe each hit to the HP bar.
     """
     instance_results: list[Dict[str, Any]] = []
     total_absorbed = 0
     total_remaining = 0
     total_breakdown: list[Dict[str, Any]] = []
 
-    for value in instance_damage:
+    for index, value in enumerate(instance_damage):
         if is_player_entity:
             remaining, absorbed, breakdown = consume_absorbs(target_entity, value)
         else:
             remaining, absorbed, breakdown = value, 0, []
         total_absorbed += absorbed
         total_remaining += remaining
+        event = damage_event(school, source_id=source_id, critical=index in critical_instances)
         instance_results.append({
             "absorbed": absorbed, "hp_damage": remaining, "absorbed_breakdown": breakdown,
             "resource_cue": "".join(entry.get("resource_cue", "") for entry in breakdown)
-                            + resource_cue(target_entity, hp=-remaining),
+                            + resource_cue(target_entity, hp=-remaining, event=event),
         })
         total_breakdown.extend(breakdown)
 
@@ -662,6 +675,8 @@ def _resolve_actor_post_damage_reactions_stage(
             actor,
             dealt,
             source_name=source_name,
+            source_id=ability_id,
+            from_item=bool(ability.get("requires_weapon")),  # the weapon grants the ability
         )
         gained = int(healing_result.get("healing_gained", 0) or 0)
         totals = combat_totals_entry(combat_totals, actor_sid)
@@ -704,6 +719,7 @@ def _resolve_actor_post_damage_reactions_stage(
             actor,
             heal_value,
             source_name=source_name,
+            source_id=ability_id,
         )
         gained = int(healing_result.get("healing_gained", 0) or 0)
         totals = combat_totals_entry(combat_totals, actor_sid)
@@ -1418,6 +1434,7 @@ def _handle_kill_command_special(ctx: SpecialAbilityHandlerContext) -> Dict[str,
         pet,
         heal_value,
         source_name="Kill Command",
+        source_id=ctx.ability_id,
         critical=critical,
     )
     healed = int(healing_result.get("healing_gained", 0) or 0)
@@ -1449,6 +1466,7 @@ def _handle_healthstone_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, 
         ctx.actor,
         heal_value,
         source_name="Healthstone",
+        source_id=ctx.ability_id,
     )
     healed = int(healing_result.get("healing_gained", 0) or 0)
     if healing_result.get("twisted_by_mindgames"):
@@ -1482,6 +1500,7 @@ def _handle_holy_light_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, A
         ctx.actor,
         heal_value,
         source_name="Holy Light",
+        source_id=ctx.ability_id,
         critical=critical,
     )
     healed = int(healing_result.get("healing_gained", 0) or 0)
@@ -1512,6 +1531,7 @@ def _handle_flash_heal_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, A
         ctx.actor,
         heal_value,
         source_name="Flash Heal",
+        source_id=ctx.ability_id,
         critical=critical,
     )
     healed = int(healing_result.get("healing_gained", 0) or 0)
@@ -1538,6 +1558,7 @@ def _handle_lay_on_hands_special(ctx: SpecialAbilityHandlerContext) -> Dict[str,
         ctx.actor,
         missing_hp,
         source_name="Lay on Hands",
+        source_id=ctx.ability_id,
     )
     healed = int(healing_result.get("healing_gained", 0) or 0)
     if healing_result.get("twisted_by_mindgames"):
@@ -1649,6 +1670,7 @@ def _handle_wild_growth_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, 
             ctx.actor,
             heal_value,
             source_name="Wild Growth",
+            source_id=ctx.ability_id,
             critical=critical,
         )
         if critical:
@@ -1941,6 +1963,7 @@ def resolve_end_of_turn_stage(
             recipient,
             requested,
             source_name=source_name,
+            source_id=event.get("source_id"),
             recipient_label=event.get("recipient_label"),
             source_kind=event.get("source_kind"),
         )
@@ -2005,6 +2028,7 @@ def resolve_end_of_turn_stage(
                 healer,
                 heal_value,
                 source_name=source_name,
+                source_id=effect_id,
             )
             gained = int(healing_result.get("healing_gained", 0) or 0)
             totals["healing"] += gained
@@ -2184,6 +2208,7 @@ def resolve_end_of_turn_stage(
                     ps,
                     heal_value,
                     source_name="Ancestral Knowledge",
+                    source_id="ancestral_knowledge",
                 )
                 if healing_result.get("twisted_by_mindgames"):
                     match.log.append(str(healing_result.get("log") or ""))
@@ -3550,6 +3575,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     actor,
                     heal_value,
                     source_name="Penance (Self)",
+                    source_id=ability_id,
                     critical=critical,
                 )
                 prefix = f"Hit {hit_index}: " + ("Critical heal! " if critical else "")
@@ -3952,6 +3978,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     actor,
                     heal_on_hit,
                     source_name=str(ability.get("name") or "ability"),
+                    source_id=ability_id,
                     critical=heal_critical,
                 )
                 heal_prefix = prefix + ("Critical heal! " if heal_critical else "")
@@ -4675,6 +4702,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         resolve_non_player_mitigation: bool = True,
         resolve_player_mitigation: bool = False,
         source_kind: str | None = None,
+        source_id: str | None = None,
+        critical_instances: Collection[int] = (),
     ) -> DamageApplicationResult:
         normalized_school = normalize_school(school) or "physical"
         # source_kind is metadata only: it is normalized and echoed back on the
@@ -4686,7 +4715,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return _empty_damage_result(
                 school=normalized_school, subschool=subschool, redirect_log=None, source_kind=source_kind
             )
-        damage_school(normalized_school, subschool)
+        shown_school = damage_school(normalized_school, subschool)
         target, target_sid, is_player_target, redirected_to, redirect_log = resolve_target_resolution(
             target,
             target_label=target_sid,
@@ -4805,13 +4834,18 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             }
             if is_player_target:
                 flip_result["mindgames_healing_target_sid"] = target.sid
-                flip_result["mindgames_healing_cue"] = resource_cue(target, hp=actual_gained)
+                # The flip heals for the damage dealt, so it is never critical.
+                flip_result["mindgames_healing_cue"] = resource_cue(
+                    target, hp=actual_gained, event=healing_event(match.state[caster_sid], source_id="mindgames"))
             return flip_result
 
         instance_results, total_absorbed, total_remaining, total_breakdown = _apply_damage_application_stage(
             target,
             instance_values,
             is_player_entity=is_player_target,
+            school=shown_school,
+            source_id=source_id,
+            critical_instances=critical_instances,
         )
         _resolve_target_post_damage_reactions_stage(
             target_entity=target,
@@ -4846,6 +4880,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         requested_amount: int,
         *,
         source_name: str,
+        source_id: str | None = None,
+        from_item: bool = False,
         recipient_label: str | None = None,
         source_kind: str | None = None,
         critical: bool = False,
@@ -4860,6 +4896,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             recipient,
             requested_amount,
             source_name=source_name,
+            source_id=source_id,
+            from_item=from_item,
             recipient_label=recipient_label,
             source_kind=source_kind,
             critical=critical,
@@ -5088,6 +5126,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             # Mindgames-twisted regen sources arrive pre-tagged as self_damage;
             # plain DoT sources default to dot_tick.
             source_kind=source_kind,
+            source_id=source.get("effect_id"),
         )
         formatted = format_damage_log(
             f"{participant_ref(target_sid)} suffers __DMG_0__ damage from {dot_name}.",
@@ -5124,6 +5163,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             source_kind=normalize_damage_source_kind(
                 result1.get("source_kind"), default=DAMAGE_SOURCE_DIRECT_ABILITY
             ),
+            source_id=result1.get("ability_id"),
+            critical_instances=result1.get("critical_instances", ()),
         )
     )
     dealt2_data = (
@@ -5144,6 +5185,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             source_kind=normalize_damage_source_kind(
                 result2.get("source_kind"), default=DAMAGE_SOURCE_DIRECT_ABILITY
             ),
+            source_id=result2.get("ability_id"),
+            critical_instances=result2.get("critical_instances", ()),
         )
     )
     dealt1 = int(dealt1_data.get("hp_damage", 0) or 0)

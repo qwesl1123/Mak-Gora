@@ -20,6 +20,7 @@ from .effects import (
     remove_effect,
     single_target_redirect_pet,
     harmful_effect_block,
+    healing_event,
     resource_cue,
     status_cue,
     apply_player_healing,
@@ -648,7 +649,8 @@ def _apply_pet_healing(owner, pet, owner_sid, match, heal_value: int) -> None:
     owner_gained = apply_player_healing(owner, heal_value)
     match.log.append(
         f"{pet.name} restores {pet_gained} HP to itself and "
-        f"{owner_gained} HP{resource_cue(owner, hp=owner_gained)} to {participant_ref(owner_sid)}."
+        f"{owner_gained} HP{resource_cue(owner, hp=owner_gained, event=healing_event(owner))} "
+        f"to {participant_ref(owner_sid)}."
     )
     # Both halves are pet-produced healing: credit pet_healing (and cap losses
     # to pet_overhealing) under the owner SID for routing, never the owner's
