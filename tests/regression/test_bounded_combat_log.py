@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import random
+import re
 import runpy
 import sys
 import types
@@ -752,11 +753,12 @@ def scenario_status_breaks_and_partial_lines() -> bool:
     return True
 
 
-def _bar_cues(match, viewer, side):
-    """(visible text up to the reveal, bar values, primary resource) for the latest turn."""
+def _bar_cues(match, viewer, side, *, events=False):
+    """(visible text up to the reveal, bar values, primary resource[, event]) for the latest turn."""
     snap = SOCKETS.snapshot_for(match, viewer)
     return [
-        (snap["log"][index][:cue["end"]], cue["res"], cue["resource"]["id"])
+        (re.sub(r"\[\[/?fx[^\]]*\]\]", "", snap["log"][index])[:cue["end"]], cue["res"], cue["resource"]["id"],
+         *([cue.get("event")] if events else ()))
         for index, row in sorted(snap.get("log_resources", {}).items())
         for cue in row if cue["side"] == side
     ]
@@ -1064,6 +1066,13 @@ def scenario_resource_cues_reconcile_with_snapshots() -> bool:
                 assert last["hp"] == final["hp"], (left, right, match.turn, side, last, final)
                 assert last["absorb"] >= final["absorb"], "shield gain without a cue"
                 assert all(last[key] <= final[key] for key in ("mp", "energy", "rage")), "cost without a cue"
+                # Only HP paid as a cost moves without saying what hit or healed.
+                hp = before[side]["hp"]
+                for text, res, _, event in _bar_cues(match, viewer, side, events=True):
+                    kind = "healing" if res["hp"] > hp else "damage" if res["hp"] < hp else None
+                    paid = kind == "damage" and re.search(r"(?:sacrifices|devours) \d+ HP$", text)
+                    assert not kind or paid or (event and event["kind"] == kind), (kind, event, text)
+                    hp = res["hp"]
                 assert all(res["hp"] <= res["hp_max"] and res["absorb"] >= 0 and
                            0 <= res[key] <= res[key + "_max"]
                            for _, res, _ in cues for key in ("mp", "energy", "rage"))

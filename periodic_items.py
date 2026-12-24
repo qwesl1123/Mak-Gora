@@ -222,6 +222,8 @@ def periodic_self_heal(
         owner,
         heal_value,
         source_name=item_name,
+        source_id=activation.item_id,
+        from_item=True,
     )
     gained = int(healing_result.get("healing_gained", 0) or 0)
     totals = combat_totals_entry(context.match.combat_totals, activation.owner_sid)

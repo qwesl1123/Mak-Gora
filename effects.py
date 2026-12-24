@@ -30,6 +30,7 @@ class PlayerProducedHealingEvent(TypedDict, total=False):
     recipient_label: str
     requested_healing: int
     source_name: str
+    source_id: str | None
     source_kind: str
     normal_log_source_name: str
     # Resources are already restored locally in effects.py. These values only
@@ -1453,11 +1454,11 @@ class _StatusPlayback:
     def capture(self, target, ids):
         effects = [dict(fx) for fx in target.effects if fx.get("id") in ids]
         absorbs = {key: dict(layer) for key, layer in target.res.absorbs.items() if key in ids}
-        return self.mark(target.sid, ids, effects, absorbs, {"absorb": self.absorb_change(target, ids)})
+        return self.mark(target.sid, ids, effects, absorbs, {"absorb": self.absorb_change(target, ids)}, None)
 
-    def capture_resources(self, target, layer_ids, changes):
+    def capture_resources(self, target, layer_ids, changes, event=None):
         changes = {**changes, "absorb": self.absorb_change(target, layer_ids)}
-        return self.mark(target.sid, (), [], {}, changes) if any(changes.values()) else ""
+        return self.mark(target.sid, (), [], {}, changes, event) if any(changes.values()) else ""
 
     def resources(self, sid):
         # Logs can present a gain before the loss that made room for it. Keep
@@ -1479,7 +1480,7 @@ class _StatusPlayback:
         }
 
     def reveal(self, index):
-        sid, ids, effects, absorbs, changes = self.pending[index]
+        sid, ids, effects, absorbs, changes, event = self.pending[index]
         cues = []
         if ids and (status := self.reveal_status(sid, ids, effects, absorbs)) is not None:
             cues.append((sid, "log_status", status))
@@ -1490,7 +1491,7 @@ class _StatusPlayback:
         after = self.resources(sid)
         if self.last_resources[sid] != after:
             self.last_resources[sid] = after
-            cues.append((sid, "log_resources", after))
+            cues.append((sid, "log_resources", {**after, "event": event} if event else after))
         return cues
 
     def reveal_status(self, sid, ids, effects, absorbs):
@@ -1526,12 +1527,36 @@ def status_cue(target, *effect_ids):
     return changes.capture(target, effect_ids)
 
 
-def resource_cue(target, *layer_ids, **changes):
-    """Attach a champion's actual HP/resource deltas or changed shield layers to a log fragment."""
+def resource_cue(target, *layer_ids, event=None, **changes):
+    """Attach a champion's actual HP/resource deltas or changed shield layers to a log fragment.
+
+    ``event`` says what moved the HP: ``damage_event()`` or ``healing_event()``.
+    Costs and resource changes have none.
+    """
     playback = status_changes.get()
     if playback is None or not isinstance(target, PlayerState):
         return ""
-    return playback.capture_resources(target, layer_ids, changes)
+    return playback.capture_resources(target, layer_ids, changes, event)
+
+
+def _bar_event(kind: str, by: str | None, source_id: str | None, critical: bool) -> Dict[str, Any]:
+    return {"kind": kind, "by": by, **({"source": source_id} if source_id else {}), **({"critical": True} if critical else {})}
+
+
+def damage_event(school: str, *, source_id: str | None = None, critical: bool = False) -> Dict[str, Any]:
+    """Tell the HP bar which school hit and whether it was critical. The page picks the effect."""
+    return _bar_event("damage", school, source_id, critical)
+
+
+def healing_event(
+    healer: PlayerState, *, source_id: str | None = None, from_item: bool = False, critical: bool = False
+) -> Dict[str, Any]:
+    """Tell the HP bar which class healed, or that an item did, and whether it was critical.
+
+    ``critical`` is the heal's own flag. A class whose heals cannot crit today
+    needs nothing here when one of them can.
+    """
+    return _bar_event("healing", "item" if from_item else healer.build.class_id, source_id, critical)
 
 
 def build_champion_mouseover_payload(ps: PlayerState) -> Dict[str, Any]:
@@ -2617,6 +2642,8 @@ def trigger_on_hit_passives(
                     attacker,
                     heal_value,
                     source_name=str(effect.get("source_item") or "item"),
+                    source_id=effect.get("source_item_id"),
+                    from_item=True,
                     critical=critical,
                 )
                 crit_text = "Critical heal! " if critical else ""
@@ -3147,6 +3174,7 @@ def trigger_end_of_turn_effects(
                     "source_name": str(
                         effect.get("healing_source_name") or effect_name
                     ),
+                    "source_id": effect.get("id"),
                     "normal_log_source_name": str(effect_name),
                     "already_applied_resource_recoveries": {
                         "mp": mp_recovered,
@@ -3162,7 +3190,8 @@ def trigger_end_of_turn_effects(
         if should_log_recovery and log is not None:
             recovered_parts: list[str] = []
             if hp_gain > 0:
-                recovered_parts.append(f"{hp_recovered} HP" + resource_cue(ps, hp=hp_recovered))
+                event = healing_event(ps, source_id=effect.get("id"))
+                recovered_parts.append(f"{hp_recovered} HP" + resource_cue(ps, hp=hp_recovered, event=event))
             if mp_recovered > 0:
                 recovered_parts.append(f"{mp_recovered} Mana" + resource_cue(ps, mp=mp_recovered))
             if energy_recovered > 0:

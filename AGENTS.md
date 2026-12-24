@@ -19,6 +19,7 @@ Core files:
 * `sockets.py`: viewer-relative snapshot serialization and the post-combat summary line.
 * `duel.html`: frontend UI and player-facing static documentation.
 * `static/css/duel-mobile.css`: phone layout, responsive spacing and tooltip sizing. Keep every rule inside the 600 CSS pixel maximum-width breakpoint.
+* `static/js/duel-bar-effects.js`: the one table from a hit or heal to its HP bar effect. `duel-bar-fx.js` is the drawing engine and the other `duel-bar-fx-*.js` files hold the effects.
 * `static/js/duel-mobile.js`: phone tap and tooltip interactions, panel expansion and viewport handling. Activate only at the same breakpoint and undo mobile bindings on exit.
 * `tests/regression/`: domain-organized deterministic regression scenarios.
 * `tests/regression/registry.py`: authoritative scenario registration and execution order (`SCENARIOS`, `run_all`, `validate_scenario_registry`).
@@ -942,6 +943,12 @@ a cue as `resource_cue`. Append it to the visible damage or healing text, and
 use the cue on each `instances` entry when hits are shown separately. Hits
 spend shields with their damage text, and costs land on the cast text.
 
+A cue that changes HP by a hit or a heal also says what it was. Pass
+`event=damage_event(school, ...)` or `event=healing_event(healer, ...)` with the
+packet's own `critical` flag. The shared damage and healing pipelines do this, so
+give them `source_id` (ability, effect or item ID), and `from_item=True` when an
+item heals. HP paid as a cost has no event. The event never changes combat math.
+
 Deltas are summed in presentation order from turn-start values, because the
 log may show events in a different order from the engine. Each cue applies
 once. Snapshot `log_resources` uses the same offsets as `log_status` and
@@ -965,6 +972,20 @@ A new status needs a line in `styles`. A new effect needs an entry in
 `statusEffects` with its timing, fades and drawing. Give a larger one its own
 file, like `duel-status-water.js`, and load it after `duel-status.js`. Keep
 effect names out of `animate()`.
+
+HP and resource bar effects live in `static/js/duel-bar-*.js`. The server sends
+only the event. `duel-bar-effects.js` turns it into an effect, by damage school or
+by the healer's class (or `item`), with a normal and a critical one for each and
+a short list of special sources. A new class or school needs both, even when it
+has no critical heal, because the heal's own flag decides which one plays. To draw
+a new effect, `add()` it in the matching `duel-bar-fx-*.js` file and name it in the
+table. Give it one visible tick, because more would read as more hits or heals.
+
+Only cues of a live log play effects. Snapshots, history, recovery and skipped
+playback set the bars at once, and a change with no event or no visible difference
+only slides. Effects also play when the device asks for reduced motion. They
+draw on a canvas and move the fill through CSS variables. Never write a bar's
+text, width or shield from an effect.
 
 ### Match-scoped combat log delivery
 

@@ -337,7 +337,8 @@ def _combat_log_payload(match, viewer_sid, *, after=None):
                 end += len(damage_text(part)[0])
                 if kind == "log_resources":
                     view = {"res": view["res"],
-                            "resource": _primary_resource(_picked_class_id(match, sid), view["form"])}
+                            "resource": _primary_resource(_picked_class_id(match, sid), view["form"]),
+                            **({"event": view["event"]} if "event" in view else {})}
                 cue_ranges[kind].setdefault(index, []).append({
                     "end": end, "side": "you" if sid == you else "enemy", **view,
                 })

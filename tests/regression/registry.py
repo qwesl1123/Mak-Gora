@@ -30,6 +30,7 @@ from . import (
     test_damage_pipeline,
     test_dots_hots,
     test_healing,
+    test_bar_effects,
     test_pets,
     test_effects_cc,
     test_ui_docs_metadata,
@@ -336,6 +337,11 @@ from .test_healing import (
     scenario_critical_heal_caps_mindgames_and_clarity,
     scenario_healing_docs_match_data,
 )
+from .test_bar_effects import (
+    scenario_bar_effects_cover_every_class_and_school,
+    scenario_bar_events_describe_hits,
+    scenario_bar_events_describe_heals,
+)
 from .test_pets import (
     scenario_pet_summon_data_driven,
     scenario_pet_totem_runtime_normalization_phase1,
@@ -587,6 +593,7 @@ _DOMAIN_MODULES = (
     test_damage_pipeline,
     test_dots_hots,
     test_healing,
+    test_bar_effects,
     test_pets,
     test_effects_cc,
     test_ui_docs_metadata,
@@ -1091,6 +1098,9 @@ SCENARIOS = [
     scenario_percentage_heals_match_class_max_hp_and_grow,
     scenario_critical_heal_caps_mindgames_and_clarity,
     scenario_healing_docs_match_data,
+    scenario_bar_effects_cover_every_class_and_school,
+    scenario_bar_events_describe_hits,
+    scenario_bar_events_describe_heals,
     scenario_content_declarations,
     scenario_runtime_content,
     scenario_malformed_content_diagnostics,

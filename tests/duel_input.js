@@ -541,8 +541,10 @@ function testResourcePlayback(timers) {
     check(primary.textContent === value + " / " + max && near(primaryBar.style.width, max ? value / max * 100 : 0) &&
       name.textContent === resource.label && primaryBar.classList.contains(
         { mp: "mana", rage: "rage", energy: "energy" }[resource.id]), label + " " + side + " resource");
-    check(getComputedStyle(hpBar).transitionProperty === "width" &&
-      getComputedStyle(hpBar).transitionDuration === "0.3s", label + " transition");
+    // An effect moves the fill itself.
+    check(hpBar.parentElement.classList.contains("bar-fx-moving") ||
+      (getComputedStyle(hpBar).transitionProperty === "width" &&
+      getComputedStyle(hpBar).transitionDuration === "0.3s"), label + " transition");
   }
   const final = (data, label) => ["you", "enemy"].forEach(side =>
     shows(side, data[side], data[side + "_resource"], label, data[side].hp <= 0));
@@ -609,14 +611,52 @@ function testResourcePlayback(timers) {
   check(seen.size === 4, "multi-hit updates " + [...seen]);
   step();
 
-  // A mana cost must not flash the HP bar, including at widths the browser rounds.
-  const flash = friendlyHpBar.parentElement;
-  begin("drain");
-  flash.classList.remove("hit-flash");
-  while (!logDiv.lastElementChild.textContent.endsWith("cast Drain Life.")) step();
-  check(!flash.classList.contains("hit-flash"), "cost flashed HP");
-  while (friendlyHpText.textContent.startsWith("40 ")) step();
-  check(flash.classList.contains("hit-flash"), "damage lost its existing flash");
+  // Effects start with the event that a cue carries. A cost has none and a snapshot never.
+  const { play } = barFx;
+  let played = [];
+  const names = new Map([[friendlyHpBar, "HP"], [enemyHpBar, "enemy HP"],
+    [friendlyPrimaryBar, "power"], [enemyPrimaryBar, "enemy power"]]);
+  barFx.play = (box, id, change) => {
+    const bar = box.querySelector(".bar-fill");
+    played.push(names.get(bar) + " " + id);
+    // The page shows the new value first.
+    check(near(bar.style.width, change.to * 100), "effect " + played.at(-1) + " ahead of its bar");
+    play(box, id, change);
+  };
+  try {
+    for (const [name, expected] of Object.entries({
+      multihit: "power spend,enemy HP unmaking,enemy HP unmaking",
+      drain: "power spend,enemy HP blight,enemy power spend,HP smolder,HP siphon",
+      rescue: "enemy power spend,HP smolder,power spend,HP vigil",
+      lethal: "enemy power spend,HP smolder",
+      form: "enemy power spend,HP smolder",
+      pact: "power spend",
+    })) {
+      played = [];
+      begin(name);
+      while (timers.size) step();
+      check(played.join() === expected, name + " played " + played);
+    }
+    // The heal's own flag picks the effect, also for a class with no critical heal today.
+    for (const by of [...Object.keys(fixture.snapshots), "item"]) {
+      const [normal, critical] = [false, true].map(critical =>
+        barEffects.effectFor({ kind: "healing", by, source: "empowerment", critical }));
+      check(barFx.has(normal) && barFx.has(critical) && normal !== critical, by + " heal effects");
+    }
+    check(barEffects.effectFor({ kind: "healing", by: "priest", source: "vampiric_touch" }) === "communion" &&
+      barEffects.effectFor({ kind: "healing", by: "priest", source: "vampiric_touch", critical: true }) === "rosewindow",
+      "special effect and its fallback");
+    played = [];
+    begin("multihit");
+    while (!played.includes("enemy HP unmaking")) step();
+    const { top, bottom } = enemyHpBar.getBoundingClientRect();
+    check(document.hidden || bottom <= 0 || top >= innerHeight ||
+      enemyHpBar.parentElement.querySelector(".bar-fx > .bar-fx-canvas"), "effect did not start");
+    receive("disconnect");
+    check(!document.querySelector(".bar-fx") && !enemyHpBar.parentElement.style.transform, "effect outlived its duel");
+  } finally {
+    barFx.play = play;
+  }
 
   // A newer turn settles this one first and then starts from its result.
   const { turn } = begin("multihit");

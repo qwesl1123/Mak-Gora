@@ -77,9 +77,12 @@ def sequence_status_changes(line, sequence, cues):
         removed += len(mark[0])
         for sid, kind, view in changes.reveal(int(mark[1])):
             row = cues.setdefault(sequence, [])
-            # Shield layers and HP changed by one packet reveal as one update.
+            # Shield layers and HP changed by one packet reveal as one update,
+            # which keeps the packet's event.
             if row and kind == "log_resources" and row[-1][:3] == (offset, sid, kind):
-                row.pop()
+                shield = row.pop()[3]
+                if "event" in shield:
+                    view = {"event": shield["event"], **view}
             row.append((offset, sid, kind, view))
         return ""
 
