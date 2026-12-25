@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from contextlib import contextmanager
 from copy import copy
-from typing import Any, Callable, Dict, List, Mapping, Optional, TypedDict
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, TypedDict
 
 from .combat_log import participant_ref, status_changes
 from .models import PetState, PlayerState
@@ -1537,6 +1537,42 @@ def resource_cue(target, *layer_ids, event=None, **changes):
     if playback is None or not isinstance(target, PlayerState):
         return ""
     return playback.capture_resources(target, layer_ids, changes, event)
+
+
+# The damage of each landed hit and the bar changes that its cue will show.
+GainCues = List[Tuple[int, Dict[str, int]]]
+
+
+def reserve_gain_cues(player: PlayerState, instances: Sequence[Dict[str, Any]]) -> GainCues:
+    """Reserve a cue for ``player`` beside each landed hit, for a resource gain from its damage.
+
+    Such a gain is one grant, often made when the text of the hits is already
+    written. ``fill_gain_cues()`` then gives each hit its part. Log the text only
+    after that. A cue that stays empty shows nothing.
+    """
+    playback = status_changes.get()
+    gain_cues: GainCues = []
+    for instance in instances if playback is not None else ():
+        if instance["hp_damage"] > 0:
+            changes: Dict[str, int] = {}
+            instance["resource_cue"] += playback.mark(player.sid, (), [], {}, changes, None)
+            gain_cues.append((instance["hp_damage"], changes))
+    return gain_cues
+
+
+def fill_gain_cues(gain_cues: GainCues, resource: str, gained: int, requested: int) -> None:
+    """Split the ``gained`` amount over the hits, so each one moves the bar with its own number.
+
+    The parts add up to ``gained``. When the cap cut the ``requested`` amount, the
+    first hits fill the bar and the rest have nothing left to add.
+    """
+    total = sum(damage for damage, _ in gain_cues)
+    landed = shown = 0
+    for damage, changes in gain_cues:
+        landed += damage
+        reached = min(gained, max(gained, requested) * landed // total)
+        changes[resource] = changes.get(resource, 0) + reached - shown
+        shown = reached
 
 
 def _bar_event(kind: str, by: str | None, source_id: str | None, critical: bool) -> Dict[str, Any]:

@@ -763,7 +763,8 @@ function testResourcePlayback(timers) {
       drain: "power spend,enemy HP blacktide,enemy power spend,HP smolder,HP siphon",
       rescue: "enemy power spend,HP smolder,power spend,HP vigil",
       lethal: "enemy power spend,HP smolder",
-      form: "enemy power spend,HP smolder",
+      form: "enemy power spend,HP smolder,power gain",
+      victory: "enemy HP flinch,power gain,HP transfusion",
       pact: "power spend",
     })) {
       played = [];

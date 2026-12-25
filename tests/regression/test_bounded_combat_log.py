@@ -989,8 +989,8 @@ def scenario_resource_reveal_costs_gains_and_forms() -> bool:
     submit_turn(match, "bear", "fireball")
     form, hit = _bar_cues(match, druid.sid, "you")
     assert form[0].endswith("shifts into Bear Form.") and form[2] == hit[2] == "rage"
-    # Rage from being hit is not logged. The cue still holds the earlier value.
-    assert hit[1]["rage"] == 0 < druid.res.rage
+    # Rage from being hit comes with the hit, like the HP it cost.
+    assert hit[0].endswith("Fire damage") and form[1]["rage"] == 0 < hit[1]["rage"] == druid.res.rage
 
     # The variable cost of this heal is spent at the cast, not at the first tick.
     druid.res.rage, druid.res.hp = 40, 50
@@ -1003,6 +1003,118 @@ def scenario_resource_reveal_costs_gains_and_forms() -> bool:
     match.state[match.players[0]].res.mp = 1
     submit_turn(match, "pyroblast", "pass_turn")
     assert "log_resources" not in SOCKETS.snapshot_for(match, match.players[0])
+    return True
+
+
+def scenario_every_ability_shows_its_resource_changes() -> bool:
+    """Cast every ability once, new ones included. A change that no log text shows moves its bar too late."""
+    resources = ("mp", "energy", "rage")
+    declared, shown = set(), set()
+
+    def cast(ability_id, ability, gains, *, dodged):
+        weapon = ability.get("requires_weapon")
+        for match, actions, actor, target in _both_player_orders(
+            (ability.get("classes", ["warrior"])[0], ability_id), ("druid", "pass_turn"),
+            first_items={"weapon": weapon} if weapon else None,
+        ):
+            # Half-full bars can move both ways. A bear also gains rage from every hit.
+            target.res.hp_max = 1000
+            for player in (actor, target):
+                for key in ("hp", *resources):
+                    setattr(player.res, key, getattr(player.res, f"{key}_max") // 2)
+            actor.res.hp -= 1
+            effects.apply_form(target, "bear_form")
+            _add_pet(target, "imp")
+            if dodged:
+                effects.apply_effect_by_id(target, "blink")
+            if "requires_target_hp_below" in ability:
+                target.res.hp = 100
+            if "requires_form" in ability:
+                effects.apply_form(actor, ability["requires_form"])
+            if "requires_effect" in ability:
+                effects.apply_effect_by_id(actor, ability["requires_effect"])
+            if ability.get("requires_circle"):
+                effects.apply_effect_by_id(actor, "demonic_circle")
+            if ability.get("requires_active_pet"):
+                _add_pet(actor, "pet", "emerald_serpent")
+            started = {player.sid: {key: getattr(player.res, key) for key in resources} for player in (actor, target)}
+            submit_turn(match, *actions)
+            for player, side in ((actor, "you"), (target, "enemy")):
+                last = started[player.sid]
+                for text, res, _ in _bar_cues(match, actor.sid, side):
+                    if player is actor and gains and any(res[key] > last[key] for key in resources):
+                        assert re.search(r" damage\.?$| \d+ (?:mana|energy|rage)\.$", text), (ability_id, text)
+                        shown.add(ability_id)
+                    last = {key: res[key] for key in resources}
+                assert last == {key: getattr(player.res, key) for key in resources}, (
+                    ability_id, side, last, "a resource changed without a cue")
+
+    # The refill at the end of a turn is the one silent change, so leave it out here.
+    with (
+        patch.dict(effects.DEFAULTS, {"mp_regen_per_turn": 0, "energy_regen_per_turn": 0}),
+        patch.object(effects, "mana_regen_from_spirit", lambda _: 0),
+        patch.object(resolver, "hit_chance", lambda *_: 100),
+    ):
+        for ability_id, ability in ABILITIES.items():
+            chances = [{**gain, "chance": 1.0} for gain in ability.get("on_hit_resource_gains", ())]
+            gains = bool(chances or ability.get("resource_gain") or ability.get("resource_gain_on_dealt"))
+            if gains:
+                declared.add(ability_id)
+            with patch.dict(ability, {"on_hit_resource_gains": chances}):
+                cast(ability_id, ability, gains, dodged=False)
+                if ability.get("target_mode") == "aoe_enemy":
+                    cast(ability_id, ability, gains, dodged=True)
+    assert shown == declared >= {"victory_rush", "crusader_strike", "rip", "overpower", "cleave", "maul", "aimed_shot"}, (
+        declared - shown)
+    return True
+
+
+def scenario_resource_gains_move_with_their_hit() -> bool:
+    strike_again = {"type": "item_passive", "source_item": "Test Blade",
+                    "passive": {"type": "strike_again", "trigger": "on_hit", "chance": 1.0, "multiplier": 0.5}}
+    with patch.object(resolver, "hit_chance", lambda *_: 100):
+        # A flat gain comes with the hit, ahead of the heal of the same cast.
+        for match, actions, warrior, _ in _both_player_orders(("warrior", "victory_rush"), ("mage", "pass_turn")):
+            warrior.res.hp = 40
+            submit_turn(match, *actions)
+            _check_bars(match, warrior, "rage", [("Physical damage.", 5)])
+            _check_bars(match, warrior, "hp", [("Physical damage.", 40), (" HP", warrior.res.hp)])
+
+        # Rage from damage comes with each number that earned it: the hit, an item's
+        # extra strike, and every pet in the area, even when the champion dodged.
+        for ability_id, dodged, count in (("overpower", False, 2), ("cleave", False, 4), ("cleave", True, 2)):
+            for match, actions, warrior, mage in _both_player_orders(("warrior", ability_id), ("mage", "pass_turn")):
+                warrior.effects.append(strike_again)
+                if dodged:
+                    effects.apply_effect_by_id(mage, "blink")
+                for number in range(2):
+                    _add_pet(mage, f"imp_{number}")
+                submit_turn(match, *actions)
+                snap = SOCKETS.snapshot_for(match, warrior.sid)
+                hits = [int(snap["log"][index][start:end].split()[0]) for index, row in sorted(snap["log_damage"].items())
+                        for start, end, school, *_ in row if school == "physical"]
+                assert len(hits) == count, (ability_id, dodged, hits)
+                _check_bars(match, warrior, "rage", [
+                    ("Physical damage", sum(hits[:shown])) for shown in range(1, count + 1)
+                ])
+                assert warrior.res.rage == sum(hits)
+
+        # A bear gains rage from each hit it takes, together with the HP it loses.
+        # The hit that fills the bar takes all that is left.
+        for rage in (0, 99):
+            for match, actions, _, druid in _both_player_orders(("mage", "arcane_barrage"), ("druid", "pass_turn")):
+                effects.apply_form(druid, "bear_form")
+                druid.res.rage, hp = rage, druid.res.hp
+                submit_turn(match, *actions)
+                cues = [res for _, res, _ in _bar_cues(match, druid.sid, "you")]
+                assert len(cues) == 3 and cues[0]["hp"] < hp and cues[-1]["rage"] == druid.res.rage
+                assert all(res["rage"] == min(100, rage + hp - res["hp"]) for res in cues)
+
+    # One grant is rounded once, so the parts always add up to it.
+    for gained, requested, parts in ((39, 30, [13, 13, 13]), (31, 24, [10, 10, 11]), (5, 30, [5, 0, 0]), (0, 30, [0, 0, 0])):
+        cues = [(10, {}) for _ in parts]
+        effects.fill_gain_cues(cues, "rage", gained, requested)
+        assert [changes["rage"] for _, changes in cues] == parts, (gained, requested, cues)
     return True
 
 
@@ -1065,7 +1177,9 @@ def scenario_resource_cues_reconcile_with_snapshots() -> bool:
                 final = after[side]
                 assert last["hp"] == final["hp"], (left, right, match.turn, side, last, final)
                 assert last["absorb"] >= final["absorb"], "shield gain without a cue"
-                assert all(last[key] <= final[key] for key in ("mp", "energy", "rage")), "cost without a cue"
+                assert all(last[key] <= final[key] for key in ("mp", "energy")), "cost without a cue"
+                # Unlike mana and energy, rage has no silent refill at the end of a turn.
+                assert last["rage"] == final["rage"], (left, right, match.turn, side, last, final)
                 # Only HP paid as a cost moves without saying what hit or healed.
                 hp = before[side]["hp"]
                 for text, res, _, event in _bar_cues(match, viewer, side, events=True):
