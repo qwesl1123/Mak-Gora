@@ -981,7 +981,7 @@ the DOM value authoritative and never schedule combat playback.
 
 A new status needs a line in `styles`. A new effect needs an entry in
 `statusEffects` with its timing, fades and drawing. Give a larger one its own
-file, like `duel-status-water.js`, and load it after `duel-status.js`. Keep
+file, like `duel-status-water.js` or `duel-status-mind.js`, and load it after `duel-status.js`. Keep
 effect names out of `animate()`.
 
 HP and resource bar effects live in `static/js/duel-bar-*.js`. The server sends

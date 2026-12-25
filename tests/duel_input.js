@@ -327,7 +327,7 @@ function testStatusTransitions() {
     for (const [label, source, style] of [
       ["Stunned", "paladin", "pulse"], ["Stunned", "rogue", "pulse"], ["CYCLONED", "druid", "pulse"],
       ["Guarded", "hunter", "pulse"], ["Immune", "mage", "pulse"], ["Frozen", "hunter", "ice"],
-      ["Feared", "priest", "terror"], ["Stealthed", "druid", "water"], ["Empowered", "mage", "embers"],
+      ["Feared", "priest", "terror"], ["Stealthed", "druid", "water"], ["Mindgamed", "priest", "mind"], ["Empowered", "mage", "embers"],
       ["Blinked", "mage", "wraith"], ["Teleported", "warlock", "wraith"], ["Disengaged", "hunter", "wraith"],
       ["Bear Form", "druid", "impact"], ["Cat Form", "druid", "sever"],
       ["Moonkin Form", "druid", "sweep"], ["Tree Form", "druid", "sweep"],
@@ -487,8 +487,14 @@ function testStatusPlayback(timers) {
   }
   begin("mindgames");
   through("Assaults the enemy's mind.");
+  status("Mindgamed");
+  check(fx()?.dataset.transition === "mind" && fx().dataset.phase === "enter", "Mindgames entrance");
+  check(enemyEffectsPanel.textContent.includes("Mindgames"), "Mindgames panel");
+  through("Passes the turn.", () => status("Mindgamed"));
+  status("Mindgamed");
+  step();
   status("Cat Form");
-  check(!fx() && enemyEffectsPanel.textContent.includes("Mindgames"), "Mindgames panel only");
+  check(fx()?.dataset.transition === "mind" && fx().dataset.phase === "exit", "Mindgames expiry");
 
   begin("immune");
   while (timers.size) {

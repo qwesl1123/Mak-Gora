@@ -1306,7 +1306,10 @@ def scenario_key_buff_debuff_metadata_is_consistent() -> bool:
     die_by_sword = effects.effect_template("die_by_sword")
 
     assert mindgames.get("resolution_layer") == "damage_modification", "Mindgames should declare damage_modification resolution metadata"
-    assert not mindgames.get("display", {}).get("war_council"), "Mindgames belongs only in the debuff panel"
+    display = mindgames["display"]
+    assert display["war_council"] and display["label"] == "Mindgamed", "Mindgames should expose Mindgamed status metadata"
+    priority = {fx_id: effects.effect_template(fx_id)["display"]["priority"] for fx_id in ("feared", "stealth", "cat_form")}
+    assert priority["feared"] > display["priority"] > max(priority["stealth"], priority["cat_form"])
 
     assert avenging_wrath.get("resolution_layer") == "damage_modification", "Avenging Wrath should declare damage_modification resolution metadata"
 
