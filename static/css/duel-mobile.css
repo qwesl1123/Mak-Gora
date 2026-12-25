@@ -118,17 +118,10 @@
 
   .pet-clip.has-pets { grid-row: 2; width: auto; margin: 5px 0 0; }
   .pet-panel-header { padding: 2px 5px; font-size: 10px; letter-spacing: .03em; }
-  .pet-panel-scroll { max-height: 90px; padding: 3px; }
-  .pet-row { padding: 2px 4px; margin-bottom: 3px; }
-  .pet-name-line, .pet-type-line, .pet-status-line {
-    font-size: 12px;
-    line-height: 1.1;
-    gap: 3px;
-    margin-bottom: 1px;
-    padding: 0;
-  }
-  .pet-panel-count, .pet-status-val, .pet-count { font-size: 11px; }
-  .pet-hpbar { height: 14px; margin: 2px 0; }
+  .pet-panel-scroll { max-height: 160px; padding: 0 6px; }
+  .pet-row { padding: 4px 0 6px; }
+  .pet-name-line { font-size: 13px; line-height: 1.1; gap: 4px; margin-bottom: 3px; }
+  .pet-panel-count, .pet-number, .pet-type { font-size: 11px; }
 
   /* Only the Chronicle grows. A minimum reading area keeps short screens scrollable. */
   .main-grid > .panel {

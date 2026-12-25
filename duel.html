@@ -217,87 +217,65 @@
         letter-spacing: 0;
       }
 
+      /* Room for the largest group, three Imps. More pets scroll. */
       .pet-panel-scroll {
         max-height: 220px;
         overflow-y: auto;
-        padding: 6px;
-      }
-
-      .pet-panel-scroll::-webkit-scrollbar {
-        width: 6px;
-      }
-
-      .pet-panel-scroll::-webkit-scrollbar-track {
-        background: rgba(0, 0, 0, 0.4);
-        border-radius: 3px;
-      }
-
-      .pet-panel-scroll::-webkit-scrollbar-thumb {
-        background: var(--border-gold);
-        border-radius: 3px;
+        padding: 2px 9px;
+        scrollbar-width: thin;
+        scrollbar-color: var(--border-gold) transparent;
       }
 
       .pet-row {
-        border: 1px solid rgba(139, 115, 85, 0.6);
-        border-radius: 4px;
-        background: rgba(0, 0, 0, 0.45);
-        padding: 6px 7px;
-        margin-bottom: 5px;
-        transition: border-color 0.2s;
+        padding: 6px 0 8px;
       }
 
-      .pet-row:last-child {
-        margin-bottom: 0;
-      }
-
-      .pet-row:hover {
-        border-color: var(--border-gold);
+      .pet-row + .pet-row {
+        border-top: 1px solid rgba(139, 115, 85, 0.35);
       }
 
       .pet-name-line {
         display: flex;
-        justify-content: space-between;
-        align-items: center;
-        font-size: 0.88rem;
-        margin-bottom: 3px;
+        align-items: baseline;
+        gap: 5px;
+        font-size: 0.92rem;
+        line-height: 1.2;
+        margin-bottom: 4px;
       }
 
-      .pet-count {
+      .pet-number {
         color: var(--text-dark);
         font-size: 0.82rem;
       }
 
-      .pet-type-line {
-        margin-bottom: 4px;
-        font-size: 0.76rem;
+      .pet-type {
+        margin-left: auto;
         color: var(--text-dark);
+        font-size: 0.76rem;
+        font-style: italic;
+        text-align: right;
+      }
+
+      .pet-type.pet-status {
+        color: var(--text-light);
+        font-style: normal;
+        font-weight: 600;
+      }
+
+      .pet-bars {
         display: flex;
-        justify-content: space-between;
-        gap: 8px;
+        gap: 5px;
       }
 
       .pet-hpbar {
-        height: 12px;
-        margin-bottom: 4px;
-        display: flex;
+        height: 14px;
+        min-width: 0;
       }
 
       .pet-hpbar .bar-text {
-        font-size: 0.68rem;
-      }
-
-      .pet-status-line {
-        display: flex;
-        justify-content: space-between;
-        font-size: 0.76rem;
-        color: var(--text-dark);
-        padding-top: 2px;
-      }
-
-      .pet-status-val {
-        color: var(--text-light);
-        font-weight: 600;
-        font-size: 0.76rem;
+        font-size: 0.7rem;
+        line-height: 1;
+        white-space: nowrap;
       }
 
       .pet-clip.friendly .pet-panel-header {
@@ -728,9 +706,10 @@
         color: var(--item-orange);
       }
 
+      /* A box and not inline text. The effect of a wrapped inline name ends where its last line does. */
       .stat-row strong .fx.fx_thunderfury,
       .stat-row strong .fx.fx_dragonwrath {
-        display: inline;
+        display: inline-block;
         white-space: normal;
       }
 
@@ -5100,98 +5079,50 @@
           return 0;
         }
 
+        const nameOf = (pet) => pet?.name || pet?.id || "Pet";
+        const append = (parent, tag, className, text = "") => {
+          const el = document.createElement(tag);
+          el.className = className;
+          el.textContent = text;
+          parent.appendChild(el);
+          return el;
+        };
+        const appendBar = (parent, kind, value, max) => {
+          const wrap = append(parent, "div", "bar-container pet-hpbar");
+          append(wrap, "div", "bar-text", `${value} / ${max}`);
+          append(wrap, "div", `bar-fill ${kind}`).style.width = `${barPercent(value, max)}%`;
+        };
+        const numbers = {};
+
         list.forEach((pet) => {
-          const row = document.createElement("div");
-          row.className = "pet-row";
-
-          const nameLine = document.createElement("div");
-          nameLine.className = "pet-name-line";
-
-          const nameEl = document.createElement("strong");
-          const petDisplayName = pet?.name || pet?.id || "Pet";
-          nameEl.textContent = petDisplayName;
-          const petColor = petColorForName(petDisplayName);
+          const name = nameOf(pet);
+          const row = append(container, "div", "pet-row");
+          const nameLine = append(row, "div", "pet-name-line");
+          const nameEl = append(nameLine, "strong", "", name);
+          const petColor = petColorForName(name);
           if (petColor) nameEl.style.color = petColor;
-          nameLine.appendChild(nameEl);
 
-          const count = Number(pet?.count || 1);
-          if (count > 1) {
-            const countEl = document.createElement("span");
-            countEl.className = "pet-count";
-            countEl.textContent = `x${count}`;
-            nameLine.appendChild(countEl);
+          // Snapshots keep the order that the combat log numbers its Imps in.
+          // The number stays outside the name, which the phone tooltip looks up.
+          numbers[name] = (numbers[name] || 0) + 1;
+          if (list.filter((other) => nameOf(other) === name).length > 1) {
+            append(nameLine, "span", "pet-number", numbers[name]);
+          }
+          const type = formatEntityType(pet?.entity_type);
+          const badges = normalizePetBadges(pet?.statuses || pet?.effects, name);
+          // A status takes the place of the type, so rows keep their height.
+          if (badges.length) {
+            append(nameLine, "span", "pet-type pet-status", badges.map((badge) => badge.label).join(", "));
+          } else if (type && !name.endsWith(type)) { // "Capacitor Totem" already says what it is.
+            append(nameLine, "span", "pet-type", type);
           }
 
-          row.appendChild(nameLine);
-
-          const typeLine = document.createElement("div");
-          typeLine.className = "pet-type-line";
-
-          const typeLabel = document.createElement("span");
-          typeLabel.textContent = "Type:";
-          typeLine.appendChild(typeLabel);
-
-          const typeValue = document.createElement("strong");
-          typeValue.className = "pet-status-val";
-          typeValue.textContent = formatEntityType(pet?.entity_type) || "Unknown";
-          typeLine.appendChild(typeValue);
-
-          row.appendChild(typeLine);
-
-          const hasHp = Number.isFinite(Number(pet?.hp_max)) && Number(pet.hp_max) > 0;
-          if (hasHp) {
-            const hpWrap = document.createElement("div");
-            hpWrap.className = "bar-container pet-hpbar";
-
-            const hpText = document.createElement("div");
-            hpText.className = "bar-text";
-            hpText.textContent = `${pet.hp} / ${pet.hp_max}`;
-
-            const hpBar = document.createElement("div");
-            hpBar.className = "bar-fill health";
-            hpBar.style.width = `${barPercent(pet.hp, pet.hp_max)}%`;
-
-            hpWrap.appendChild(hpText);
-            hpWrap.appendChild(hpBar);
-            row.appendChild(hpWrap);
+          const bars = append(row, "div", "pet-bars");
+          if (Number(pet?.hp_max) > 0) appendBar(bars, "health", pet.hp, pet.hp_max);
+          const resource = petResourceFromSnapshot(pet);
+          if (resource) {
+            appendBar(bars, resource.id === "mp" ? "mana" : resource.id, resource.value, resource.max);
           }
-
-          const petResource = petResourceFromSnapshot(pet);
-          if (petResource) {
-            const resourceWrap = document.createElement("div");
-            resourceWrap.className = "bar-container pet-hpbar";
-
-            const resourceText = document.createElement("div");
-            resourceText.className = "bar-text";
-            resourceText.textContent = `${petResource.value} / ${petResource.max}`;
-
-            const resourceBar = document.createElement("div");
-            resourceBar.className = `bar-fill ${petResource.id === "energy" ? "energy" : petResource.id === "rage" ? "rage" : "mana"}`;
-            resourceBar.style.width = `${barPercent(petResource.value, petResource.max)}%`;
-
-            resourceWrap.appendChild(resourceText);
-            resourceWrap.appendChild(resourceBar);
-            row.appendChild(resourceWrap);
-          }
-
-          const badges = normalizePetBadges(pet?.statuses || pet?.effects, pet?.name || pet?.id);
-          const statusLine = document.createElement("div");
-          statusLine.className = "pet-status-line";
-
-          const statusLabel = document.createElement("span");
-          statusLabel.textContent = "Status:";
-          statusLine.appendChild(statusLabel);
-
-          const statusValue = document.createElement("strong");
-          statusValue.className = "pet-status-val";
-          statusValue.textContent = badges.length > 0
-            ? badges.map((badge) => badge.label).join(", ")
-            : "—";
-          statusLine.appendChild(statusValue);
-
-          row.appendChild(statusLine);
-
-          container.appendChild(row);
         });
         window.barLooks?.dress(container);
         return list.length;

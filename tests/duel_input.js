@@ -1165,6 +1165,14 @@ async function testBarLooks() {
   clip.classList.add("has-pets"); // Phones hide an empty panel.
   const petBars = [...friendlyPets.querySelectorAll(".bar-fill")];
   await until(() => petBars.length === 2 && petBars.every(live), "pet bars miss their look");
+  // A full group fits without scrolling, and a status leaves the height alone.
+  const imp = { name: "Imp", entity_type: "demon", hp: 5, hp_max: 5, primary_resource: { id: "mp", value: 5, max: 10 } };
+  renderPetList(friendlyPets, [imp, imp, imp]);
+  const height = friendlyPets.scrollHeight;
+  check(friendlyPets.clientHeight === height, "three Imps need scrolling");
+  renderPetList(friendlyPets, [imp, { ...imp, statuses: [{ label: "Imp" }, { label: "Stunned" }] }, imp]);
+  const second = friendlyPets.children[1].querySelector(".pet-name-line").textContent;
+  check(second === "Imp2Stunned" && friendlyPets.scrollHeight === height, "pet number or status: " + second);
   renderPetList(friendlyPets, []);
   clip.classList.remove("has-pets");
 
