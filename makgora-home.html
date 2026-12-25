@@ -4,6 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1c100a" />
   <title>Mak'Gora — Home</title>
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -40,6 +41,8 @@
         radial-gradient(ellipse at 50% 20%, rgba(60, 30, 15, 0.45) 0%, transparent 60%),
         linear-gradient(180deg, rgba(15, 10, 6, 0.35) 0%, rgba(26, 15, 8, 0.45) 40%, rgba(10, 6, 4, 0.7) 100%),
         url("/static/art/mak-home-art.webp");
+      /* Safari paints the areas around its toolbars with this color, or white without it. */
+      background-color: #1c100a;
       background-size: cover;
       background-position: center;
       background-attachment: fixed;
