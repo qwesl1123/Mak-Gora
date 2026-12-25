@@ -328,6 +328,13 @@
       const add = span.addEventListener.bind(span), remove = span.removeEventListener.bind(span);
       span.addEventListener = (type, fn) => { if (type === "click") listeners.add(fn); add(type, fn); };
       span.removeEventListener = (type, fn) => { if (type === "click") listeners.delete(fn); remove(type, fn); };
+      // Also when the name wraps, the bolts reach past every line of it.
+      if (i) {
+        const reach = span.querySelector(".fx-thunderfury-overlay").getBoundingClientRect();
+        const lines = [...span.firstElementChild.getClientRects()];
+        check(lines.length > 1 && lines.every(line => reach.left < line.left && reach.right > line.right &&
+          reach.top < line.top && reach.bottom > line.bottom), "Bolts miss part of a wrapped name");
+      }
       for (let cycle = 0; cycle < 10; cycle++) {
         initLegendaryFx(slot);
         visible(span, true);
