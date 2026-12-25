@@ -26,6 +26,7 @@
     poly,
     ramp,
     RED,
+    blood,
     rgba,
     ridge,
     rim,
@@ -63,7 +64,7 @@
       const vx = Math.cos(a) * v,
         vy = Math.sin(a) * v;
       e.a(c, 1 - seg(s, life * 0.6, life));
-      c.fillStyle = BLOOD[i % 3];
+      c.fillStyle = blood(BLOOD[i % 3]);
       drop(
         c,
         x + vx * s,
@@ -116,9 +117,9 @@
         c.closePath();
         e.a(c, 1);
         c.fillStyle = down(c, h, [
-          [0, "#ee2c2c"],
-          [0.5, "#a90c10"],
-          [1, "#560407"],
+          [0, blood("#ee2c2c")],
+          [0.5, blood("#a90c10")],
+          [1, blood("#560407")],
         ]);
         c.fill();
         c.restore();
@@ -143,8 +144,8 @@
       const thin = 1 - seg(s0, this.gush, this.gush + 0.3);
       if (jet.length > 1 && thin > 0)
         for (const [width, color, al] of [
-          [4.6, "#7d070b", 0.95],
-          [3, "#d2191a", 1],
+          [4.6, blood("#7d070b"), 0.95],
+          [3, blood("#d2191a"), 1],
           [1, "#ff8f80", 0.9],
         ]) {
           c.strokeStyle = color;
@@ -207,7 +208,7 @@
           a = 1 - ease(seg(t, 1.02, 1.38)),
           z = (1 + 0.6 * e.r(i + 430)) * u;
         e.a(c, a);
-        c.fillStyle = "#a80d10";
+        c.fillStyle = blood("#a80d10");
         c.beginPath();
         c.moveTo(x - z, h + 0.5);
         c.quadraticCurveTo(x - z * 0.4, h + long * 0.5, x - z * 0.8, h + long);
@@ -744,9 +745,9 @@
         x1,
         x0,
         [
-          [0, tone("#ff5a4a", "#f4fff0", flick)],
-          [0.5, tone("#a80c10", "#ccffc0", flick)],
-          [1, tone("#4a0205", "#6cf068", flick)],
+          [0, tone(blood("#ff5a4a"), "#f4fff0", flick)],
+          [0.5, tone(blood("#a80c10"), "#ccffc0", flick)],
+          [1, tone(blood("#4a0205"), "#6cf068", flick)],
         ],
         left * (0.45 + 0.55 * flick),
       );
@@ -1455,7 +1456,7 @@
           c.rotate(k * (e.r(i + 60) - 0.5) * 9);
           c.scale(z, z);
           e.a(c, 1);
-          c.fillStyle = tone(i % 2 ? "#a80a0c" : "#f0403a", "#ffb0ff", inn(q));
+          c.fillStyle = tone(blood(i % 2 ? "#a80a0c" : "#f0403a"), "#ffb0ff", inn(q));
           c.fillRect(-wide / 2, -h / 4, wide, h / 2);
           c.strokeStyle = tone("#ff80ff", "#ffffff", q);
           c.lineWidth = 1 * u;

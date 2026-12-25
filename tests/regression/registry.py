@@ -341,6 +341,7 @@ from .test_healing import (
 )
 from .test_bar_effects import (
     scenario_bar_effects_cover_every_class_and_school,
+    scenario_bar_looks_cover_every_resource,
     scenario_bar_events_describe_hits,
     scenario_bar_events_describe_heals,
 )
@@ -1103,6 +1104,7 @@ SCENARIOS = [
     scenario_critical_heal_caps_mindgames_and_clarity,
     scenario_healing_docs_match_data,
     scenario_bar_effects_cover_every_class_and_school,
+    scenario_bar_looks_cover_every_resource,
     scenario_bar_events_describe_hits,
     scenario_bar_events_describe_heals,
     scenario_content_declarations,

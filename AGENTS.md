@@ -20,6 +20,7 @@ Core files:
 * `duel.html`: frontend UI and player-facing static documentation.
 * `static/css/duel-mobile.css`: phone layout, responsive spacing and tooltip sizing. Keep every rule inside the 600 CSS pixel maximum-width breakpoint.
 * `static/js/duel-bar-effects.js`: the one table from a hit or heal to its HP bar effect. `duel-bar-fx.js` is the drawing engine and the other `duel-bar-fx-*.js` files hold the effects.
+* `static/js/duel-bar-looks.js` and `static/css/duel-bar-looks.css`: the animated contents of the HP, mana, rage and energy bars, for champions and pets.
 * `static/js/duel-mobile.js`: phone tap and tooltip interactions, panel expansion and viewport handling. Activate only at the same breakpoint and undo mobile bindings on exit.
 * `tests/regression/`: domain-organized deterministic regression scenarios.
 * `tests/regression/registry.py`: authoritative scenario registration and execution order (`SCENARIOS`, `run_all`, `validate_scenario_registry`).
@@ -1001,6 +1002,19 @@ health. A heal pushes it along, so every heal names its `room`: when it needs th
 space. Its `edge()` brings the real fill to the new HP while the paint still
 covers it, and the paint then thins out through `settle()`, `cool()` or `melt()`.
 Paint that stays until the end leaves a line at the old HP.
+
+`duel-bar-looks.js` paints what is in the bars, one shader for HP and one per
+resource. It only reads the width and class that the page sets on a `.bar-fill`,
+so never give it values, timing or layout of its own. A new resource needs an entry in `LOOKS`
+and a plain `.bar-fill` gradient in `duel.html`, which stays the bar wherever a
+look can't be drawn. Code that builds new bars, such as `renderPetList()`, calls
+`barLooks.dress()`. The looks always move, also with reduced motion, and rest
+when their bar is out of sight.
+
+Colors that go with a bar follow its look and must fall back with it. Effects
+paint loose health with `RED`, `HEALTH` or `blood()` and never with a red of their
+own. Resource effects take theirs from the look's `match`. Labels use a CSS variable
+that `duel-bar-looks.css` changes under `look-health`, `look-rage` and so on.
 
 ### Match-scoped combat log delivery
 

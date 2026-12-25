@@ -29,7 +29,7 @@ CLASSES = {
         "doc_order": 30,
         "base_stats": {"atk": 10, "int": 1, "def": 4, "spd": 9, "crit": 8, "acc": 97, "eva": 9, "spirit": 0},
         "resources": {"hp": 95, "mp": 0, "energy": 100, "rage": 0, "rage_max": 0},
-        "resource_display": {"primary": {"id": "energy", "label": "Energy", "color": "#FFF468"}},
+        "resource_display": {"primary": {"id": "energy", "label": "Energy", "color": "var(--energy-yellow)"}},
     },
     "warlock": {
         "name": "Warlock",

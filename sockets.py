@@ -260,7 +260,7 @@ def _primary_resource(class_id, form_id):
     if form_id == "bear_form":
         return {"id": "rage", "label": "Rage", "color": "var(--rage-red)"}
     if form_id == "cat_form":
-        return {"id": "energy", "label": "Energy", "color": "#FFF468"}
+        return {"id": "energy", "label": "Energy", "color": "var(--energy-yellow)"}
     config = CLASSES.get(class_id or "", {}).get("resource_display", {})
     primary = config.get("primary", {})
     return {
@@ -568,7 +568,7 @@ def snapshot_for(match, viewer_sid):
         template_resources = template.get("resources", {}) if isinstance(template, dict) else {}
         resource_order = ("mp", "energy", "rage")
         labels = {"mp": "Mana", "energy": "Energy", "rage": "Rage"}
-        colors = {"mp": "var(--mana-blue)", "energy": "#FFF468", "rage": "var(--rage-red)"}
+        colors = {"mp": "var(--mana-blue)", "energy": "var(--energy-yellow)", "rage": "var(--rage-red)"}
 
         for resource_id in resource_order:
             template_value = template_resources.get(resource_id, 0) if isinstance(template_resources, dict) else 0

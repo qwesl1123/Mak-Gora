@@ -35,9 +35,9 @@
     rgba(210, 232, 255, .55) calc(var(--bar-fx-shield-back) + 65% - .65 * var(--bar-fx-shield-back)),
     rgba(255, 255, 255, .8) 100%),
     linear-gradient(180deg,
-    rgba(255, 85, 85, var(--bar-fx-over)) 0%,
-    rgba(204, 17, 17, var(--bar-fx-over)) 55%,
-    rgba(153, 0, 0, var(--bar-fx-over)) 100%) right / var(--bar-fx-shield-size) 100% no-repeat;
+    rgb(var(--bar-health-top, 255 85 85) / var(--bar-fx-over)) 0%,
+    rgb(var(--bar-health-mid, 204 17 17) / var(--bar-fx-over)) 55%,
+    rgb(var(--bar-health-low, 153 0 0) / var(--bar-fx-over)) 100%) right / var(--bar-fx-shield-size) 100% no-repeat;
 }
 .bar-fx-moving .absorb-shimmer { position: relative; }
 /* One streak of light crosses the shield when a heal has moved it into place. */

@@ -33,7 +33,7 @@
         --health-red: #cc3333;
         --mana-blue: #3385cc;
         --rage-red: #8b1a1a;
-        --energy-yellow: #ffcc00;
+        --energy-yellow: #FFF468;
         --text-light: #f4e4c1;
         --text-dark: #c9b896;
         --border-gold: #8b7355;
@@ -2022,6 +2022,7 @@
     <link rel="stylesheet" href="{{ versioned_static('css/duel-input.css') }}" />
     <link rel="stylesheet" href="{{ versioned_static('css/duel-playback.css') }}" />
     <link rel="stylesheet" href="{{ versioned_static('css/duel-bar-fx.css') }}" />
+    <link rel="stylesheet" href="{{ versioned_static('css/duel-bar-looks.css') }}" />
   </head>
 
   <body>
@@ -3347,6 +3348,7 @@
     <script src="{{ versioned_static('js/duel-bar-fx-heals.js') }}"></script>
     <script src="{{ versioned_static('js/duel-bar-fx-crit-heals.js') }}"></script>
     <script src="{{ versioned_static('js/duel-bar-fx-resources.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-bar-looks.js') }}"></script>
     <script src="{{ versioned_static('js/duel-bar-effects.js') }}"></script>
     <script src="{{ versioned_static('js/duel-playback.js') }}"></script>
     <script>
@@ -5191,6 +5193,7 @@
 
           container.appendChild(row);
         });
+        window.barLooks?.dress(container);
         return list.length;
       }
 

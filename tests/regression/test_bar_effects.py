@@ -103,6 +103,32 @@ def scenario_bar_effects_cover_every_class_and_school() -> bool:
     return True
 
 
+def scenario_bar_looks_cover_every_resource() -> bool:
+    """Health and every resource have one look each, and the page loads them after the effects' engine."""
+    static = path_discovery.duel_static_directory()
+    html = _detect_duel_html_path().read_text(encoding="utf-8")
+    looks = (static / "js/duel-bar-looks.js").read_text(encoding="utf-8")
+    kinds = re.findall(r"^    (\w+): \{$", looks[looks.index("const LOOKS = {"):looks.index("const KINDS")], flags=re.M)
+    classes = {"mp": "mana", "rage": "rage", "energy": "energy"}
+    resources = {data["resource_display"]["primary"]["id"] for data in CLASSES.values()}
+    assert resources <= set(classes) and kinds == ["health", *classes.values()], kinds
+    assert looks.count("vec3 contents(vec2 p, vec3 bed){") == len(kinds)
+    assert html.index("js/duel-bar-fx.js") < html.index("js/duel-bar-looks.js") < html.index("function renderRes(")
+    assert "css/duel-bar-looks.css" in html
+    # The plain bars stay in the page for browsers that can't draw a look.
+    assert all(f".bar-fill.{kind} {{" in html for kind in kinds)
+    # The bars move on every device.
+    assert "prefers-reduced-motion" not in looks
+    # Labels take the color of the look from a variable that the plain page defines too.
+    css = (static / "css/duel-bar-looks.css").read_text(encoding="utf-8")
+    match = make_match("rogue", "warrior")
+    snap = SOCKETS.snapshot_for(match, match.players[0])
+    for side, kind in (("you", "energy"), ("enemy", "rage")):
+        variable = re.fullmatch(r"var\((--[\w-]+)\)", snap[f"{side}_resource"]["color"])[1]
+        assert f"{variable}: " in html and re.search(rf"look-{kind} \{{ {variable}: ", css), variable
+    return True
+
+
 def scenario_bar_events_describe_hits() -> bool:
     # Each hit of one cast carries its own crit. The shield takes all of the first.
     match = make_match("mage", "warrior")

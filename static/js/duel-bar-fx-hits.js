@@ -20,6 +20,7 @@
     poly,
     ramp,
     RED,
+    blood,
     rgba,
     seg,
     shards,
@@ -58,9 +59,9 @@
       if (right > left) {
         const dry = ease(seg(t, 0.04, 0.3));
         slab(c, e, left, right, [
-          [0, tone("#fff3e2", "#a3231c", dry)],
-          [0.55, tone("#ffd9b8", "#6e0d0b", dry)],
-          [1, tone("#e0a987", "#3f0505", dry)],
+          [0, tone("#fff3e2", blood("#a3231c"), dry)],
+          [0.55, tone("#ffd9b8", blood("#6e0d0b"), dry)],
+          [1, tone("#e0a987", blood("#3f0505"), dry)],
         ]);
         e.a(c, 0.9 * (1 - seg(t, 0.3, 0.5)));
         c.fillStyle = tone("#ffffff", "#ff9a80", dry);
@@ -686,7 +687,7 @@
             c.translate(cx, cy);
             c.rotate((ease(q) - ghost * 2 * q) * Math.PI * 0.75);
             e.a(c, al);
-            c.fillStyle = ghost ? "#c04bff" : tone("#d4201c", "#ff9dff", ease(q));
+            c.fillStyle = ghost ? "#c04bff" : tone(RED[1][1], "#ff9dff", ease(q));
             c.fillRect(-hx, -hy, hx * 2, hy * 2);
             if (!ghost) {
               e.a(c, seg(q, 0, 0.2));
