@@ -186,6 +186,20 @@ class AssetTests(unittest.TestCase):
                         missing.add(url)
         self.assertEqual(missing - MISSING_ART, set())
 
+    def test_pages_fit_the_width_of_a_phone(self):
+        # Without this tag a phone ignores the phone layout and shrinks the desktop page.
+        for page in ("/", "/duel"):
+            html = self.client.get(page).get_data(as_text=True)
+            self.assertRegex(html, r'<meta name="viewport" content="width=device-width, initial-scale=1\.0[",]')
+
+    def test_pages_color_the_area_around_browser_toolbars(self):
+        for page in ("/", "/duel"):
+            html = self.client.get(page).get_data(as_text=True)
+            color = re.search(r'<meta name="theme-color" content="(#[0-9a-f]{6})"', html)
+            self.assertIsNotNone(color, page)
+            body = re.search(r"\n *body \{(.*?)\}", html, re.S)[1]
+            self.assertIn(f"background-color: {color[1]};", body)
+
     def test_missing_and_unsafe_paths(self):
         self.css.unlink()
         missing = "/static/css/duel-mobile.css"
