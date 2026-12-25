@@ -3,6 +3,7 @@
 
 <head>
   <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Mak'Gora — Home</title>
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -511,6 +512,161 @@
       width: 16px;
       height: 16px;
       display: inline-block;
+    }
+
+    /* ═══════════════════════════════════════════════════════
+       PHONES AND TABLETS: the whole hub fits one screen.
+       Title on top, artwork in the middle, modes in thumb reach.
+       ═══════════════════════════════════════════════════════ */
+    @media (max-width: 600px), (max-width: 1279px) and (pointer: coarse) {
+      body {
+        --gap: 10px;
+        display: flex;
+        min-width: 0;
+        min-height: 100vh;
+        min-height: 100dvh;
+        padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+                 max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+        background-attachment: scroll;
+        /* Very short screens scroll instead of cutting off a card. */
+        overflow: hidden auto;
+        -webkit-text-size-adjust: 100%;
+      }
+
+      .page {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .hero {
+        padding: 6px 0 14px;
+      }
+
+      /* Wider than the page, the backdrop would make it scroll sideways. */
+      .hero::before {
+        width: 100%;
+      }
+
+      .hero-runes {
+        gap: 10px;
+        font-size: 0.65rem;
+      }
+
+      .hero-title {
+        font-size: clamp(2.2rem, 12vw, 5rem);
+        letter-spacing: 0.1em;
+        /* Cancel the space after the last letter so the title is centered. */
+        margin-right: -0.1em;
+      }
+
+      .hero-title-glow {
+        letter-spacing: inherit;
+      }
+
+      .hero-title::before,
+      .hero-title::after {
+        display: none;
+      }
+
+      .hero-tagline {
+        margin-top: 6px;
+        font-size: 0.75rem;
+      }
+
+      .mode-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--gap);
+        margin: auto 0 0;
+      }
+
+      .mode-card {
+        height: clamp(136px, 29vh, 270px);
+        height: clamp(136px, 29dvh, 270px);
+        border-width: 2px;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      /* Keep the glow inside the page padding, or it adds scrolling. */
+      .mode-card:not(.locked)::after {
+        inset: -12px;
+      }
+
+      .mode-card.active:active {
+        border-color: var(--gold);
+        transform: scale(0.98);
+      }
+
+      .mode-label {
+        padding: 8px 6px 12px;
+      }
+
+      .mode-label::before {
+        margin-bottom: 7px;
+      }
+
+      .mode-label h2 {
+        font-size: clamp(0.95rem, 4.6vw, 1.5rem);
+        letter-spacing: 0.04em;
+        white-space: nowrap;
+      }
+
+      .mode-label p {
+        font-size: clamp(0.8rem, 3.9vw, 1.1rem);
+        letter-spacing: 0;
+        text-transform: none;
+        white-space: nowrap;
+      }
+
+      .mode-card.active::before,
+      .mode-card.locked::before {
+        top: 8px;
+        font-size: 0.6rem;
+        letter-spacing: 0.1em;
+        white-space: nowrap;
+      }
+
+      .mode-card.active::before {
+        right: 8px;
+      }
+
+      .lock-icon {
+        /* Halfway between the badge and the accent line. */
+        top: calc(50% - 19px);
+        width: 24px;
+        height: 24px;
+        transform: translate(-50%, -50%);
+      }
+    }
+
+    /* Held sideways there is width to spare, so the modes share one row. */
+    @media (max-width: 1279px) and (pointer: coarse) and (orientation: landscape) {
+      .hero {
+        padding: 0 0 10px;
+      }
+
+      .hero-title {
+        font-size: clamp(2.2rem, 13vh, 5rem);
+      }
+
+      .mode-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+
+      .mode-card {
+        height: clamp(120px, 46vh, 270px);
+        height: clamp(120px, 46dvh, 270px);
+      }
+
+      .mode-label h2 {
+        font-size: clamp(0.9rem, 2.3vw, 1.5rem);
+      }
+
+      .mode-label p {
+        font-size: clamp(0.75rem, 1.8vw, 1.1rem);
+      }
     }
   </style>
 </head>

@@ -186,6 +186,12 @@ class AssetTests(unittest.TestCase):
                         missing.add(url)
         self.assertEqual(missing - MISSING_ART, set())
 
+    def test_pages_fit_the_width_of_a_phone(self):
+        # Without this tag a phone ignores the phone layout and shrinks the desktop page.
+        for page in ("/", "/duel"):
+            html = self.client.get(page).get_data(as_text=True)
+            self.assertRegex(html, r'<meta name="viewport" content="width=device-width, initial-scale=1\.0[",]')
+
     def test_missing_and_unsafe_paths(self):
         self.css.unlink()
         missing = "/static/css/duel-mobile.css"
