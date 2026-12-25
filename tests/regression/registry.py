@@ -337,6 +337,7 @@ from .test_healing import (
     scenario_heals_that_do_not_land_roll_no_crit,
     scenario_percentage_heals_match_class_max_hp_and_grow,
     scenario_critical_heal_caps_mindgames_and_clarity,
+    scenario_self_heals_ignore_enemy_protection,
     scenario_healing_docs_match_data,
 )
 from .test_bar_effects import (
@@ -1102,6 +1103,7 @@ SCENARIOS = [
     scenario_heals_that_do_not_land_roll_no_crit,
     scenario_percentage_heals_match_class_max_hp_and_grow,
     scenario_critical_heal_caps_mindgames_and_clarity,
+    scenario_self_heals_ignore_enemy_protection,
     scenario_healing_docs_match_data,
     scenario_bar_effects_cover_every_class_and_school,
     scenario_bar_looks_cover_every_resource,

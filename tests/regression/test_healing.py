@@ -354,6 +354,43 @@ def scenario_critical_heal_caps_mindgames_and_clarity() -> bool:
     return True
 
 
+def scenario_self_heals_ignore_enemy_protection() -> bool:
+    self_heals = ("flash_heal", "penance_self", "holy_light", "lay_on_hands", "wild_growth", "regrowth",
+                  "frenzied_regeneration", "healing_stream", "healthstone", "kill_command")
+    protections = ("stealth", "blink", "demonic_gateway", "teleport", "disengage", "aspect_of_turtle", "evasion",
+                   "unending_resolve", "cloak_of_shadows", "divine_shield", "iceblock", "cyclone")
+
+    def cast(ability_id, protection=None, clarity=False):
+        match, caster = _caster(ability_id, 0)
+        _, enemy = _player_states(match)
+        if protection:
+            effects.apply_effect_by_id(enemy, protection, overrides={"duration": 3})
+        if clarity:
+            effects.apply_effect_by_id(caster, "clarity_of_mind")
+        turn = match.turn + 1
+        with _healing_results() as results:
+            submit_turn(match, ability_id, _DEF_PASS)
+        line = next(line for line in _turn_lines(match, turn) if f"to cast {ABILITIES[ability_id]['name']}." in line)
+        return line, caster.res.hp, [result["requested_healing"] for _, result in results]
+
+    for ability_id in self_heals:
+        unprotected = cast(ability_id)
+        assert unprotected[2], f"{ability_id} must heal"
+        for protection in protections:
+            assert cast(ability_id, protection) == unprotected, f"{ability_id} must ignore the enemy's {protection}"
+
+    # Clarity of Mind is spent on the heal, not lost to a dodge.
+    boosted = cast("flash_heal", "teleport", clarity=True)
+    assert boosted == cast("flash_heal", clarity=True)
+    assert boosted[2][0] > cast("flash_heal")[2][0]
+
+    # A heal that comes from hitting the enemy still misses with the hit.
+    for ability_id in ("victory_rush", "drain_life"):
+        line, hp, results = cast(ability_id, "teleport")
+        assert "Miss" in line and hp == 40 and not results, ability_id
+    return True
+
+
 def scenario_healing_docs_match_data() -> bool:
     text = _detect_duel_html_path().read_text(encoding="utf-8")
     regen = effects.EFFECT_TEMPLATES["iceblock"]["regen"]

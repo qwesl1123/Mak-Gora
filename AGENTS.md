@@ -490,6 +490,7 @@ To add a heal, set one field:
 Rules:
 
 * The order is formula and die, crit, Clarity of Mind, then the max HP cap. Mindgames converts the full critical amount.
+* Leave `dice`, `scaling` and `flat_damage` empty on an ability that only heals its caster or their pet. They mean damage to the enemy, so the enemy's dodge or stealth would make the heal miss. Its handler rolls the healing die.
 * Every heal rolls for itself, apart from the damage of the same cast, and only when it will land. A Victory Rush that deals nothing or a Wild Growth stopped by Cyclone rolls nothing. Kill Command uses the Hunter's crit, not the pet's.
 * Never flag a heal over time, a percentage or full heal, or a heal for an amount dealt. The last kind follows a critical hit only through its bigger damage.
 * `resolve_player_produced_healing()` takes `critical` and returns it in its result for champions and pets. Read that flag, and never guess it from the log or the amount. It is not sent to the browser.
