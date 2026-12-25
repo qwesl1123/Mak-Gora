@@ -3321,6 +3321,7 @@
     <script src="https://cdn.socket.io/4.6.1/socket.io.min.js"></script>
     <script src="{{ versioned_static('js/duel-status.js') }}"></script>
     <script src="{{ versioned_static('js/duel-status-water.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-status-mind.js') }}"></script>
     <script src="{{ versioned_static('js/duel-bar-fx.js') }}"></script>
     <script src="{{ versioned_static('js/duel-bar-fx-hits.js') }}"></script>
     <script src="{{ versioned_static('js/duel-bar-fx-crits.js') }}"></script>
@@ -4961,7 +4962,7 @@
         const element = friendly ? friendlyStatus : enemyStatus;
         // Highest priority wins, preserving the first occurrence on ties.
         const status = (effects || []).reduce((best, effect) =>
-          effect.display?.label && effect.id !== "mindgames" &&
+          effect.display?.label &&
           (!best || effect.display.priority > best.display.priority) ? effect : best, null);
         const fallback = !status && Boolean(stealthed);
         const label = status?.display.label || (fallback ? "Stealthed" : "--");

@@ -608,6 +608,13 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "subschool": "shadow",
         "harmful": True,
         "flags": {"mindgames": True},
+        # Below crowd control, which matters more, and above stealth and forms.
+        "display": {
+            "war_council": True,
+            "label": "Mindgamed",
+            "color": "#A366FF",
+            "priority": 82,
+        },
         "resolution_layer": "damage_modification",
     },
     "shadowfiend": {

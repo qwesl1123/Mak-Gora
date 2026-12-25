@@ -668,15 +668,21 @@ def scenario_status_caster_and_panel_metadata() -> bool:
                 assert all(sid not in str(status) for sid in match.players)
                 assert snap[side + "_effects"] == ([] if expected == "Guarded" else [status])
 
-    match = make_match("priest", "druid")
-    effects.apply_form(match.state[match.players[1]], "cat_form")
-    submit_turn(match, "mindgames", "pass_turn")
-    snap = SOCKETS.snapshot_for(match, match.players[0])
-    cue, = [cue for row in snap["log_status"].values() for cue in row if cue["side"] == "enemy"]
-    assert [fx["id"] for fx in cue["effects"]] == ["cat_form"]
-    debuff, = cue["panel"]["debuffs_magical"]
-    assert debuff["name"] == "Mindgames" and debuff["duration"] == 1 and debuff["description"]
-    assert not snap["enemy_effect_panel"]["debuffs_magical"]
+    # Mindgames lasts for its own turn only, like Cheap Shot, and is seen from its cast line on.
+    for match, actions, priest, druid in _both_player_orders(("priest", "mindgames"), ("druid", "regrowth")):
+        effects.apply_form(druid, "tree_form")
+        submit_turn(match, *actions)
+        for viewer in match.players:
+            snap = SOCKETS.snapshot_for(match, viewer)
+            side = "you" if viewer == druid.sid else "enemy"
+            cue = next(cue for cue in snap["log_status"][1] if cue["side"] == side)
+            assert snap["log"][1][:cue["end"]].endswith("Assaults the enemy's mind.")
+            status = max(cue["effects"], key=lambda fx: fx["display"]["priority"])
+            assert status["display"]["label"] == "Mindgamed" and status["source_class_id"] == "priest"
+            debuff, = cue["panel"]["debuffs_magical"]
+            assert debuff["name"] == "Mindgames" and debuff["duration"] == 1 and debuff["description"]
+            assert [fx["id"] for fx in snap[side + "_effects"]] == ["tree_form"]
+            assert not snap[side + "_effect_panel"]["debuffs_magical"]
     return True
 
 

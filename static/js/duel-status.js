@@ -5,7 +5,7 @@
   // Status text to effect.
   const styles = new Map([
     ["STUNNED", "pulse"], ["CYCLONED", "pulse"], ["IMMUNE", "pulse"], ["GUARDED", "pulse"],
-    ["FROZEN", "ice"], ["FEARED", "terror"], ["STEALTHED", "water"],
+    ["FROZEN", "ice"], ["FEARED", "terror"], ["STEALTHED", "water"], ["MINDGAMED", "mind"],
     ["EMPOWERED", "embers"], ["BEAR FORM", "impact"], ["CAT FORM", "sever"],
     ["MOONKIN FORM", "sweep"], ["TREE FORM", "sweep"],
     ["BLINKED", "wraith"], ["TELEPORTED", "wraith"], ["DISENGAGED", "wraith"],
