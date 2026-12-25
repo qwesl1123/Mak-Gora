@@ -48,12 +48,19 @@
     return `rgb(${m.map((v, i) => Math.round(mix(v, n[i], clamp(p)))).join()})`;
   };
 
-  // The same paint as .bar-fill.health in duel.html, so a loose piece matches its bar.
-  const RED = [
-    [0, "#ff5555"],
-    [0.55, "#cc1111"],
-    [1, "#990000"],
-  ];
+  // The same paint as .bar-fill.health in duel.html, so a loose piece matches its bar. With a
+  // look from duel-bar-looks.js, wear() puts that look's colors in here.
+  const PLAIN = ["#ff5555", "#cc1111", "#990000"];
+  const RED = [];
+  const redden = colors => [0, 0.55, 1].forEach((at, i) => (RED[i] = [at, colors[i]]));
+  redden(PLAIN);
+  // The colors of the looks that bars wear now, by "health", "mana", "rage" or "energy".
+  const worn = {};
+  // A red that was mixed for the plain health bar, as deep as the health looks now.
+  const blood = hex => {
+    const { shade } = worn.health || {};
+    return shade ? "#" + rgb(hex).map(v => Math.round(v * shade).toString(16).padStart(2, "0")).join("") : hex;
+  };
   const GREEN = [
     [0, "#b6ff9c"],
     [0.5, "#35bd42"],
@@ -510,7 +517,8 @@
   // Paint of a heal that turns into plain health at (x, y) as k goes to 1, like cool(). It thins
   // out over the bar's own fill, which has a sheen that paint would cut off in a line. So the
   // edge() of the heal has to be there by then.
-  const HEALTH = ramp(RED),
+  let health = ramp(RED);
+  const HEALTH = v => health(v),
     WARM = rgba(255, 208, 146);
   let settling = false,
     melted = 0; // how far this row of a field has set next to the old health
@@ -1061,6 +1069,13 @@
     },
     stop,
     has: id => effects.has(id),
+    // duel-bar-looks.js says what a kind of bar looks like, or null for the plain one.
+    wear(kind, colors) {
+      worn[kind] = colors;
+      if (kind !== "health") return;
+      redden(colors ? colors.red : PLAIN);
+      health = ramp(RED);
+    },
     add: (id, effect) => effects.set(id, effect),
     kit: {
       TAU,
@@ -1089,6 +1104,8 @@
       spark,
       RED,
       GREEN,
+      worn,
+      blood,
       noise,
       soft,
       seam,

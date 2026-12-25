@@ -695,18 +695,20 @@ function testResourcePlayback(timers) {
     final(initial, name + " initial");
     send(turn);
     send(turn); // Duplicates must not reveal the result.
-    return { initial, turn, rows: logDiv.childElementCount };
+    return { initial, turn };
   }
 
   for (const name of Object.keys(fixture.resourceTurns)) {
-    const { initial, turn, rows } = begin(name);
+    const { initial, turn } = begin(name);
     const current = Object.fromEntries(["you", "enemy"].map(side =>
       [side, { res: initial[side], resource: initial[side + "_resource"] }]));
     const first = turn.log.lastIndexOf("Turn " + turn.turn);
     let applied = 0, steps = 0;
     // Derive the expected state from the text already on screen at every step.
     while (true) {
-      const index = first + logDiv.childElementCount - rows;
+      // Counted from the turn's header, because a full log drops its oldest rows.
+      const index = first + logDiv.childElementCount - 1 -
+        [...logDiv.children].findLastIndex(row => row.matches(".logLineTurnHeader"));
       const length = Array.from(logDiv.lastElementChild.textContent).length;
       const before = applied;
       for (const [row, cues] of Object.entries(turn.log_resources)) {
@@ -1097,12 +1099,96 @@ function testInput() {
   start("druid");
 }
 
-document.addEventListener("DOMContentLoaded", () => {
+// Real frames, because the looks watch the page and paint on their own.
+async function testBarLooks() {
+  if (document.hidden) return;
+  const wait = ms => new Promise(done => setTimeout(done, ms));
+  const until = async (ready, label) => {
+    for (let i = 0; i < 100 && !ready(); i++) await wait(50);
+    check(ready(), label);
+  };
+  const champion = [friendlyHpBar, friendlyPrimaryBar, enemyHpBar, enemyPrimaryBar];
+  const live = bar => bar.parentElement.classList.contains("is-live");
+  const plain = bar => !live(bar) && getComputedStyle(bar).backgroundImage.includes("gradient") &&
+    getComputedStyle(bar.parentElement.querySelector(".bar-look") || document.head).display === "none";
+  receive("duel_role", "P1", "druid");
+  receive("duel_snapshot", fixture.snapshots.druid);
+  if (!window.barLooks) return check(champion.every(plain), "no WebGL keeps the plain bars");
+  barLooks.dress();
+  await until(() => barLooks.kinds.every(barLooks.has), "looks did not compile");
+  await until(() => champion.every(live), "looks did not reach the bars");
+
+  // The average color of the picture between two shares of the bar.
+  const color = (bar, from, to) => {
+    const canvas = bar.parentElement.querySelector(".bar-look"), x = Math.round(canvas.width * from);
+    const { data } = canvas.getContext("2d").getImageData(x, 0, Math.round(canvas.width * to) - x, canvas.height);
+    return [0, 1, 2].map(c => {
+      let sum = 0;
+      for (let i = c; i < data.length; i += 4) sum += data[i];
+      return sum / data.length * 4;
+    });
+  };
+  const picture = bar => bar.parentElement.querySelector(".bar-look").toDataURL();
+  friendlyHpBar.scrollIntoView({ block: "center" });
+  const show = (id, hp, power, phase = "instant") => renderChampionResources({
+    side: "you", resource: { id, label: id },
+    res: { hp, hp_max: 100, absorb: 0, [id]: power, [id + "_max"]: 100 },
+  }, phase);
+  for (const [id, matches] of Object.entries({
+    mp: ([r, g, b]) => b > g && g > r,
+    rage: ([r, g, b]) => r > g * 1.8 && g > b,
+    energy: ([r, g, b]) => r > g && g > b * 1.8,
+  })) {
+    show(id, 100, 100);
+    await wait(700);
+    check(matches(color(friendlyPrimaryBar, 0.1, 0.9)), id + " has the wrong look: " + color(friendlyPrimaryBar, 0.1, 0.9));
+    show(id, 60, 40);
+    await wait(2600); // until what the loss left behind has faded
+    for (const [bar, share] of [[friendlyHpBar, 0.6], [friendlyPrimaryBar, 0.4]]) {
+      const [full, empty] = [color(bar, share - 0.12, share - 0.02), color(bar, share + 0.15, share + 0.25)]
+        .map(rgb => Math.max(...rgb));
+      check(full > empty * 2, id + " look ends at the wrong place: " + full + " to " + empty);
+    }
+  }
+  // Also with reduced motion.
+  const before = picture(friendlyHpBar);
+  await wait(300);
+  check(picture(friendlyHpBar) !== before, "the health look stands still");
+  show("mp", 0, 40);
+  await wait(2600);
+  check(Math.max(...color(friendlyHpBar, 0.1, 0.9)) < 45 && live(friendlyHpBar), "defeat leaves health in the vial");
+
+  // The page builds pet rows anew, and they get their look without a new scan of the page.
+  const pet = { name: "Imp", hp: 5, hp_max: 10, primary_resource: { id: "energy", value: 5, max: 10 } };
+  const clip = friendlyPets.closest(".pet-clip");
+  renderPetList(friendlyPets, [pet]);
+  clip.classList.add("has-pets"); // Phones hide an empty panel.
+  const petBars = [...friendlyPets.querySelectorAll(".bar-fill")];
+  await until(() => petBars.length === 2 && petBars.every(live), "pet bars miss their look");
+  renderPetList(friendlyPets, []);
+  clip.classList.remove("has-pets");
+
+  // Without WebGL today's bars come back, with their own colors in the effects and labels.
+  const { RED } = barFx.kit, look = String(RED);
+  const label = () => getComputedStyle(document.documentElement).getPropertyValue("--rage-red").trim();
+  const orange = label(), lose = barLooks.gl.getExtension("WEBGL_lose_context");
+  show("mp", 80, 70);
+  lose.loseContext();
+  await until(() => champion.every(plain), "a lost context hides the plain bars");
+  check(String(RED).includes("#cc1111") && label() !== orange, "plain bars keep the colors of the looks");
+  await wait(100);
+  lose.restoreContext();
+  await until(() => champion.every(live), "looks did not come back");
+  check(String(RED) === look && label() === orange, "restored looks miss their colors");
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
   try {
     testInput();
     testDamageColors();
     testPlayback("text");
     testPlayback("buttons");
+    await testBarLooks();
     start("druid");
     document.title = "PASS - combat input";
   } catch (error) {

@@ -3,16 +3,16 @@
 // duel-bar-fx.js explains what an effect is and holds the tools they draw with.
 (() => {
   const { add, kit } = window.barFx;
-  const { ease, inside, mix, out, seg, slab, tone } = kit;
+  const { ease, inside, mix, out, seg, slab, tone, worn } = kit;
 
   // Each bar's own light: hot is where it just moved, dry is what is left of it a moment later. Three colors
-  // each, top to bottom.
+  // each, top to bottom. These are for the plain bars. A look brings its own.
   const POWER = {
     mana: { light: "206,232,255", hot: ["#d3e9ff", "#8cc2fa", "#5590dc"], dry: ["#2b5fae", "#123a7c", "#081f4a"] },
     rage: { light: "255,206,184", hot: ["#ffd2bd", "#f58f72", "#c25a44"], dry: ["#7c2018", "#4c100d", "#2a0606"] },
     energy: { light: "255,248,190", hot: ["#fff7b8", "#e2d260", "#a5962c"], dry: ["#6f6518", "#46400d", "#262205"] },
   };
-  const power = e => POWER[e.res] || POWER.mana;
+  const power = e => worn[e.res] || POWER[e.res] || POWER.mana;
   const paint = (from, to, k) => [0, 0.55, 1].map((at, i) => [at, tone(from[i], to[i], k)]);
   // A soft slanted light with no edges, only seen between two points of the bar.
   function sheen(c, e, x, wide, a, from, to) {

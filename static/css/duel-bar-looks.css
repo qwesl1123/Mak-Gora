@@ -1,0 +1,24 @@
+/* The looks of the bars. duel-bar-looks.js marks a .bar-container with is-live while it paints
+   the contents on a canvas. Without that class the bar is the plain one from duel.html. */
+.bar-look { position: absolute; inset: 0; display: none; width: 100%; height: 100%; border-radius: 2px; pointer-events: none; }
+.is-live > .bar-look:not(.over) { display: block; }
+/* The same picture over the shield, up to the end of the health, while an effect slides the
+   shield along behind it. */
+.is-live.bar-fx-moving > .bar-look.over {
+  display: block;
+  z-index: 1;
+  clip-path: inset(0 calc(100% - var(--bar-fx-edge, 0%)) 0 0);
+}
+.bar-container.is-live > .bar-fill:not(.absorb) { background: none; box-shadow: none; }
+.bar-container.is-live > .bar-fill:not(.absorb)::before,
+.bar-container.is-live > .bar-fill:not(.absorb)::after { display: none; }
+/* The contents are livelier than a gradient, so the number has a darker outline. An effect
+   brings its own. */
+.is-live:not(.bar-fx) > .bar-text {
+  text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 2px #000, 0 0 6px rgba(0, 0, 0, .9);
+}
+
+/* Colors that go with a bar. The page sets look-health and so on while that look can be drawn. */
+:root.look-health { --bar-health-top: 94 20 19; --bar-health-mid: 125 12 13; --bar-health-low: 168 21 19; }
+:root.look-rage { --rage-red: #e0702c; }
+:root.look-energy { --energy-yellow: #e9bb3c; }
