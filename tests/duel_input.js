@@ -1190,9 +1190,28 @@ async function testBarLooks() {
   lose.loseContext();
   await until(() => champion.every(plain), "a lost context hides the plain bars");
   check(String(RED).includes("#cc1111") && label() !== orange, "plain bars keep the colors of the looks");
+  // Snapshots go on without a context. Each one gives back the canvases of the rows it replaces.
+  clip.classList.add("has-pets");
+  const canvases = [], freed = () => canvases.every(canvas => canvas.width === 0);
+  for (let turn = 0; turn < 20; turn++) {
+    renderPetList(friendlyPets, [pet]);
+    check(freed(), "a lost context keeps replaced pet bars");
+    const added = [...friendlyPets.querySelectorAll(".bar-look")];
+    check(added.length === 4 && added.every(canvas => canvas.width > 0), "pet bars are not ready for their look");
+    canvases.push(...added);
+  }
+  renderPetList(friendlyPets, []);
+  check(freed(), "a lost context keeps the bars of the last pet");
+  renderPetList(friendlyPets, [pet]);
+  const kept = [...friendlyPets.querySelectorAll(".bar-fill")];
+  check(kept.length === 2 && kept.every(plain), "a lost context hides the plain pet bars");
   await wait(100);
+  check([...champion, ...kept].every(plain), "a look is live without a context");
   lose.restoreContext();
-  await until(() => champion.every(live), "looks did not come back");
+  await until(() => [...champion, ...kept].every(live), "looks did not come back");
+  check(freed(), "a restored context revives replaced pet bars");
+  renderPetList(friendlyPets, []);
+  clip.classList.remove("has-pets");
   check(String(RED) === look && label() === orange, "restored looks miss their colors");
 }
 

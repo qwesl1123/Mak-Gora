@@ -7,7 +7,8 @@
 // the plain CSS bar. While duel-bar-fx.js plays an effect, the contents end at its moving edge.
 //
 // A look is a fragment shader, plus `match`: its colors for the effects in duel-bar-fx-*.js.
-// barLooks.dress(root) gives the bars under root their look. The page calls it for new pet rows.
+// barLooks.dress(root) gives the bars under root their look. The page calls it whenever it
+// builds the pet rows anew, also when none are left, because that lets go of the old bars too.
 (() => {
   // What every shader shares.
   const SHARED = `
@@ -654,6 +655,8 @@ vec3 contents(vec2 p, vec3 bed){
   });
 
   function dress(root = document) {
+    // Without a context no tick runs to drop the bars that the page has removed.
+    for (const bar of bars.values()) if (!bar.box.isConnected) drop(bar);
     for (const box of root.querySelectorAll(".bar-container")) add(box);
   }
   setUp();
