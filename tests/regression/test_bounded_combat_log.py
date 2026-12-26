@@ -1105,6 +1105,18 @@ def scenario_resource_gains_move_with_their_hit() -> bool:
                 ])
                 assert warrior.res.rage == sum(hits)
 
+        # Overpower and its extra strike deal 7 and 3. Split the rounded 12
+        # before applying the cap, including when only 9 Rage fits.
+        for start, expected in ((0, [8, 12]), (111, [119, 120])):
+            for match, actions, warrior, _ in _both_player_orders(
+                ("warrior", "overpower"), ("mage", "pass_turn"), first_items={"trinket": "rage_crystal"}
+            ):
+                warrior.effects.append(strike_again)
+                warrior.res.rage = start
+                submit_turn(match, *actions)
+                _check_bars(match, warrior, "rage", [("Physical damage", value) for value in expected])
+                assert warrior.res.rage == expected[-1]
+
         # A bear gains rage from each hit it takes, together with the HP it loses.
         # The hit that fills the bar takes all that is left.
         for rage in (0, 99):
@@ -1117,10 +1129,53 @@ def scenario_resource_gains_move_with_their_hit() -> bool:
                 assert all(res["rage"] == min(100, rage + hp - res["hp"]) for res in cues)
 
     # One grant is rounded once, so the parts always add up to it.
-    for gained, requested, parts in ((39, 30, [13, 13, 13]), (31, 24, [10, 10, 11]), (5, 30, [5, 0, 0]), (0, 30, [0, 0, 0])):
+    for gained, adjusted, parts in ((39, 39, [13, 13, 13]), (31, 31, [10, 10, 11]), (5, 30, [5, 0, 0]), (0, 30, [0, 0, 0])):
         cues = [(10, {}) for _ in parts]
-        effects.fill_gain_cues(cues, "rage", gained, requested)
-        assert [changes["rage"] for _, changes in cues] == parts, (gained, requested, cues)
+        effects.fill_gain_cues(cues, "rage", gained, adjusted)
+        assert [changes["rage"] for _, changes in cues] == parts, (gained, adjusted, cues)
+    return True
+
+
+def scenario_multiplier_adjusted_rage_cues() -> bool:
+    crystal = {"trinket": "rage_crystal"}
+    challenger = {"armor": "challengers_chestplate", "weapon": "steel_long_sword"}
+    with patch.object(resolver, "hit_chance", lambda *_: 100):
+        # Cleave hits the Warlock and each Imp equally. Wrath is pinned at
+        # action start, even when the first hit takes Rage above half.
+        for items, pets, damage, start, expected in (
+            (crystal, 1, 9, 110, [120]),
+            (crystal, 1, 9, 0, [11, 22]),
+            (challenger, 3, 10, 50, [63, 76, 89, 100]),
+            (challenger, 3, 10, 0, [13, 26, 39, 52]),
+            (challenger | crystal, 3, 10, 60, [76, 92, 108, 120]),
+            (challenger | crystal, 3, 10, 0, [16, 32, 48, 65]),
+        ):
+            for match, actions, warrior, warlock in _both_player_orders(
+                ("warrior", "cleave"), ("warlock", "pass_turn"), first_items=items
+            ):
+                warrior.res.rage = start
+                for number in range(pets):
+                    _add_pet(warlock, f"imp_{number}")
+                submit_turn(match, *actions)
+                _check_bars(match, warrior, "rage", [
+                    (f"Deals {damage} Physical damage" if i == 0 else f"for {damage} Physical damage", value)
+                    for i, value in enumerate(expected)
+                ])
+                assert warrior.res.rage == expected[-1]
+
+        # Incoming hits share a single Bear Form grant. HP keeps moving
+        # on the third hit even when the second hit filled the Rage bar.
+        for start, expected in ((0, [7, 14, 21]), (110, [117, 120, 120])):
+            for match, actions, druid, _ in _both_player_orders(
+                ("druid", "pass_turn"), ("mage", "arcane_barrage"), first_items=crystal
+            ):
+                effects.apply_form(druid, "bear_form")
+                druid.res.rage = start
+                submit_turn(match, *actions)
+                for viewer in match.players:
+                    side = "you" if viewer == druid.sid else "enemy"
+                    assert [res["rage"] for _, res, _ in _bar_cues(match, viewer, side)] == expected
+                assert druid.res.rage == expected[-1]
     return True
 
 

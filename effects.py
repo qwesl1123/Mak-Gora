@@ -1567,17 +1567,17 @@ def reserve_gain_cues(player: PlayerState, instances: Sequence[Dict[str, Any]]) 
     return gain_cues
 
 
-def fill_gain_cues(gain_cues: GainCues, resource: str, gained: int, requested: int) -> None:
-    """Split the ``gained`` amount over the hits, so each one moves the bar with its own number.
+def fill_gain_cues(gain_cues: GainCues, resource: str, gained: int, adjusted: int) -> None:
+    """Split the rounded, uncapped grant by cumulative damage.
 
-    The parts add up to ``gained``. When the cap cut the ``requested`` amount, the
-    first hits fill the bar and the rest have nothing left to add.
+    Limit each running total to what the player actually gained, so the hit
+    that fills the bar gets the remainder and later hits add nothing.
     """
     total = sum(damage for damage, _ in gain_cues)
     landed = shown = 0
     for damage, changes in gain_cues:
         landed += damage
-        reached = min(gained, max(gained, requested) * landed // total)
+        reached = min(gained, adjusted * landed // total)
         changes[resource] = changes.get(resource, 0) + reached - shown
         shown = reached
 
@@ -2974,6 +2974,7 @@ def grant_player_resource(
     amount: int,
     *,
     challenger_mode: Optional[str] | object = _LIVE_CHALLENGER_MODE,
+    gain_cues: GainCues | None = None,
 ) -> int:
     """Grant a PLAYER a gameplay resource (mp/energy/rage) — the single entry point
     for player resource gains.
@@ -2990,6 +2991,9 @@ def grant_player_resource(
     ``challenger_mode`` mirrors ``resource_gain_multiplier_from_passives``: the
     default reads the live Challenger stance, ``None`` means "no Challenger
     modifier" (not Wrath), and an explicit "might"/"wrath" pins a snapshot.
+
+    When hits have reserved ``gain_cues``, split the adjusted amount before
+    capping each cumulative share at the actual gain.
 
     Pet-owned resources are deliberately out of scope: pet mp/energy/rage are
     handled by pet resource logic in ``pet_ai`` and must NOT be passed here. Only
@@ -3019,6 +3023,8 @@ def grant_player_resource(
     new_value = max(0, min(current + adjusted, cap))
     gained = new_value - current
     setattr(player.res, normalized_resource, new_value)
+    if gain_cues:
+        fill_gain_cues(gain_cues, normalized_resource, gained, adjusted)
     return gained
 
 
