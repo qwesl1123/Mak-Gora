@@ -481,6 +481,7 @@ Two small helpers in `effects.py`, next to `apply_player_healing()`, cover these
 
 * `roll_critical_heal()` rolls a heal that has `"heal_can_crit": True` on its ability or `heal_on_hit` passive. It uses the healer's own live crit stat, and `CRITICAL_MULTIPLIER` in `balance.py`, the same 150% as a critical hit. Without the flag a heal never crits and uses no RNG.
 * `percent_of_max_hp()` turns a whole-number percent into HP, rounded to the nearest HP. Call it when the heal lands, never when it is cast, so an active effect follows a change of max HP. Ancestral Knowledge keeps its own 3%, rounded down.
+* `spread_percent_heal_tick()` handles an effect whose `regen` also has `hp_pct_turns`, such as Frenzied Regeneration. There `hp_pct` is the total for all turns. The effect carries the fraction of an HP from one tick to the next, so never divide the percent by the turns beforehand.
 
 To add a heal, set one field:
 

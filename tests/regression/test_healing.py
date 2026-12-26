@@ -168,7 +168,7 @@ def scenario_each_heal_rolls_its_own_crit() -> bool:
 _FIXED_HEALS = (
     ("druid", "regrowth", None, 4),  # ((6 + 6) * 1.5 + 2) // 5
     ("shaman", "healing_stream", None, 3),  # 7 * 0.2 + 2
-    ("druid", "frenzied_regeneration", None, 10),  # 43 Rage // 4
+    ("druid", "frenzied_regeneration", None, 11),  # 43 Rage / 4, rounded
     ("warlock", "healthstone", None, 25),
     ("mage", "iceblock", None, 10),
     ("rogue", "vanish", None, 15),
@@ -310,14 +310,51 @@ def scenario_percentage_heals_match_class_max_hp_and_grow() -> bool:
             f"{label}: must read max HP when each heal lands"
         )
 
-    # The Druid has 100 max HP, so each point of Rage is still worth 1 HP.
-    for rage in (4, 7, 43, 100):
-        assert _percentage_requests("druid", "frenzied_regeneration", None, 4, rage=rage) == [rage // 4] * 4
-    assert _percentage_requests("druid", "frenzied_regeneration", None, 4, rage=43, hp_max=150) == [15] * 4
-    assert _percentage_requests("druid", "frenzied_regeneration", None, 4, rage=43, raise_to=150) == [10, 15, 15, 15]
-
     assert _percentage_requests("warlock", "healthstone", None, 1) == [25]
     assert _percentage_requests("warlock", "healthstone", None, 1, hp_max=150) == [38]
+    return True
+
+
+def scenario_frenzied_regeneration_keeps_fractions_between_ticks() -> bool:
+    # Rage: requested heal of each turn. The running total is rounded, not each tick.
+    for hp_max, expected in {
+        95: {1: [0, 0, 1, 0], 2: [0, 1, 0, 1], 3: [1, 0, 1, 1], 7: [2, 1, 2, 2], 43: [10, 10, 11, 10],
+             100: [24, 24, 23, 24]},
+        100: {1: [0, 1, 0, 0], 2: [1, 0, 1, 0], 3: [1, 1, 0, 1], 7: [2, 2, 1, 2], 43: [11, 11, 10, 11],
+              100: [25, 25, 25, 25]},
+        150: {1: [0, 1, 0, 1], 2: [1, 1, 0, 1], 3: [1, 1, 1, 2], 7: [3, 2, 3, 3], 43: [16, 16, 16, 17],
+              100: [38, 37, 38, 37]},
+    }.items():
+        for rage, heals in expected.items():
+            # Two more turns than the effect lasts: it must end after its fourth tick.
+            match, druid = _caster("frenzied_regeneration", 0)
+            druid.res.rage, druid.res.hp_max, druid.res.hp = rage, hp_max, 1
+            ticks = []
+            for turn in range(6):
+                before = druid.res.hp
+                with _healing_results() as results:
+                    submit_turn(match, _DEF_PASS if turn else "frenzied_regeneration", _DEF_PASS)
+                ticks.append(sum(result["requested_healing"] for _, result in results))
+                gained = min(hp_max - before, ticks[-1])
+                assert druid.res.hp - before == gained, f"{rage} Rage, {hp_max} max HP, turn {turn + 1}"
+            assert ticks == heals + [0, 0], f"{rage} Rage at {hp_max} max HP: {ticks}"
+            assert sum(ticks) == (rage * hp_max + 50) // 100, "The total must be 1% of max HP per Rage"
+            assert druid.res.rage == 0 and "frenzied_regeneration" in druid.cooldowns
+            totals = match.combat_totals[druid.sid]
+            assert (totals["healing"], totals["overhealing"]) == (druid.res.hp - 1, sum(ticks) - druid.res.hp + 1)
+
+    # The fraction carries over when max HP changes: 10.75, then 16.125 per tick.
+    assert _percentage_requests("druid", "frenzied_regeneration", None, 4, rage=43, raise_to=150) == [11, 16, 16, 16]
+
+    # Mindgames twists the same amounts.
+    match, druid = _caster("frenzied_regeneration", 0, enemy="priest")
+    druid.res.rage, druid.res.hp = 7, 50
+    effects.apply_effect_by_id(druid, "mindgames", overrides={"source_sid": match.players[1], "duration": 9})
+    with _healing_results() as results:
+        for turn in range(4):
+            submit_turn(match, _DEF_PASS if turn else "frenzied_regeneration", _DEF_PASS)
+    assert [(r["twisted_hp_damage"], r["healing_gained"]) for _, r in results] == [(2, 0), (2, 0), (1, 0), (2, 0)]
+    assert druid.res.hp == 43
     return True
 
 
