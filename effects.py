@@ -191,6 +191,20 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "tags": ["immune_part"],
         "resolution_layer": "pre_resolution_protection",
     },
+    "soul_harvest": {
+        "type": "stat_mod",
+        "name": "Soul Harvest",
+        "category": "buff",
+        "school": "physical",
+        "dispellable": False,
+        "persists_until_consumed": True,
+        "stackable": True,
+        "max_stacks": 5,
+        "stat": "atk",
+        "bonus_per_stack": 0.10,
+        "tags": ["proc"],
+        "resolution_layer": "pre_action_state",
+    },
     "item_passive_template": {
         "type": "item_passive",
         "name": "Item Passive",
@@ -1032,6 +1046,7 @@ EFFECT_PANEL_BUCKET_ORDER: tuple[str, ...] = (
 )
 
 _EFFECT_PANEL_PHYSICAL_BUFF_NAMES = {
+    "Soul Harvest",
     "Die by the Sword",
     "Ignore Pain",
     "Onslaught",
@@ -1138,6 +1153,11 @@ _EFFECT_PANEL_DISPLAY_NAMES: Dict[str, str] = {
 }
 
 _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
+    "Soul Harvest": (
+        "Attack increased by {mult}%. Chaos Bane: At 5 stacks, unleash Shadow damage equal to "
+        "60% of your Attack against all champions, pets and summons at the end of the turn, "
+        "including yourself. Consumes all Soul Harvest stacks."
+    ),
     "Rending Roar": "Dragon Roar bleed deals Physical damage each turn.",
     "Astral Surge": "Able to cast Starfire (if not on cooldown).",
     "Divine Reckoning": "Final Verdict empowered.",
@@ -1320,6 +1340,8 @@ def _effect_panel_fallback_bucket(effect: Dict[str, Any], visible_name: str) -> 
 
 
 def _effect_panel_description(display_name: str, effect: Dict[str, Any]) -> str:
+    if "bonus_per_stack" in effect:
+        effect = {**effect, "mult": _stat_multiplier(effect)}
     return _fill_panel_text(_EFFECT_PANEL_DESCRIPTION_BY_NAME.get(display_name, ""), effect)
 
 
@@ -1374,6 +1396,8 @@ def build_effect_panel_payload(ps: PlayerState) -> Dict[str, List[Dict[str, Any]
             if stackable:
                 entry["stackable"] = True
                 entry["stacks"] = stack_count
+                if effect.get("bonus_per_stack"):
+                    entry["show_single_stack"] = True
             merged[bucket][display_name] = entry
             continue
         if stackable:
@@ -2061,6 +2085,12 @@ def harmful_effect_block(
     return None
 
 
+def _stat_multiplier(effect: Mapping[str, Any]) -> float:
+    if "bonus_per_stack" in effect:
+        return 1 + effect["bonus_per_stack"] * effect_stack_count(effect)
+    return float(effect.get("mult", 1.0) or 1.0)
+
+
 def modify_stat(target: PlayerState, stat: str, base_value: int) -> int:
     """Apply stat modifiers from effects; supports flat + mult."""
     value = base_value
@@ -2071,7 +2101,7 @@ def modify_stat(target: PlayerState, stat: str, base_value: int) -> int:
             if effect.get("stat") != stat:
                 continue
             value += int(effect.get("flat", 0) or 0)
-            multiplier *= float(effect.get("mult", 1.0) or 1.0)
+            multiplier *= _stat_multiplier(effect)
         elif effect_type == "stat_mods":
             mods = effect.get("mods", {}) or {}
             if stat in mods:

@@ -27,15 +27,15 @@ def format_participants(line: str, labels: Mapping[str, str]) -> str:
 
 # Keep damage references intact through joins, participant expansion and item FX.
 # Only the payload builder separates the readable text from its color ranges.
-_DAMAGE = re.compile(r"\ue002([a-z]+)(!?):([0-9]+(?: [A-Z][a-z]+)? damage)\ue003")
+_DAMAGE = re.compile(r"\ue002([a-z]+)(!?)(\+?):([0-9]+(?: [A-Z][a-z]+)? damage)\ue003")
 DamageRange = tuple[int, int, str] | tuple[int, int, str, bool]
 
 
-def damage_phrase(amount: int, packet: Mapping[str, Any], *, critical: bool = False) -> str:
+def damage_phrase(amount: int, packet: Mapping[str, Any], *, critical: bool = False, full_phrase: bool = False) -> str:
     """Mark a single resolved component. Untyped damage must be explicit."""
     school = damage_school(packet.get("school"), packet.get("subschool"))
     label = "" if school == "none" else f" {school.title()}"
-    return f"\ue002{school}{'!' if critical else ''}:{amount}{label} damage\ue003"
+    return f"\ue002{school}{'!' if critical else ''}{'+' if full_phrase else ''}:{amount}{label} damage\ue003"
 
 
 def damage_text(line: str) -> tuple[str, list[DamageRange]]:
@@ -47,9 +47,9 @@ def damage_text(line: str) -> tuple[str, list[DamageRange]]:
 
     def unpack(match):
         nonlocal removed
-        school, critical, phrase = match.groups()
+        school, critical, full_phrase, phrase = match.groups()
         start = match.start() - removed
-        colored = phrase.removesuffix(" damage")
+        colored = phrase if full_phrase else phrase.removesuffix(" damage")
         span = (start, start + len(colored), school)
         ranges.append((*span, True) if critical else span)
         removed += len(match[0]) - len(phrase)

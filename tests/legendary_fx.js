@@ -201,6 +201,7 @@
     suffix.log[47] = prefix + "7 Physical damage and 3 Shadow damage.";
     const start = Array.from(prefix).length;
     suffix.log_damage = { 47: [[start, start + 10, "physical"], [start + 22, start + 30, "shadow"]] };
+    suffix.log[46] = "Warrior(you)'s [[fx:fx_shadowmourne]]Shadowmourne[[/fx]] unleashes Chaos Bane!";
     reply(0, suffix);
     const banner = logDiv.lastElementChild;
     snapshot(final);
@@ -209,6 +210,12 @@
     check(lastLogLength === 50 && banner === logDiv.lastElementChild && banner.textContent.includes("DUEL ENDED!") &&
       tail(2)[0].includes("wins the duel") && logDiv.children[497].querySelector(".log-summary"),
       "Final summary or banner out of order");
+    const recovered = logDiv.children[495].querySelector(".fx_shadowmourne");
+    check(watched.has(recovered), "Lost recovered Shadowmourne");
+    visible(recovered, true);
+    check(recovered.querySelectorAll(".energy-line").length === 6 &&
+      !recovered.querySelector(".slash-svg"), "Recovered FX replayed a slash");
+    visible(recovered, false);
     const hit = logDiv.children[496];
     check(hit.querySelector("[data-tip-pet]") && hit.querySelector(".fx") && !hit.querySelector("b") &&
       hit.textContent.includes("<b>&"), "Recovery bypassed log formatting");
@@ -316,6 +323,7 @@
       ["fx_thunderfury", ".bolt-inner", 1, 0, 2],
       ["fx_dragonwrath", ".arcane-container", 0, 1, 0],
       ["fx_twin_blades_azzinoth", ".slash-container", 0, 0, 1],
+      ["fx_shadowmourne", ".shadowmourne-container", 0, 1, 0],
     ];
     for (const [index, [id, overlay, i, f, d]] of cases.entries()) {
       const name = orangeItems[index];
@@ -352,6 +360,42 @@
           check(path.getAttribute("d").includes("M"), "Missing bolt");
           fire(delays, 140);
           counts(1, 0, 2);
+        } else if (id === "fx_shadowmourne") {
+          const svg = span.querySelector(".shadowmourne-svg");
+          const lines = [...svg.querySelectorAll(".energy-line")];
+          check(lines.length === 6 && svg.querySelectorAll(".energy-spark").length === 6 &&
+            lines.every(line => line.getAttribute("d").split(" L ").length === 41), "Missing strands");
+          const old = svg.getAttribute("width");
+          span.style.fontSize = "24px";
+          legendaryFx.get(span).effect.resize();
+          check(svg.getAttribute("width") !== old && svg === span.querySelector(".shadowmourne-svg"), "Resize");
+          span.style.fontSize = "";
+          legendaryFx.get(span).effect.resize();
+          let clock = 2000 + cycle * 3000;
+          Object.defineProperty(performance, "now", { value: () => clock, configurable: true });
+          span.click();
+          clock += 270;
+          fire(frames);
+          check(span.querySelectorAll(".windup").length === 5 && !span.querySelector(".impact"), "Windup");
+          clock += 186;
+          fire(frames);
+          check(span.querySelectorAll(".impact").length === 8 &&
+            span.querySelector(".slash-line").getAttribute("stroke-width") === "8.00", "Impact");
+          span.click();
+          const cuts = [...span.querySelectorAll(".slash-svg linearGradient")];
+          check(cuts.length === 2 && cuts.every((g, j) =>
+            (+g.getAttribute("x1") < +g.getAttribute("x2")) === !j), "Crosscut direction");
+          clock += 1200;
+          fire(frames);
+          while ([...delays.values()].some(job => job.ms === 750)) fire(delays, 750);
+          fire(delays, 50);
+          fire(delays, 50);
+          check(!span.querySelector(".slash-svg,.slash-spark"), "Expired particles");
+          span.click();
+          clock += 460;
+          fire(frames);
+          counts(0, 1, 13);
+          delete performance.now;
         } else if (f) {
           fire(frames);
           check(span.querySelectorAll(".arcane-orb").length === 4, "Missing orbs");
@@ -365,7 +409,8 @@
         const stale = [...intervals.values(), ...frames.values(), ...delays.values()];
         visible(span, false);
         counts(0, 0, 0);
-        check(!listeners.size, "Suspended listener");
+        check(!listeners.size && !span.querySelector(".fx_shadowmourne .slash-svg,.slash-spark"),
+          "Suspended listener or particles");
         visible(span, true);
         visible(span, true);
         const resumed = span.outerHTML;

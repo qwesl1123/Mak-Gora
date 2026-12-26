@@ -116,6 +116,15 @@ if __name__ == "__main__":
             resolver.submit_action(match, other, {"ability_id": second})
             assert resolver.resolve_turn(match)
             turns.append(SOCKETS.snapshot_for(match, viewer))
+    match = make_match("warrior", "mage", {"weapon": "shadowmourne"})
+    match.room_id = "shadowmourne"
+    for _ in range(4):
+        submit_turn(match, "pass_turn", "pass_turn")
+    viewer, other = match.players
+    effects.add_absorb(match.state[other], 3, source_name="Ice Barrier", effect_id="ice_barrier")
+    turns = resource_turns[match.room_id] = [SOCKETS.snapshot_for(match, viewer)]
+    submit_turn(match, "pass_turn", "pass_turn")
+    turns.append(SOCKETS.snapshot_for(match, viewer))
     prep = MatchState(room_id="prep", players=["p1", "p2"])
     fixture = Path(__file__).with_name("duel_input.js").read_text(encoding="utf-8")
     data = json.dumps({
