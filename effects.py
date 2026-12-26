@@ -1604,7 +1604,7 @@ def healing_event(
 
 def build_champion_mouseover_payload(ps: PlayerState) -> Dict[str, Any]:
     """Build a live runtime champion mouseover payload from current PlayerState."""
-    stat_fields = ("atk", "int", "def", "spd", "crit", "acc", "eva", "spirit")
+    stat_fields = ("atk", "int", "def", "crit", "acc", "eva", "spirit")
     mitigation_fields = ("physical_reduction", "magic_resist")
     subschools = tuple(SUBSCHOOL_RESISTANCE_STAT_BY_SUBSCHOOL)
     class_base_stats = dict((CLASSES.get((ps.build.class_id if ps.build else "") or "", {}) or {}).get("base_stats", {}) or {})

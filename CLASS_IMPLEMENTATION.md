@@ -34,7 +34,6 @@ See [`AGENTS.md`](AGENTS.md) for the binding architecture contracts and the clas
 | Attack (`atk`) | |
 | Intellect (`int`) | |
 | Defense (`def`) | |
-| Speed (`spd`) | |
 | Crit (`crit`) | |
 | Accuracy (`acc`) | |
 | Evasion (`eva`) | |

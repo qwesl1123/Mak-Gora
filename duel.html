@@ -2344,7 +2344,7 @@
             <p><span class="stat">Attack: {{ stats.atk }}</span> | <span class="stat">Intellect: {{ stats.int }}</span> | <span class="stat">Defense: {{ stats.def }}</span></p>
             <p><span class="stat">HP: {{ pools.hp }}</span> |
               {%- if pools.mp %} <span class="stat">Mana: {{ pools.mp }}</span> |{% endif %}
-              {%- if pools.energy %} <span class="stat">Energy: {{ pools.energy }}</span> |{% endif %} Spirit: {{ stats.spirit }} | Speed: {{ stats.spd }} | Crit: {{ stats.crit }}% | Accuracy: {{ stats.acc }}% | Evasion: {{ stats.eva }}%</p>
+              {%- if pools.energy %} <span class="stat">Energy: {{ pools.energy }}</span> |{% endif %} Spirit: {{ stats.spirit }} | Crit: {{ stats.crit }}% | Accuracy: {{ stats.acc }}% | Evasion: {{ stats.eva }}%</p>
             <p>{{ info.description }}</p>
           </div>
           {% endfor %}
@@ -5794,7 +5794,6 @@
           ['atk',    'Attack'],
           ['int',    'Intellect'],
           ['def',    'Defense'],
-          ['spd',    'Speed'],
           ['crit',   'Crit'],
           ['acc',    'Accuracy'],
           ['eva',    'Evasion'],

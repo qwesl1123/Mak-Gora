@@ -99,7 +99,7 @@ def scenario_pet_totem_runtime_normalization_phase1() -> bool:
     assert high_owner_damage == expected_imp_firebolt, "Imp Firebolt should not scale from owner intellect"
 
     imp_stats = high_owner_imp.stats
-    assert imp_stats == {"acc": 98, "atk": 1, "crit": 7, "def": 5, "eva": 0, "int": 5, "magic_resist": 0, "spd": 8, "spirit": 0}, "Imp runtime stats should be fully explicit and normalized"
+    assert imp_stats == {"acc": 98, "atk": 1, "crit": 7, "def": 5, "eva": 0, "int": 5, "magic_resist": 0, "spirit": 0}, "Imp runtime stats should be fully explicit and normalized"
     assert high_owner_imp.mp == 9 and high_owner_imp.mp_max == 10, "Imp mana runtime values should be explicit and reflect Firebolt cost with passive regen"
     assert high_owner_imp.entity_type == "demon", "Imp should keep demon entity_type"
 
@@ -116,7 +116,7 @@ def scenario_pet_totem_runtime_normalization_phase1() -> bool:
     totem = _active_pet(shaman, "mana_tide_totem")
     assert totem is not None, "Totem should still summon"
     assert totem.entity_type == "totem", "Totems should keep totem entity_type"
-    assert isinstance(totem.stats, dict) and {"atk", "int", "def", "spirit", "spd", "crit", "acc", "eva"} <= set(totem.stats.keys()), "Totem runtime should include normalized stat shape"
+    assert isinstance(totem.stats, dict) and {"atk", "int", "def", "spirit", "crit", "acc", "eva"} <= set(totem.stats.keys()), "Totem runtime should include normalized stat shape"
 
     control_match = make_match("mage", "warrior", seed=335)
     warrior_hp_before = control_match.state[control_match.players[1]].res.hp
@@ -149,7 +149,7 @@ def scenario_pet_totem_runtime_normalization_phase2b() -> bool:
         submit_turn(fiend_match, "shadowfiend", _DEF_PASS)
         assert hp_before - warrior.res.hp == 10, "Shadowfiend should use [Attack * 1.0 + d4] with explicit pet attack"
         fiend = _active_pet(priest, "shadowfiend")
-        assert fiend is not None and fiend.stats == {"acc": 98, "atk": 8, "crit": 7, "def": 8, "eva": 0, "int": 0, "magic_resist": 0, "spd": 8, "spirit": 0}, "Shadowfiend runtime stats should be normalized and explicit"
+        assert fiend is not None and fiend.stats == {"acc": 98, "atk": 8, "crit": 7, "def": 8, "eva": 0, "int": 0, "magic_resist": 0, "spirit": 0}, "Shadowfiend runtime stats should be normalized and explicit"
         assert fiend.entity_type == "demon", "Shadowfiend should remain a demon entity"
         assert any("Shadowfiend restores 13 mana" in line for line in fiend_match.log), "Shadowfiend should still restore owner mana on hit"
 
@@ -224,7 +224,7 @@ def scenario_pet_totem_runtime_normalization_phase2b() -> bool:
         mana_tide = _active_pet(shaman, "mana_tide_totem")
         assert mana_tide is not None and mana_tide.entity_type == "totem", "Mana Tide should remain a totem entity"
         assert shaman.res.mp > mp_before, "Mana Tide restore should not depend on accuracy rolls"
-        assert mana_tide.stats == {"acc": 0, "atk": 0, "crit": 0, "def": 0, "eva": 0, "int": 0, "magic_resist": 0, "spd": 0, "spirit": 0}, "Mana Tide should use explicit totem stats"
+        assert mana_tide.stats == {"acc": 0, "atk": 0, "crit": 0, "def": 0, "eva": 0, "int": 0, "magic_resist": 0, "spirit": 0}, "Mana Tide should use explicit totem stats"
 
         cap_match = make_match("shaman", "rogue", seed=705)
         shaman_sid, rogue_sid = cap_match.players

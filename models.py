@@ -152,7 +152,7 @@ class PlayerState:
     entity_type: str = "humanoid"
     build: PlayerBuild = field(default_factory=PlayerBuild)
     res: Optional[Resources] = None
-    stats: Dict[str, int] = field(default_factory=dict)     # atk/def/spd/crit/acc/eva...
+    stats: Dict[str, int] = field(default_factory=dict)     # atk/def/crit/acc/eva...
     effects: List[Dict[str, Any]] = field(default_factory=list)  # buffs/debuffs
     cooldowns: Dict[str, list[int]] = field(default_factory=dict)
     pets: Dict[str, PetState] = field(default_factory=dict)
