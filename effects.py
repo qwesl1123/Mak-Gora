@@ -3056,6 +3056,20 @@ def percent_of_max_hp(target: PlayerState, percent: int) -> int:
     return (int(target.res.hp_max) * int(percent) + 50) // 100
 
 
+def spread_percent_heal_tick(target: PlayerState, effect: Dict[str, Any], percent: int, turns: int) -> int:
+    """One tick of a heal for ``percent`` of max HP in total, spread over ``turns``.
+
+    The fraction of an HP left by each tick is kept on the effect as a whole
+    number of 1/(100 * turns) HP, so it stays exact when max HP changes. It
+    starts at half an HP, which rounds the running total to the nearest HP
+    like ``percent_of_max_hp()``.
+    """
+    one_hp = 100 * int(turns)
+    progress = effect.get("hp_pct_carry", one_hp // 2) + int(target.res.hp_max) * int(percent)
+    healed, effect["hp_pct_carry"] = divmod(progress, one_hp)
+    return healed
+
+
 def roll_critical_heal(healer: PlayerState, amount: int, source: Mapping[str, Any], rng) -> tuple[int, bool]:
     """Roll one heal's crit from the healer's crit chance. Only flagged heals use RNG."""
     if amount <= 0 or not source.get("heal_can_crit"):
@@ -3174,7 +3188,12 @@ def trigger_end_of_turn_effects(
             # ticks (HoTs/regen) but still allow immunity effect self-regen.
             continue
         # Max HP is read on every tick, so an active effect grows with it.
-        hp_gain = int(regen.get("hp", 0) or 0) + percent_of_max_hp(ps, regen.get("hp_pct", 0) or 0)
+        hp_gain = int(regen.get("hp", 0) or 0)
+        hp_pct = regen.get("hp_pct", 0) or 0
+        if regen.get("hp_pct_turns"):
+            hp_gain += spread_percent_heal_tick(ps, effect, hp_pct, regen["hp_pct_turns"])
+        else:
+            hp_gain += percent_of_max_hp(ps, hp_pct)
         mp_gain = int(regen.get("mp", 0) or 0)
         energy_gain = int(regen.get("energy", 0) or 0)
         effect_name = effect.get("name", "an effect")

@@ -1655,7 +1655,7 @@ def _handle_frenzied_regeneration_special(ctx: SpecialAbilityHandlerContext) -> 
         "frenzied_regeneration",
         overrides={
             "duration": 4,
-            "regen": {"hp_pct": spent_rage // 4},
+            "regen": {"hp_pct": spent_rage, "hp_pct_turns": 4},
             "healing_producer": "player",
             "healing_producer_sid": ctx.actor.sid,
             "healing_source_name": "Frenzied Regeneration",
