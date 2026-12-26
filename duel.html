@@ -5080,6 +5080,7 @@
         const list = Array.isArray(pets) ? pets : [];
 
         if (!list.length) {
+          window.barLooks?.dress(container); // Lets go of the removed bars.
           return 0;
         }
 

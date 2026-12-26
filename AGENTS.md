@@ -1010,7 +1010,8 @@ resource. It only reads the width and class that the page sets on a `.bar-fill`,
 so never give it values, timing or layout of its own. A new resource needs an entry in `LOOKS`
 and a plain `.bar-fill` gradient in `duel.html`, which stays the bar wherever a
 look can't be drawn. Code that builds new bars, such as `renderPetList()`, calls
-`barLooks.dress()`. The looks always move, also with reduced motion, and rest
+`barLooks.dress()`, also when it leaves none, which frees the removed bars even
+without a WebGL context. The looks always move, also with reduced motion, and rest
 when their bar is out of sight.
 
 Colors that go with a bar follow its look and must fall back with it. Effects
