@@ -116,7 +116,6 @@ from .effects import (
     resource_cue,
     GainCues,
     reserve_gain_cues,
-    fill_gain_cues,
     status_cue,
     status_playback,
     FORM_CLEAR_EFFECT_IDS,
@@ -616,7 +615,7 @@ def _resolve_target_post_damage_reactions_stage(
     deferred_stealth_break_logs: list[str],
     deferred_break_on_damage_logs: list[str],
     break_on_damage_effect_name: Callable[[Dict[str, Any]], str],
-    grant_resource: Callable[[PlayerState, str, int], int],
+    grant_resource: Callable[..., int],
 ) -> None:
     if hp_damage <= 0:
         return
@@ -644,8 +643,7 @@ def _resolve_target_post_damage_reactions_stage(
                 + status_cue(target_entity, effect_id)
             )
         if current_form_id(target_entity) == "bear_form":
-            gained = grant_resource(target_entity, "rage", hp_damage)
-            fill_gain_cues(reserve_gain_cues(target_entity, instances), "rage", gained, hp_damage)
+            grant_resource(target_entity, "rage", hp_damage, gain_cues=reserve_gain_cues(target_entity, instances))
         return
     broken_effects = _break_effects_and_collect_labels(
         target_entity,
@@ -668,7 +666,7 @@ def _resolve_actor_post_damage_reactions_stage(
     apply_damage: Callable[..., Dict[str, Any]],
     absorb_suffix: Callable[[int, list[Dict[str, Any]] | None], str],
     resolve_player_produced_healing: Callable[..., PlayerHealingApplicationResult],
-    grant_resource: Callable[[PlayerState, str, int], int],
+    grant_resource: Callable[..., int],
     combat_totals: Dict[str, Dict[str, int]],
     log: list[str],
     gain_cues: GainCues,
@@ -752,9 +750,11 @@ def _resolve_actor_post_damage_reactions_stage(
             else:
                 gain_value = int(gain or 0)
             if gain_value > 0 and hasattr(actor.res, resource):
-                gained = grant_resource(actor, resource, gain_value, challenger_mode=resource_challenger_mode)
                 # A flat amount is one gain, so all of it lands with the first hit.
-                fill_gain_cues(gain_cues if isinstance(gain, str) else gain_cues[:1], resource, gained, gain_value)
+                grant_resource(
+                    actor, resource, gain_value, challenger_mode=resource_challenger_mode,
+                    gain_cues=gain_cues if isinstance(gain, str) else gain_cues[:1],
+                )
 
     # Deferred damage-based ``resource_gain`` entries. Flat entries were already
     # granted immediately in resolve_action; only "damage"/"damage_x3" are credited
@@ -770,8 +770,8 @@ def _resolve_actor_post_damage_reactions_stage(
             else:
                 continue
             if gain_value > 0 and hasattr(actor.res, resource):
-                gained = grant_resource(actor, resource, gain_value, challenger_mode=resource_challenger_mode)
-                fill_gain_cues(gain_cues, resource, gained, gain_value)
+                grant_resource(actor, resource, gain_value, challenger_mode=resource_challenger_mode,
+                               gain_cues=gain_cues)
 
 
 def _self_effect_cue(actor: PlayerState, effect_id: str) -> str:
@@ -2755,14 +2755,15 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         base_amount: int,
         *,
         challenger_mode: str | None | object = _LIVE_CHALLENGER_MODE,
+        gain_cues: GainCues | None = None,
     ) -> int:
         # Thin resolver-local adapter over the central grant_player_resource helper so
         # every player resource gain flows through one pipeline (Challenger/passive
         # multipliers + cap). Do not reimplement the math here. The resolver's live
         # sentinel is distinct from effects', so translate it before delegating.
         if challenger_mode is _LIVE_CHALLENGER_MODE:
-            return grant_player_resource(player, resource, base_amount)
-        return grant_player_resource(player, resource, base_amount, challenger_mode=challenger_mode)
+            return grant_player_resource(player, resource, base_amount, gain_cues=gain_cues)
+        return grant_player_resource(player, resource, base_amount, challenger_mode=challenger_mode, gain_cues=gain_cues)
 
     # Resolution layer: target_resolution
     def resolve_target_resolution(
