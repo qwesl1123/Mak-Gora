@@ -452,7 +452,7 @@ def scenario_champion_mouseover_payload_contract() -> bool:
     enemy_payload = viewer_snapshot.get("enemy_champion_mouseover") or {}
 
     assert you_payload.get("entity_type") == "beast", "Mouseover payload should expose live champion entity_type"
-    expected_stats = ("atk", "int", "def", "spd", "crit", "acc", "eva", "spirit")
+    expected_stats = ("atk", "int", "def", "crit", "acc", "eva", "spirit")
     for stat in expected_stats:
         stat_payload = (you_payload.get("stats") or {}).get(stat)
         assert isinstance(stat_payload, dict), f"Mouseover stat '{stat}' must use structured payload"

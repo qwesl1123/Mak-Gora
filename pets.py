@@ -11,7 +11,6 @@ PETS = {
             "def": 5,
             "magic_resist": 0,
             "spirit": 0,
-            "spd": 8,
             "crit": 7,
             "acc": 98,
             "eva": 0,
@@ -43,7 +42,6 @@ PETS = {
             "def": 8,
             "magic_resist": 0,
             "spirit": 0,
-            "spd": 8,
             "crit": 7,
             "acc": 98,
             "eva": 0,
@@ -74,7 +72,6 @@ PETS = {
             "def": 3,
             "magic_resist": 0,
             "spirit": 0,
-            "spd": 8,
             "crit": 7,
             "acc": 98,
             "eva": 0,
@@ -110,7 +107,6 @@ PETS = {
             "def": 3,
             "magic_resist": 0,
             "spirit": 0,
-            "spd": 8,
             "crit": 3,
             "acc": 98,
             "eva": 0,
@@ -147,7 +143,6 @@ PETS = {
             "def": 10,
             "magic_resist": 0,
             "spirit": 0,
-            "spd": 8,
             "crit": 1,
             "acc": 98,
             "eva": 0,
@@ -191,7 +186,6 @@ PETS = {
             "def": 0,
             "magic_resist": 0,
             "spirit": 0,
-            "spd": 0,
             "crit": 0,
             "acc": 0,
             "eva": 0,
@@ -219,7 +213,6 @@ PETS = {
             "def": 0,
             "magic_resist": 0,
             "spirit": 0,
-            "spd": 0,
             "crit": 0,
             "acc": 0,
             "eva": 0,
@@ -257,7 +250,6 @@ DEFAULT_PET_STATS = {
     "def": 0,
     "magic_resist": 0,
     "spirit": 0,
-    "spd": 0,
     "crit": 0,
     "acc": 95,
     "eva": 0,
@@ -267,7 +259,7 @@ DEFAULT_PET_STATS = {
 def _normalize_pet_template(template: dict) -> None:
     stats = dict(DEFAULT_PET_STATS)
     stats.update(template.get("stats", {}) or {})
-    for stat_key in ("atk", "int", "def", "magic_resist", "spirit", "spd", "crit", "acc", "eva"):
+    for stat_key in ("atk", "int", "def", "magic_resist", "spirit", "crit", "acc", "eva"):
         stats[stat_key] = int(template.get(stat_key, stats.get(stat_key, 0)) or 0)
     template["stats"] = stats
 
