@@ -7,7 +7,7 @@ from typing import Dict, Any, List, Optional, Tuple, Callable, Collection, Mappi
 from .combat_log import damage_phrase, participant_ref
 from .models import MatchState, PlayerState, PlayerBuild, Resources, PetState, combat_totals_entry, new_combat_totals
 from .damage_events import PassiveDamageEvent, make_queued_damage_event
-from .periodic_items import EQUIPMENT_SLOT_ORDER, resolve_periodic_item_stage
+from .periodic_items import EQUIPMENT_SLOT_ORDER, prepare_equipment_turn, resolve_periodic_item_stage
 from .damage_types import (
     DAMAGE_SOURCE_ABSORB_EXPLOSION,
     DAMAGE_SOURCE_DIRECT_ABILITY,
@@ -1306,6 +1306,7 @@ def apply_prep_build(match: MatchState) -> None:
                 )
         
         match.state[sid] = ps
+    prepare_equipment_turn(match)
 
 class IneligibleAction(ValueError):
     """A private selection error that leaves the turn open for retry."""
@@ -5504,6 +5505,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
     match.submitted.clear()
     match.turn += 1
+    if both_alive:
+        prepare_equipment_turn(match)
     match.last_resolved_key = payload_key
 
 

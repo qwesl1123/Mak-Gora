@@ -36,6 +36,7 @@ ITEM_FX_MARKUP = [
     (THUNDERFURY_NAME, "fx_thunderfury"),
     (DRAGONWRATH_NAME, "fx_dragonwrath"),
     (TWIN_BLADES_AZZINOTH_NAME, "fx_twin_blades_azzinoth"),
+    (ITEMS["shadowmourne"]["name"], ITEMS["shadowmourne"]["fx_id"]),
 ]
 
 MAX_CLASS_ID_CHARACTERS = 100

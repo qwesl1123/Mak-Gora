@@ -41,10 +41,10 @@
     check(intervals.size === i && frames.size === f && delays.size === d,
       `Expected ${i}/${f}/${d} intervals/frames/delays, got ${intervals.size}/${frames.size}/${delays.size}`);
   }
-  function fire(queue, ms) {
+  function fire(queue, ms, now) {
     const [id, job] = [...queue].find(([, job]) => job.ms === ms);
     queue.delete(id);
-    job.fn();
+    job.fn(now);
   }
 
   function checkScrolling(box, append) {
@@ -201,6 +201,7 @@
     suffix.log[47] = prefix + "7 Physical damage and 3 Shadow damage.";
     const start = Array.from(prefix).length;
     suffix.log_damage = { 47: [[start, start + 10, "physical"], [start + 22, start + 30, "shadow"]] };
+    suffix.log[46] = "Warrior(you)'s [[fx:fx_shadowmourne]]Shadowmourne[[/fx]] unleashes Chaos Bane!";
     reply(0, suffix);
     const banner = logDiv.lastElementChild;
     snapshot(final);
@@ -209,6 +210,13 @@
     check(lastLogLength === 50 && banner === logDiv.lastElementChild && banner.textContent.includes("DUEL ENDED!") &&
       tail(2)[0].includes("wins the duel") && logDiv.children[497].querySelector(".log-summary"),
       "Final summary or banner out of order");
+    const recovered = logDiv.children[495].querySelector(".fx_shadowmourne");
+    check(watched.has(recovered), "Lost recovered Shadowmourne");
+    visible(recovered, true);
+    check(recovered.querySelectorAll("canvas").length === 2, "Recovered Dusk layers");
+    fire(frames, undefined, performance.now() + 460);
+    check(!document.querySelector(".sm-slash"), "Recovered FX replayed a slash");
+    visible(recovered, false);
     const hit = logDiv.children[496];
     check(hit.querySelector("[data-tip-pet]") && hit.querySelector(".fx") && !hit.querySelector("b") &&
       hit.textContent.includes("<b>&"), "Recovery bypassed log formatting");
@@ -304,6 +312,108 @@
       "Interrupted cast replaced FX, lost escaping or kept playing");
   }
 
+  // Dusk draws one horizontal reflection per blade.
+  function watchCuts(edge) {
+    const blade = document.querySelector(".sm-slash");
+    check(blade.width === edge.width * 2 && blade.height === edge.height * 2 &&
+      Math.abs(blade.getBoundingClientRect().width - edge.getBoundingClientRect().width * 2) < 0.1 &&
+      Math.abs(blade.getBoundingClientRect().height - edge.getBoundingClientRect().height * 2) < 0.1,
+      "Expected a double-size Dusk slash");
+    const context = blade.getContext("2d");
+    const scale = context.scale.bind(context);
+    const directions = [];
+    context.scale = (x, y) => {
+      if (y === 1 && Math.abs(x) === 1) directions.push(x);
+      scale(x, y);
+    };
+    return directions;
+  }
+
+  function testDusk(span) {
+    const veil = span.querySelector("canvas.sm-veil"), edge = span.querySelector("canvas.sm-edge");
+    check(veil && edge && span.querySelectorAll("canvas").length === 2, "Missing Dusk layers");
+    const width = veil.width;
+    span.style.fontSize = "24px";
+    legendaryFx.get(span).effect.resize();
+    check(veil.width !== width && edge === span.querySelector(".sm-edge"), "Resize replaced Dusk");
+    span.style.fontSize = "";
+    legendaryFx.get(span).effect.resize();
+
+    let clock = performance.now() + 100;
+    Object.defineProperty(performance, "now", { value: () => clock, configurable: true });
+    let directions = [];
+    function draw(ms, expected) {
+      clock += ms;
+      directions.length = 0;
+      fire(frames, undefined, clock);
+      check(directions.join() === expected, "Unexpected Dusk cuts " + directions);
+      counts(0, 1, 0);
+    }
+    draw(40, "");
+    const idle = veil.toDataURL();
+    span.click();
+    directions = watchCuts(edge);
+    draw(270, "1");
+    const blade = document.querySelector(".sm-slash");
+    const windup = blade.toDataURL();
+    draw(186, "1");
+    check(veil.toDataURL() !== idle && blade.toDataURL() !== windup, "Frozen Dusk canvas");
+    span.click();
+    draw(460, "1,-1");
+    draw(1201, "");
+    check(!blade.isConnected && !blade.width, "Expired slash retained its surface");
+    span.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    directions = watchCuts(edge);
+    draw(100, "1");
+    for (let n = 0; n < 6; n++) span.click();
+    draw(300, "-1,1,-1,1");
+    delete performance.now;
+  }
+
+  function testSharedDusk() {
+    const spans = Array.from({ length: 9 }, () => {
+      appendLine("[[fx:fx_shadowmourne]]Shadowmourne[[/fx]]", "logLineTurn");
+      const span = logDiv.lastElementChild.querySelector(".fx");
+      visible(span, true);
+      return span;
+    });
+    const paints = [];
+    const prototype = CanvasRenderingContext2D.prototype;
+    const put = prototype.putImageData;
+    prototype.putImageData = function (...args) {
+      paints.push(this.canvas);
+      return put.apply(this, args);
+    };
+    try {
+      const draw = now => {
+        paints.length = 0;
+        for (const span of spans) fire(frames, undefined, now);
+      };
+      const now = performance.now();
+      draw(now + 40);
+      const shared = paints[0];
+      check(paints.length === 1 && !shared.isConnected, "Idle smoke rendered per name");
+      const pixels = span => span.querySelector(".sm-veil").toDataURL();
+      check(new Set(spans.map(pixels)).size === 1, "Idle smoke differs");
+      const [first, second] = spans;
+      first.click();
+      draw(performance.now() + 460);
+      check(paints.length === 2 && paints.includes(shared) && paints.includes(first.querySelector(".sm-veil")) &&
+        pixels(first) !== pixels(second), "Slash leaked to idle smoke");
+      draw(performance.now() + 1300);
+      draw(performance.now() + 1400);
+      check(paints.length === 1 && pixels(first) === pixels(second), "Slash did not rejoin idle smoke");
+      visible(first, false);
+      check(shared.width > 0, "One hidden name freed another name's smoke");
+      disposeLegendaryFx(logDiv);
+      check(!shared.width, "Shared smoke survived its last user");
+      counts(0, 0, 0);
+    } finally {
+      prototype.putImageData = put;
+      logDiv.replaceChildren();
+    }
+  }
+
   async function test() {
     // Discard the unrelated initial pet alignment timeout.
     delays.clear();
@@ -316,6 +426,7 @@
       ["fx_thunderfury", ".bolt-inner", 1, 0, 2],
       ["fx_dragonwrath", ".arcane-container", 0, 1, 0],
       ["fx_twin_blades_azzinoth", ".slash-container", 0, 0, 1],
+      ["fx_shadowmourne", "canvas.sm-veil", 0, 1, 0],
     ];
     for (const [index, [id, overlay, i, f, d]] of cases.entries()) {
       const name = orangeItems[index];
@@ -324,6 +435,7 @@
       setFriendlyItemLabel(slot, source);
       const span = slot.querySelector(".fx");
       check(slot.dataset.tipItem === name && slot.classList.contains("log-item-orange"), "Legendary metadata");
+      check(getComputedStyle(span).cursor === "help", name + " must keep the equipped item help cursor");
       const listeners = new Set();
       const add = span.addEventListener.bind(span), remove = span.removeEventListener.bind(span);
       span.addEventListener = (type, fn) => { if (type === "click") listeners.add(fn); add(type, fn); };
@@ -352,6 +464,8 @@
           check(path.getAttribute("d").includes("M"), "Missing bolt");
           fire(delays, 140);
           counts(1, 0, 2);
+        } else if (id === "fx_shadowmourne") {
+          testDusk(span);
         } else if (f) {
           fire(frames);
           check(span.querySelectorAll(".arcane-orb").length === 4, "Missing orbs");
@@ -365,7 +479,8 @@
         const stale = [...intervals.values(), ...frames.values(), ...delays.values()];
         visible(span, false);
         counts(0, 0, 0);
-        check(!listeners.size, "Suspended listener");
+        check(!listeners.size && !document.querySelector(".sm-slash") && [...span.querySelectorAll("canvas")].every(canvas => !canvas.width),
+          "Suspended listener or canvas storage");
         visible(span, true);
         visible(span, true);
         const resumed = span.outerHTML;
@@ -384,7 +499,7 @@
         const disposed = span.outerHTML;
         cancelled.forEach(job => job.fn());
         span.click();
-        check(disposed === span.outerHTML && !listeners.size && !watched.size && !span.querySelector(overlay),
+        check(disposed === span.outerHTML && !listeners.size && !watched.size && !span.querySelector(overlay) && !span.querySelector("canvas"),
           "Incomplete disposal");
         counts(0, 0, 0);
         initLegendaryFx(span);
@@ -402,6 +517,9 @@
       appendLine(source, "logLineTurn");
       const logged = logDiv.querySelector(".fx");
       visible(logged, true);
+      const style = getComputedStyle(logged);
+      check(style.cursor === getComputedStyle(logDiv).cursor && style.userSelect !== "none",
+        name + " must keep the combat log text cursor");
       counts(i, f, d);
       logDiv.replaceChildren();
       await Promise.resolve();
@@ -415,6 +533,7 @@
     setItemLabel(friendlyWeapon, "<img>[[fx:fx_thunderfury]]<b>&[[/fx]]");
     check(!friendlyWeapon.querySelector("img,b") && friendlyWeapon.textContent === "<img><b>&", "Escaping");
     setItemLabel(friendlyWeapon, null);
+    testSharedDusk();
     testHistory();
     testLogSync();
     testLiveRecovery(hidePage);

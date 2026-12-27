@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any, Callable, Dict, Mapping, Sequence
 
@@ -16,6 +16,7 @@ from .effects import (
     apply_player_hp_sacrifice,
     damage_multiplier_from_passives,
     effect_template,
+    get_effect,
     has_effect,
     has_flag,
     is_damage_immune,
@@ -23,6 +24,7 @@ from .effects import (
     outgoing_damage_multiplier,
     percent_of_max_hp,
     remove_effect,
+    untargetable_miss_log,
 )
 from .models import MatchState, PetState, PlayerState, combat_totals_entry
 from ..content.items import ITEMS
@@ -42,6 +44,30 @@ def _no_mindgames_flip_suffix(_: Mapping[str, Any]) -> str:
     return ""
 
 
+def prepare_equipment_turn(match: MatchState) -> None:
+    """Publish the active turn's equipment bonuses before either player selects."""
+    for owner in match.state.values():
+        for item in tuple(owner.effects):
+            if item.get("type") != "item_passive":
+                continue
+            passive = item["passive"]
+            effect_id = passive.get("cycle_effect")
+            if not effect_id:
+                continue
+            effect = get_effect(owner, effect_id)
+            if effect is None:
+                apply_effect_by_id(owner, effect_id)
+                effect = get_effect(owner, effect_id)
+            # Derive the active stack from completed turns so preparation is idempotent.
+            effect["stacks"] = match.turn % passive["interval"] + 1
+
+
+@dataclass(frozen=True)
+class PeriodicOffense:
+    damage: int
+    mindgames: bool
+
+
 @dataclass(frozen=True)
 class PeriodicItemActivation:
     """Immutable identity plus copied metadata for one scheduled item effect."""
@@ -52,6 +78,7 @@ class PeriodicItemActivation:
     passive_type: str
     passive_metadata: Mapping[str, Any]
     passive_index: int
+    offense: PeriodicOffense | None = None
 
 
 @dataclass(frozen=True)
@@ -128,6 +155,8 @@ def _periodic_global_damage_formula(
     )
     scaled_damage = int(current_stat_total * float(multiplier))
 
+    if "dice" in passive and passive["dice"] is None:
+        return scaled_damage
     dice = passive.get("dice")
     if not isinstance(dice, str) or not dice.strip():
         raise ValueError("periodic_global_damage requires dice metadata")
@@ -346,6 +375,16 @@ def periodic_self_sacrifice_empower(
     )
 
 
+def _snapshot_offense(
+    owner: PlayerState, passive: Mapping[str, Any], context: PeriodicItemHandlerContext,
+) -> PeriodicOffense:
+    base = _periodic_global_damage_formula(owner, passive, context)
+    return PeriodicOffense(
+        _periodic_outgoing_damage(owner, base, context),
+        bool(has_effect(owner, "mindgames")),
+    )
+
+
 def periodic_global_damage(
     activation: PeriodicItemActivation,
     context: PeriodicItemHandlerContext,
@@ -363,7 +402,6 @@ def periodic_global_damage(
         raise ValueError(
             f"Periodic item owner '{activation.owner_sid}' is missing from match state"
         )
-    mindgames_flip_damage = bool(has_effect(owner, "mindgames"))
 
     school = str(passive.get("school") or "").strip().lower()
     if school not in {"physical", "magical"}:
@@ -380,14 +418,8 @@ def periodic_global_damage(
     # Target eligibility is fixed before the first packet of this activation.
     # A later committed activation creates its own fresh snapshot.
     target_snapshot = _periodic_global_targets(context)
-    base_raw_damage = _periodic_global_damage_formula(owner, passive, context)
-    # Snapshot owner-side multipliers once. Self-damage and target reactions
-    # from this pulse must not change later packets in the same activation.
-    outgoing_raw_damage = _periodic_outgoing_damage(
-        owner,
-        base_raw_damage,
-        context,
-    )
+    offense = activation.offense or _snapshot_offense(owner, passive, context)
+    outgoing_raw_damage = offense.damage
     # An item may own the flavor wording for its own activation line. Items
     # without that metadata keep the generic handler-owned wording.
     activation_text = passive.get("activation_text")
@@ -401,16 +433,21 @@ def periodic_global_damage(
     total_hp_damage = 0
     immunity_school = "physical" if school == "physical" else "magic"
     for target_owner_sid, target, is_player_target in target_snapshot:
+        target_label = _periodic_target_log_label(target_owner_sid, target)
+        # As with other area attacks, a dodge protects only that champion.
+        # Skip the packet before immunity, Mindgames, absorbs or HP cues.
+        if is_player_target and passive.get("respect_untargetable") and has_flag(target, "untargetable"):
+            context.match.log.append(untargetable_miss_log(target, label=target_label))
+            continue
         immune_before_application = is_damage_immune(target, immunity_school)
         log_sequence_before_application = context.match.log.sequence
-        target_label = _periodic_target_log_label(target_owner_sid, target)
         target_damage = context.apply_damage(
             owner,
             target,
             outgoing_raw_damage,
             target.sid if is_player_target else target_label,
             item_name,
-            mindgames_flip_damage=mindgames_flip_damage,
+            mindgames_flip_damage=offense.mindgames,
             damage_instances=[outgoing_raw_damage],
             school=school,
             subschool=subschool,
@@ -418,6 +455,7 @@ def periodic_global_damage(
             resolve_non_player_mitigation=not is_player_target,
             resolve_player_mitigation=is_player_target,
             source_kind=DAMAGE_SOURCE_PERIODIC_ITEM,
+            source_id=activation.item_id if activation.offense else None,
         )
         if immune_before_application:
             # Cloak/Cyclone already emit their canonical shared-pipeline line;
@@ -586,8 +624,25 @@ def dispatch_periodic_item_activations(
     if dispatch_plan and before_dispatch is not None:
         before_dispatch()
 
+    # Ordinary items retain their live, per-activation snapshots and RNG order.
+    # Cycle finishers commit together after those items, before any finisher
+    # can change another wielder's HP-dependent outgoing modifiers.
+    finishers = []
     for handler, activation in dispatch_plan:
+        if activation.passive_metadata.get("cycle_effect"):
+            finishers.append((handler, activation))
+        else:
+            handler(activation, context)
+
+    committed = []
+    for handler, activation in finishers:
+        owner = context.match.state[activation.owner_sid]
+        offense = _snapshot_offense(owner, activation.passive_metadata, context)
+        committed.append((handler, replace(activation, offense=offense)))
+    for handler, activation in committed:
         handler(activation, context)
+    for _, activation in committed:
+        remove_effect(context.match.state[activation.owner_sid], activation.passive_metadata["cycle_effect"])
 
 
 def resolve_periodic_item_stage(

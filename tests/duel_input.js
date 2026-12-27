@@ -706,6 +706,18 @@ function testResourcePlayback(timers) {
 
   for (const name of Object.keys(fixture.resourceTurns)) {
     const { initial, turn } = begin(name);
+    function harvest(stacks, attack) {
+      const effect = friendlyEffectsPanel.querySelector('[data-tip-effect-name="Soul Harvest"]');
+      const row = effect?.closest(".effect-row.buff");
+      check(row?.querySelector(".stacks-number").textContent === String(stacks) &&
+        effect.dataset.tipEffectDesc.includes(stacks * 10 + "%") &&
+        effect.dataset.tipEffectDesc.includes("Chaos Bane"), "Soul Harvest panel " + stacks);
+      championTips.show("you", { clientX: 20, clientY: 150 });
+      check(document.querySelector("#cmpTipStatGrid .tip-stat-val.increased").textContent === String(attack),
+        "Soul Harvest champion Attack " + attack);
+      championTips.hide();
+    }
+    if (name === "shadowmourne") harvest(5, 30);
     const current = Object.fromEntries(["you", "enemy"].map(side =>
       [side, { res: initial[side], resource: initial[side + "_resource"] }]));
     const first = turn.log.lastIndexOf("Turn " + turn.turn);
@@ -716,6 +728,13 @@ function testResourcePlayback(timers) {
       const index = first + logDiv.childElementCount - 1 -
         [...logDiv.children].findLastIndex(row => row.matches(".logLineTurnHeader"));
       const length = Array.from(logDiv.lastElementChild.textContent).length;
+      if (name === "shadowmourne") {
+        const damage = logDiv.lastElementChild.querySelector(".log-damage");
+        if (damage) check(damage.nextSibling?.nodeType === Node.TEXT_NODE &&
+          damage.nextSibling.textContent === " damage." &&
+          getComputedStyle(damage.parentElement).color === getComputedStyle(logDiv.lastElementChild).color,
+          "Chaos Bane must reveal the uncolored damage suffix and period with the hit");
+      }
       const before = applied;
       for (const [row, cues] of Object.entries(turn.log_resources)) {
         for (const cue of cues) {
@@ -738,6 +757,14 @@ function testResourcePlayback(timers) {
     check(applied === total.length && total.length > 1, name + " missed a cue " + applied + "/" + total.length);
     total.forEach(cue => delete cue.shown);
     final(turn, name + " boundary");
+    if (name === "shadowmourne") {
+      harvest(1, 22);
+      const hit = logDiv.lastElementChild;
+      const damage = hit.querySelector(".log-damage");
+      check(hit.querySelector(".fx_shadowmourne") && /^\d+ Shadow$/.test(damage.textContent) &&
+        getComputedStyle(damage).color === "rgb(128, 128, 255)" &&
+        hit.textContent.endsWith("(3 absorbed by Ice Barrier)"), "Shadowmourne damage presentation");
+    }
     step();
     final(turn, name + " settled");
     check(!timers.size, name + " left a timer");
@@ -774,6 +801,7 @@ function testResourcePlayback(timers) {
       form: "enemy power spend,HP smolder,power gain",
       victory: "enemy HP flinch,power gain,HP transfusion",
       pact: "power spend",
+      shadowmourne: "HP blacktide,enemy HP blacktide",
     })) {
       played = [];
       begin(name);

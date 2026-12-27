@@ -289,6 +289,27 @@ pet cleanup, and winner evaluation. Turns with no periodic activation keep the
 legacy timing: break-on-damage stays deferred to the final end-of-turn flush.
 Do not add a periodic-boundary flush that drains only one reaction queue.
 
+### Stacking equipment and final global damage
+
+A periodic global damage passive may name a champion-bound stat buff in
+`cycle_effect`. Its first trigger, interval and maximum stack count must agree.
+`prepare_equipment_turn()` sets the stack count from completed turns at build
+commit and after each surviving turn, before action selection. Never advance it
+from a snapshot, a reconnect or an action. `modify_stat()` and the panel share
+one additive per-stack multiplier. Soul Harvest grants 10% Attack per stack.
+
+Use explicit `dice: None` for scaling alone. In the same periodic batch,
+dispatch ordinary items first, then commit all cycle finishers' effective
+damage, outgoing modifiers and Mindgames state before applying any of them.
+Keep canonical ordering within each group. Each activation still targets both
+champions regardless of HP and all then-living owned entities. Consume the
+cycle buffs after the last packet and before the existing reaction checkpoint.
+For Shadowmourne this means Vial of Shadows sees the fifth stack, both Chaos
+Banes can fire on a lethal turn, and Shield of Vengeance reacts afterward.
+Chaos Bane opts into `respect_untargetable`. Blink-like abilities skip only
+the dodging champion, including the wielder, while owned entities still take
+their own packets. Vial retains its existing behavior through Blink.
+
 ### Periodic self-sacrifice empowerment
 
 `periodic_self_sacrifice_empower` is the reusable metadata-driven handler for

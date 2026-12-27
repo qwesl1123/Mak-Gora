@@ -2000,6 +2000,7 @@
         font-style: normal;
       }
     </style>
+    <link rel="stylesheet" href="{{ versioned_static('css/duel-shadowmourne.css') }}" />
     <link rel="stylesheet" href="{{ versioned_static('css/duel-mobile.css') }}" />
     <link rel="stylesheet" href="{{ versioned_static('css/duel-input.css') }}" />
     <link rel="stylesheet" href="{{ versioned_static('css/duel-playback.css') }}" />
@@ -2285,7 +2286,7 @@
               <strong>Choose your class:</strong><br>
               {{ class_commands(help_ids) }}<br>
               <strong>Equip weapon:</strong><br>
-              <span class="kbd">/item weapon thunderfury</span>, <span class="kbd">/item weapon twin_blades_azzinoth</span>, <span class="kbd">/item weapon dragonwrath</span><br>
+              <span class="kbd">/item weapon thunderfury</span>, <span class="kbd">/item weapon twin_blades_azzinoth</span>, <span class="kbd">/item weapon dragonwrath</span>, <span class="kbd">/item weapon shadowmourne</span><br>
               <strong>Equip armor:</strong><br>
               <span class="kbd">/item armor leather_armor</span>, <span class="kbd">/item armor challengers_chestplate</span>, <span class="kbd">/item armor scourgelord_chestplate</span><br>
               <strong>Equip trinket:</strong><br>
@@ -2440,6 +2441,14 @@
             <p><span class="stat">+7 Physical Attack</span></p>
             <p><span class="stat">Passive: 30% chance on successful damaging hit to strike again for 40% of the hit as Physical damage</span></p>
             <p><span class="stat">Active: <span class="kbd">fury_of_azzinoth</span> — 4 strikes (Attack x0.2 + d6 Physical damage each), heal for total damage dealt.</span></p>
+          </div>
+
+          <div class="doc-item">
+            <h4 class="doc-item-name">Shadowmourne</h4>
+            <p><span class="stat">Command: <span class="kbd">/item weapon shadowmourne</span></span></p>
+            <p><span class="stat">+8 Physical Attack</span></p>
+            <p><span class="stat">Soul Harvest</span> — At the beginning of each turn, increase your total Attack by 10%, stacking up to 5 times.</p>
+            <p><span class="stat">Chaos Bane</span> — At 5 stacks, unleash Shadow damage equal to 60% of your Attack against all champions, pets and summons at the end of the turn, including yourself. Consumes all Soul Harvest stacks.</p>
           </div>
 
           <div class="doc-item">
@@ -3333,6 +3342,7 @@
     <script src="{{ versioned_static('js/duel-bar-fx-resources.js') }}"></script>
     <script src="{{ versioned_static('js/duel-bar-looks.js') }}"></script>
     <script src="{{ versioned_static('js/duel-bar-effects.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-shadowmourne.js') }}"></script>
     <script src="{{ versioned_static('js/duel-playback.js') }}"></script>
     <script>
       const logDiv = document.getElementById("log");
@@ -3474,6 +3484,7 @@
         "Thunderfury, Blessed Blade of the Windseeker",
         "Dragonwrath, Tarecgosa's Rest",
         "Twin Blades of Azzinoth",
+        "Shadowmourne",
       ];
 
       function itemClassForName(name) {
@@ -3495,7 +3506,7 @@
         return "";
       }
 
-      const fxTagPattern = /\[\[fx:(fx_thunderfury|fx_dragonwrath|fx_twin_blades_azzinoth)\]\]([\s\S]*?)\[\[\/fx\]\]/g;
+      const fxTagPattern = /\[\[fx:(fx_thunderfury|fx_dragonwrath|fx_twin_blades_azzinoth|fx_shadowmourne)\]\]([\s\S]*?)\[\[\/fx\]\]/g;
       const itemLabels = new WeakMap();
       let dragonwrathFxCounter = 0;
       let twinBladesFxCounter = 0;
@@ -3507,6 +3518,17 @@
         return text.replace(fxTagPattern, "$2");
       }
 
+      function renderFxName(fxId, value) {
+        if (fxId === "fx_thunderfury") {
+          return `<span class="fx fx_thunderfury"><span class="log-item-orange fx-thunderfury-text">${escapeHtml(value)}</span><span class="fx-thunderfury-overlay" aria-hidden="true"></span></span>`;
+        }
+        if (fxId === "fx_shadowmourne") {
+          return `<span class="fx fx_shadowmourne log-item-orange" tabindex="0" role="button" aria-label="Shadowmourne, slash">${escapeHtml(value)}</span>`;
+        }
+        // Both paths receive only identifiers matched by fxTagPattern.
+        return `<span class="fx ${fxId}"><span class="log-item-orange">${escapeHtml(value)}</span></span>`;
+      }
+
       function renderTextWithFxTags(text) {
         const source = String(text || "");
         let html = "";
@@ -3515,17 +3537,7 @@
         let match;
         while ((match = fxTagPattern.exec(source)) !== null) {
           html += escapeHtml(source.slice(lastIndex, match.index));
-          const fxId = match[1];
-          const value = match[2];
-          if (fxId === "fx_thunderfury") {
-            html += `<span class="fx fx_thunderfury"><span class="log-item-orange fx-thunderfury-text">${escapeHtml(value)}</span><span class="fx-thunderfury-overlay" aria-hidden="true"></span></span>`;
-          } else if (fxId === "fx_dragonwrath") {
-            html += `<span class="fx fx_dragonwrath"><span class="log-item-orange">${escapeHtml(value)}</span></span>`;
-          } else if (fxId === "fx_twin_blades_azzinoth") {
-            html += `<span class="fx fx_twin_blades_azzinoth"><span class="log-item-orange">${escapeHtml(value)}</span></span>`;
-          } else {
-            html += escapeHtml(value);
-          }
+          html += renderFxName(match[1], match[2]);
           lastIndex = match.index + match[0].length;
         }
         html += escapeHtml(source.slice(lastIndex));
@@ -3764,7 +3776,7 @@
       // Only intersecting spans need revisiting on a page visibility change.
       const legendaryFx = new WeakMap();
       const visibleFx = new Set();
-      const fxSelector = ".fx_thunderfury, .fx_dragonwrath, .fx_twin_blades_azzinoth";
+      const fxSelector = ".fx_thunderfury, .fx_dragonwrath, .fx_twin_blades_azzinoth, .fx_shadowmourne";
 
       function suspendFx(span, state) {
         const run = state.run;
@@ -3834,6 +3846,7 @@
         spans.forEach(span => {
           if (legendaryFx.has(span)) return;
           const mount = span.matches(".fx_thunderfury") ? mountThunderfuryFx
+            : span.matches(".fx_shadowmourne") ? mountShadowmourneFx
             : span.matches(".fx_dragonwrath") ? mountDragonwrathFx : mountTwinBladesFx;
           legendaryFx.set(span, { mount, effect: null, run: null });
           fxObserver.observe(span);
@@ -3848,7 +3861,8 @@
         visibleFx.delete(span);
         legendaryFx.delete(span);
         itemLabels.delete(span.parentElement);
-        state.effect?.overlay.remove();
+        if (state.effect?.destroy) state.effect.destroy();
+        else state.effect?.overlay.remove();
         span.classList.remove("fx_dragonwrath-log");
       }
 
@@ -4039,8 +4053,8 @@
       }
 
       // Font loading and phone line wrapping may change the label without
-      // changing its item or intersection. Measure only active orbits on resize.
-      const orbitSizes = new ResizeObserver(entries => {
+      // changing its item or intersection. Measure only active effects on resize.
+      const legendarySizes = new ResizeObserver(entries => {
         for (const { target } of entries) {
           const state = legendaryFx.get(target);
           if (state?.run?.current()) state.effect.resize();
@@ -4073,7 +4087,7 @@
 
       function animateDragonwrath(span, fx, run) {
         measureDragonwrath(span, fx);
-        orbitSizes.observe(span);
+        legendarySizes.observe(span);
         // Use an internal clock advanced by dt each frame so speed boosts apply
         // smoothly without position jumps.
         function frame(prevTimestamp) {
@@ -4130,7 +4144,7 @@
         return {
           overlay: container,
           start: run => animateDragonwrath(span, fx, run),
-          stop: () => orbitSizes.unobserve(span),
+          stop: () => legendarySizes.unobserve(span),
           resize: () => measureDragonwrath(span, fx),
           click: () => { fx.boostEndTime = performance.now() + 1500; },
         };
@@ -4275,14 +4289,7 @@
       function applyFxTokensToHtml(output, fxTokens) {
         let html = output;
         fxTokens.forEach(({ token, fxId, value }) => {
-          const replacement = fxId === "fx_thunderfury"
-            ? `<span class="fx fx_thunderfury"><span class="log-item-orange fx-thunderfury-text">${escapeHtml(value)}</span><span class="fx-thunderfury-overlay" aria-hidden="true"></span></span>`
-            : fxId === "fx_dragonwrath"
-              ? `<span class="fx fx_dragonwrath"><span class="log-item-orange">${escapeHtml(value)}</span></span>`
-              : fxId === "fx_twin_blades_azzinoth"
-                ? `<span class="fx fx_twin_blades_azzinoth"><span class="log-item-orange">${escapeHtml(value)}</span></span>`
-                : escapeHtml(value);
-          html = html.replace(token, replacement);
+          html = html.replace(token, renderFxName(fxId, value));
         });
         return html;
       }
@@ -4827,7 +4834,8 @@
             row.appendChild(name);
 
             const stackCount = Number(entry?.stacks);
-            if (entry?.stackable && Number.isFinite(stackCount) && stackCount > 1) {
+            const minimum = entry?.show_single_stack ? 1 : 2;
+            if (entry?.stackable && Number.isFinite(stackCount) && stackCount >= minimum) {
               const stacks = document.createElement("div");
               stacks.className = "effect-stacks";
 
@@ -4992,6 +5000,7 @@
           renderChampionResources({ side, res: data[side], resource: data[side + "_resource"] }, phase);
         }
         renderSnapshotStatuses(data, phase);
+        championTips.update(data);
       }
 
       function normalizePetBadges(effects, petName) {
@@ -5326,6 +5335,15 @@
             { type: "passive", text: "30% chance on successful damaging hit to strike again for 40% of the hit as Physical damage" },
           ],
           flavor: "Demonic warglaives torn from Azzinoth himself. Fel energy courses through every strike.",
+        },
+        "Shadowmourne": {
+          nameColor: "#ff8000",
+          meta: "Weapon — Legendary",
+          stats: "+8 Physical Attack",
+          lines: [
+            { type: "passive", text: "Soul Harvest — At the beginning of each turn, increase your total Attack by 10%, stacking up to 5 times." },
+            { type: "passive", text: "Chaos Bane — At 5 stacks, unleash Shadow damage equal to 60% of your Attack against all champions, pets and summons at the end of the turn, including yourself. Consumes all Soul Harvest stacks." },
+          ],
         },
         // ── Epic (#a335ee) ───────────────────────────────────────────────────
         "Crusader's Greatsword": {
@@ -5937,20 +5955,14 @@
         wireLabel(document.getElementById('friendlyLabel'), 'you');
         wireLabel(document.getElementById('enemyLabel'),    'enemy');
 
-        if (typeof socket !== 'undefined' && socket && typeof socket.on === 'function') {
-          socket.on('duel_snapshot', (data) => {
-            if (!isCurrentSnapshot(data)) return;
-            cache.you   = data.you_champion_mouseover   || null;
-            cache.enemy = data.enemy_champion_mouseover || null;
-            cache.youClass = snapshotClassId(data, "you");
-            cache.enemyClass = snapshotClassId(data, "enemy");
-            // Refresh tooltip in place if currently open
-            if (currentSide && tip.classList.contains('tip-visible')) {
-              buildContent(currentSide);
-            }
-          });
+        function update(data) {
+          cache.you = data.you_champion_mouseover || null;
+          cache.enemy = data.enemy_champion_mouseover || null;
+          cache.youClass = snapshotClassId(data, "you");
+          cache.enemyClass = snapshotClassId(data, "enemy");
+          if (currentSide && tip.classList.contains('tip-visible')) buildContent(currentSide);
         }
-        return { show: showTipFor, hide: hideTip };
+        return { show: showTipFor, hide: hideTip, update };
       })();
       // ── End Champion Mouseover Tooltip ───────────────────────────────────────
     </script>

@@ -221,7 +221,15 @@ def _check_item(path, key, data):
             if global_damage:
                 # Reuse the engine's grouped-stat and rounding validation.
                 _positive(f"{sub}.scaling.multiplier", passive.get("scaling", {}).get("multiplier"))
-                _die(f"{sub}.dice", passive.get("dice"))
+                if "cycle_effect" in passive:
+                    effect_id = passive["cycle_effect"]
+                    _ref(f"{sub}.cycle_effect", effect_id, EFFECT_TEMPLATES)
+                    effect = EFFECT_TEMPLATES[effect_id]
+                    assert effect["type"] == "stat_mod" and effects.is_effect_stackable(effect)
+                    assert passive["interval"] == passive["first_trigger_turn"] == effect["max_stacks"]
+                    _positive(f"{sub}.bonus_per_stack", effect["bonus_per_stack"])
+                if "dice" not in passive or passive["dice"] is not None:
+                    _die(f"{sub}.dice", passive.get("dice"))
                 periodic_items._periodic_global_damage_formula(
                     SimpleNamespace(stats={}, effects=[]), passive, SimpleNamespace(rng=random.Random(0))
                 )

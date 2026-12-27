@@ -1,0 +1,40 @@
+/* Shadowmourne name effect. It takes exactly the space of the original text. */
+.fx.fx_shadowmourne {
+  color: #ff8000;
+  position: relative;
+  display: inline-block;
+  white-space: nowrap;
+  isolation: isolate;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  text-shadow:
+    0 1px 1px #000,
+    0 0 0.04em #000,
+    0 0 0.12em #000,
+    0 0.04em 0.14em #000;
+}
+.fx_shadowmourne:focus-visible {
+  outline: 1px solid #a87a48;
+  outline-offset: 0.15em;
+}
+.fx_shadowmourne canvas {
+  display: block;
+  pointer-events: none;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  overflow: visible;
+}
+.fx_shadowmourne .sm-veil {
+  z-index: -1;
+}
+.fx_shadowmourne .sm-edge {
+  z-index: 1;
+}
+.sm-slash {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 30;
+}
