@@ -2143,7 +2143,7 @@ def scenario_priest_clarity_of_mind_buff_and_empowerment() -> bool:
         priest.res.hp = priest.res.hp_max - 50
         submit_turn(flash_match, "flash_heal", _DEF_PASS)
         flash_turn = _turn_lines(flash_match, 1)
-        assert any("Flash Heal restores 19 HP." in line for line in flash_turn), "Flash Heal should use [Intellect (1.5x) + d8]"
+        assert any("Flash Heal restores 13 HP." in line for line in flash_turn), "Flash Heal should use [Intellect (0.9x) + d8]"
         assert _log_count(flash_turn, _CLARITY_LOG) == 0, "Flash Heal without Clarity of Mind should not log an empowerment"
 
         shield_match = make_match("priest", "warrior", seed=8802)
@@ -2176,7 +2176,7 @@ def scenario_priest_clarity_of_mind_buff_and_empowerment() -> bool:
         clarity_after_flash = effects.get_effect(priest, "clarity_of_mind")
         assert clarity_after_flash is not None and effects.effect_stack_count(clarity_after_flash) == 1, "Flash Heal should consume 1 Clarity of Mind stack on cast"
         empowered_flash_turn = _turn_lines(empowered_flash, 1)
-        assert any("Flash Heal restores 26 HP." in line for line in empowered_flash_turn), "Flash Heal should gain +40% final healing with Clarity of Mind"
+        assert any("Flash Heal restores 18 HP." in line for line in empowered_flash_turn), "Flash Heal should gain +40% final healing with Clarity of Mind"
         assert _log_count(empowered_flash_turn, _CLARITY_LOG) == 1, "Empowered Flash Heal should name Clarity of Mind exactly once"
 
         penance_match = make_match("priest", "warrior", seed=8804)
@@ -2257,7 +2257,7 @@ def scenario_priest_clarity_of_mind_buff_and_empowerment() -> bool:
 
         duel_html_text = _detect_duel_html_path().read_text(encoding="utf-8")
         assert "Gain an absorb shield for [Intellect (1.0x) + d6] and grant 2 stacks of Clarity of Mind for 4 turns" in duel_html_text, "Power Word: Shield docs should mention Clarity of Mind"
-        assert "Heals self for [Intellect (1.5x) + d8]. If Clarity of Mind is active" in duel_html_text, "Flash Heal docs should match live behavior"
+        assert "Heals self for [Intellect (0.9x) + d8]. If Clarity of Mind is active" in duel_html_text, "Flash Heal docs should match live behavior"
         assert "If Clarity of Mind is active, consumes 1 stack total per cast to increase final damage/healing by 40%." in duel_html_text, "Penance docs should match live behavior"
     finally:
         resolver.roll = original_roll
