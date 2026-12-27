@@ -4038,6 +4038,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                         damage_instances=event.get(
                             "raw_damage_instances", event.get("damage_instances")
                         ),
+                        log_with_cast=bool(event.get("log_with_cast")),
                     )
                 )
 
@@ -5313,7 +5314,10 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             formatted = format_damage_log(str(entry.get("log_template") or ""), dealt_data)
             formatted = f"{formatted}{mindgames_flip_suffix(dealt_data)}"
             if formatted:
-                secondary_logs[actor_sid].append(formatted)
+                # A duplicated spell reads as part of its cast, so the opponent's
+                # action must not come between them.
+                logs = action_logs if entry.get("log_with_cast") else secondary_logs
+                logs[actor_sid].append(formatted)
 
     def finalize_actor_result(
         actor_sid: str,

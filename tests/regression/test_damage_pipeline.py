@@ -488,6 +488,62 @@ def scenario_dragonwrath_duplicate_log_is_viewer_relative() -> bool:
     return True
 
 
+def scenario_dragonwrath_duplicate_log_follows_its_cast() -> bool:
+    """The duplicate sits right below its cast, whoever casts and what else happens."""
+    weapon = {"weapon": "dragonwrath"}
+
+    def duplicate_turn(p1_class, p2_class, p1_action, p2_action, spell, *, casters, **match_kwargs):
+        for seed in range(1, 900):
+            match = make_match(p1_class, p2_class, seed=seed, **match_kwargs)
+            submit_turn(match, p1_action, p2_action)
+            lines = _turn_lines(match, 1)
+            if sum(f"duplicates {spell}!" in line for line in lines) == casters:
+                return match, lines
+        raise AssertionError(f"Could not find a deterministic {spell} duplicate proc seed in range")
+
+    def assert_below_cast(match, lines, sid, spell) -> int:
+        ref = participant_ref(sid)
+        cast_idx = next(i for i, line in enumerate(lines) if line.startswith(ref) and f"cast {spell}." in line)
+        assert lines[cast_idx + 1].startswith(f"{ref}'s Dragonwrath, Tarecgosa's Rest duplicates {spell}!"), (
+            f"The duplicate should be directly below its {spell}: {lines}"
+        )
+        return cast_idx
+
+    # The opponent's action comes after the duplicate, not before it.
+    match, lines = duplicate_turn(
+        "priest", "shaman", "penance", "mana_tide_totem", "Penance", casters=1, p1_items=weapon,
+    )
+    cast_idx = assert_below_cast(match, lines, match.players[0], "Penance")
+    assert "cast Mana Tide Totem." in lines[cast_idx + 2], "The opponent's cast should follow the duplicate"
+
+    # The same holds for the second player.
+    match, lines = duplicate_turn(
+        "shaman", "priest", "mana_tide_totem", "penance", "Penance", casters=1, p2_items=weapon,
+    )
+    assert_below_cast(match, lines, match.players[1], "Penance")
+
+    # Two duplicates in one turn each stay with their own cast.
+    match, lines = duplicate_turn(
+        "mage", "mage", "fireball", "fireball", "Fireball", casters=2, p1_items=weapon, p2_items=weapon,
+    )
+    first, second = (assert_below_cast(match, lines, sid, "Fireball") for sid in match.players)
+    assert second == first + 2, "Each cast should be followed by its own duplicate"
+
+    # Other weapon procs still follow both casts.
+    for seed in range(1, 900):
+        match = make_match("warrior", "warrior", p1_items={"weapon": "twin_blades_azzinoth"}, seed=seed)
+        submit_turn(match, "basic_attack", "basic_attack")
+        lines = _turn_lines(match, 1)
+        proc_idx = next((i for i, line in enumerate(lines) if "strikes again with" in line), None)
+        if proc_idx is not None:
+            break
+    else:
+        raise AssertionError("Could not find a deterministic strike-again seed in range")
+    casts = [i for i, line in enumerate(lines) if "Basic Attack." in line]
+    assert len(casts) == 2 and max(casts) < proc_idx, "Strike-again stays with the triggered events"
+    return True
+
+
 def scenario_dragonwrath_multihit_duplicate_logs_as_single_line() -> bool:
     for seed in range(1, 900):
         match = make_match("mage", "warrior", p1_items={"weapon": "dragonwrath"}, seed=seed)

@@ -2849,6 +2849,7 @@ def trigger_on_hit_passives(
                     school=spell_school,
                     subschool=spell_subschool,
                     log_template=f"{duplicate_prefix} duplicates {ability_name}! {' '.join(hit_segments)}",
+                    log_with_cast=True,
                 )
             )
 

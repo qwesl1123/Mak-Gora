@@ -942,8 +942,9 @@ reminders after it, otherwise directly under the turn header, in player order.
 Show crowd control first, then Blink, protection and immediate forced misses,
 then ordinary actions including heals. A dodge that stops a same-turn debuff
 comes before it. On-hit forced misses leave committed attacks in player order.
-Keep redirects and direct DoT applications with their casts.
-Show triggered events in player order before end-of-turn processing. Preserve
+Keep redirects, direct DoT applications and damage events with `log_with_cast`,
+such as the spell Dragonwrath duplicates, with their casts.
+Show other triggered events in player order before end-of-turn processing. Preserve
 causal exceptions such as pre-action interceptions and deferred dispels.
 Never infer priority from log text or reorder an already sequenced entry.
 
