@@ -41,10 +41,10 @@
     check(intervals.size === i && frames.size === f && delays.size === d,
       `Expected ${i}/${f}/${d} intervals/frames/delays, got ${intervals.size}/${frames.size}/${delays.size}`);
   }
-  function fire(queue, ms) {
+  function fire(queue, ms, now) {
     const [id, job] = [...queue].find(([, job]) => job.ms === ms);
     queue.delete(id);
-    job.fn();
+    job.fn(now);
   }
 
   function checkScrolling(box, append) {
@@ -213,8 +213,10 @@
     const recovered = logDiv.children[495].querySelector(".fx_shadowmourne");
     check(watched.has(recovered), "Lost recovered Shadowmourne");
     visible(recovered, true);
-    check(recovered.querySelectorAll(".energy-line").length === 6 &&
-      !recovered.querySelector(".slash-svg"), "Recovered FX replayed a slash");
+    check(recovered.querySelectorAll("canvas").length === 2, "Recovered Dusk layers");
+    const idle = watchCuts(recovered);
+    fire(frames, undefined, performance.now() + 460);
+    check(!idle.length, "Recovered FX replayed a slash");
     visible(recovered, false);
     const hit = logDiv.children[496];
     check(hit.querySelector("[data-tip-pet]") && hit.querySelector(".fx") && !hit.querySelector("b") &&
@@ -311,6 +313,55 @@
       "Interrupted cast replaced FX, lost escaping or kept playing");
   }
 
+  // Dusk draws one horizontal reflection per blade. Motes scale both axes equally.
+  function watchCuts(span) {
+    const context = span.querySelector(".sm-edge").getContext("2d");
+    const scale = context.scale.bind(context);
+    const directions = [];
+    context.scale = (x, y) => {
+      if (y === 1 && Math.abs(x) === 1) directions.push(x);
+      scale(x, y);
+    };
+    return directions;
+  }
+
+  function testDusk(span) {
+    const veil = span.querySelector("canvas.sm-veil"), edge = span.querySelector("canvas.sm-edge");
+    check(veil && edge && span.querySelectorAll("canvas").length === 2, "Missing Dusk layers");
+    const width = veil.width;
+    span.style.fontSize = "24px";
+    legendaryFx.get(span).effect.resize();
+    check(veil.width !== width && edge === span.querySelector(".sm-edge"), "Resize replaced Dusk");
+    span.style.fontSize = "";
+    legendaryFx.get(span).effect.resize();
+
+    let clock = performance.now() + 100;
+    Object.defineProperty(performance, "now", { value: () => clock, configurable: true });
+    const directions = watchCuts(span);
+    function draw(ms, expected) {
+      clock += ms;
+      directions.length = 0;
+      fire(frames, undefined, clock);
+      check(directions.join() === expected, "Unexpected Dusk cuts " + directions);
+      counts(0, 1, 0);
+    }
+    draw(40, "");
+    const idle = veil.toDataURL();
+    span.click();
+    draw(270, "1");
+    const windup = edge.toDataURL();
+    draw(186, "1");
+    check(veil.toDataURL() !== idle && edge.toDataURL() !== windup, "Frozen Dusk canvas");
+    span.click();
+    draw(460, "1,-1");
+    draw(1201, "");
+    span.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    draw(100, "1");
+    for (let n = 0; n < 6; n++) span.click();
+    draw(300, "-1,1,-1,1");
+    delete performance.now;
+  }
+
   async function test() {
     // Discard the unrelated initial pet alignment timeout.
     delays.clear();
@@ -323,7 +374,7 @@
       ["fx_thunderfury", ".bolt-inner", 1, 0, 2],
       ["fx_dragonwrath", ".arcane-container", 0, 1, 0],
       ["fx_twin_blades_azzinoth", ".slash-container", 0, 0, 1],
-      ["fx_shadowmourne", ".shadowmourne-container", 0, 1, 0],
+      ["fx_shadowmourne", "canvas.sm-veil", 0, 1, 0],
     ];
     for (const [index, [id, overlay, i, f, d]] of cases.entries()) {
       const name = orangeItems[index];
@@ -361,41 +412,7 @@
           fire(delays, 140);
           counts(1, 0, 2);
         } else if (id === "fx_shadowmourne") {
-          const svg = span.querySelector(".shadowmourne-svg");
-          const lines = [...svg.querySelectorAll(".energy-line")];
-          check(lines.length === 6 && svg.querySelectorAll(".energy-spark").length === 6 &&
-            lines.every(line => line.getAttribute("d").split(" L ").length === 41), "Missing strands");
-          const old = svg.getAttribute("width");
-          span.style.fontSize = "24px";
-          legendaryFx.get(span).effect.resize();
-          check(svg.getAttribute("width") !== old && svg === span.querySelector(".shadowmourne-svg"), "Resize");
-          span.style.fontSize = "";
-          legendaryFx.get(span).effect.resize();
-          let clock = 2000 + cycle * 3000;
-          Object.defineProperty(performance, "now", { value: () => clock, configurable: true });
-          span.click();
-          clock += 270;
-          fire(frames);
-          check(span.querySelectorAll(".windup").length === 5 && !span.querySelector(".impact"), "Windup");
-          clock += 186;
-          fire(frames);
-          check(span.querySelectorAll(".impact").length === 8 &&
-            span.querySelector(".slash-line").getAttribute("stroke-width") === "8.00", "Impact");
-          span.click();
-          const cuts = [...span.querySelectorAll(".slash-svg linearGradient")];
-          check(cuts.length === 2 && cuts.every((g, j) =>
-            (+g.getAttribute("x1") < +g.getAttribute("x2")) === !j), "Crosscut direction");
-          clock += 1200;
-          fire(frames);
-          while ([...delays.values()].some(job => job.ms === 750)) fire(delays, 750);
-          fire(delays, 50);
-          fire(delays, 50);
-          check(!span.querySelector(".slash-svg,.slash-spark"), "Expired particles");
-          span.click();
-          clock += 460;
-          fire(frames);
-          counts(0, 1, 13);
-          delete performance.now;
+          testDusk(span);
         } else if (f) {
           fire(frames);
           check(span.querySelectorAll(".arcane-orb").length === 4, "Missing orbs");
@@ -409,8 +426,8 @@
         const stale = [...intervals.values(), ...frames.values(), ...delays.values()];
         visible(span, false);
         counts(0, 0, 0);
-        check(!listeners.size && !span.querySelector(".fx_shadowmourne .slash-svg,.slash-spark"),
-          "Suspended listener or particles");
+        check(!listeners.size && [...span.querySelectorAll("canvas")].every(canvas => !canvas.width),
+          "Suspended listener or canvas storage");
         visible(span, true);
         visible(span, true);
         const resumed = span.outerHTML;
@@ -429,7 +446,7 @@
         const disposed = span.outerHTML;
         cancelled.forEach(job => job.fn());
         span.click();
-        check(disposed === span.outerHTML && !listeners.size && !watched.size && !span.querySelector(overlay),
+        check(disposed === span.outerHTML && !listeners.size && !watched.size && !span.querySelector(overlay) && !span.querySelector("canvas"),
           "Incomplete disposal");
         counts(0, 0, 0);
         initLegendaryFx(span);

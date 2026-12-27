@@ -93,8 +93,6 @@
   .stat-row strong { min-width: 0; text-align: right; }
   .stat-row:has(.status-text) { margin-top: auto; padding-top: 4px; border-top: 1px solid #8b735544; }
   .card-front .stat-row strong .fx, .combat-log .fx { display: inline-block; white-space: normal; max-width: 100%; }
-  /* Shadowmourne offsets its 10px side padding with negative margins. */
-  .card-front .stat-row strong .fx_shadowmourne { max-width: calc(100% + 20px); }
   #friendlyCard .card-front [aria-haspopup="dialog"] { min-height: 44px; }
   #friendlyCard .card-front .stat-title[aria-haspopup] { padding-right: 28px; }
   #friendlyCard .card-front .stat-row[aria-haspopup] { flex-wrap: wrap; gap: 2px; padding-right: 12px; position: relative; }

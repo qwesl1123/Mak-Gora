@@ -2072,50 +2072,6 @@
     </div>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
     <defs>
-      <!-- Frost-blue gradient (like the cyan glow on Shadowmourne's runes) -->
-      <linearGradient id="shadowmourneFrost" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="rgba(140, 230, 255, 1)" />
-          <stop offset="100%" stop-color="rgba(80, 180, 255, 1)" />
-      </linearGradient>
-
-      <!-- Shadow-purple gradient (like the purple flames around the axe) -->
-      <linearGradient id="shadowmourneShadow" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="rgba(180, 100, 240, 1)" />
-          <stop offset="100%" stop-color="rgba(140, 60, 220, 1)" />
-      </linearGradient>
-
-      <filter id="shadowmourneSlashGlow" x="-50%" y="-50%" width="200%" height="200%">
-          <feGaussianBlur stdDeviation="1.2" result="sb1" />
-          <feGaussianBlur stdDeviation="3" result="sb2" />
-          <feGaussianBlur stdDeviation="6" result="sb3" />
-          <feMerge>
-              <feMergeNode in="sb3" />
-              <feMergeNode in="sb2" />
-              <feMergeNode in="sb1" />
-              <feMergeNode in="SourceGraphic" />
-          </feMerge>
-      </filter>
-
-      <filter id="shadowmourneGlow" x="-50%" y="-50%" width="200%" height="200%">
-          <feGaussianBlur stdDeviation="0.8" result="blur1" />
-          <feGaussianBlur stdDeviation="2.2" result="blur2" />
-          <feMerge>
-              <feMergeNode in="blur2" />
-              <feMergeNode in="blur1" />
-              <feMergeNode in="SourceGraphic" />
-          </feMerge>
-      </filter>
-
-      <filter id="shadowmourneSparkGlow" x="-200%" y="-200%" width="500%" height="500%">
-          <feGaussianBlur stdDeviation="1.5" result="b1" />
-          <feGaussianBlur stdDeviation="4" result="b2" />
-          <feMerge>
-              <feMergeNode in="b2" />
-              <feMergeNode in="b1" />
-              <feMergeNode in="SourceGraphic" />
-          </feMerge>
-      </filter>
-
       <!-- Blade color gradient for Twin Blades of Azzinoth slashes -->
       <linearGradient id="bladeGradient" x1="0%" y1="0%" x2="100%" y2="0%">
         <stop offset="0%" style="stop-color:rgba(80, 255, 80, 0);stop-opacity:0" />
@@ -3566,6 +3522,9 @@
         if (fxId === "fx_thunderfury") {
           return `<span class="fx fx_thunderfury"><span class="log-item-orange fx-thunderfury-text">${escapeHtml(value)}</span><span class="fx-thunderfury-overlay" aria-hidden="true"></span></span>`;
         }
+        if (fxId === "fx_shadowmourne") {
+          return `<span class="fx fx_shadowmourne log-item-orange" tabindex="0" role="button" aria-label="Shadowmourne, slash">${escapeHtml(value)}</span>`;
+        }
         // Both paths receive only identifiers matched by fxTagPattern.
         return `<span class="fx ${fxId}"><span class="log-item-orange">${escapeHtml(value)}</span></span>`;
       }
@@ -3902,7 +3861,8 @@
         visibleFx.delete(span);
         legendaryFx.delete(span);
         itemLabels.delete(span.parentElement);
-        state.effect?.overlay.remove();
+        if (state.effect?.destroy) state.effect.destroy();
+        else state.effect?.overlay.remove();
         span.classList.remove("fx_dragonwrath-log");
       }
 
