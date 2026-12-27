@@ -250,7 +250,7 @@ def _apply_effect_to_enemies(enemy, effect_id: str, overrides: dict) -> tuple[st
     hits = [] if champion_blocked else [(enemy, participant_ref(enemy.sid))]
     for pet_id, label in living_pet_labels(enemy).items():
         enemy_pet = enemy.pets[pet_id]
-        if not _spent_regardless(enemy_pet) and not harmful_effect_block(enemy_pet, effect):
+        if not harmful_effect_block(enemy_pet, effect):
             hits.append((enemy_pet, label))
     for target, _label in hits:
         apply_effect_by_id(target, effect_id, overrides=overrides)
@@ -306,14 +306,6 @@ def _apply_effect_special(
 
 def _special_locked(pet, special_data: dict) -> bool:
     return bool(get_cant_act_reason(pet)) and not special_data.get("allow_while_crowd_control")
-
-
-def _spent_regardless(pet) -> bool:
-    """True for a pet, such as a second totem, that goes off and is gone this turn whatever hits it."""
-    special_data = _pet_special(pet)[1]
-    if not special_data.get("consumes_self") or not special_data.get("allow_while_crowd_control"):
-        return False
-    return 0 < int(special_data.get("charge_turns", 0) or 0) <= pet.special_charge
 
 
 def _charge_special(pet, owner_sid, match, deferred_logs: list[str] | None = None) -> bool:
@@ -843,9 +835,9 @@ def prepare_pet_pre_action_effects(
             special_data = _pet_special(pet)[1]
             if special_data.get("target", "owner") != target:
                 continue
-            # A pet that lost its charging turn (feared as it was summoned, for
-            # example) charges here instead. That spends its action, so a
-            # special never gains two turns of charge in one.
+            # A pet that lost its charging turn, for example to crowd control,
+            # charges here instead. That spends its action, so a special never
+            # gains two turns of charge in one.
             if not _special_locked(pet, special_data) and _charge_special(pet, owner_sid, match, deferred_logs):
                 pet.action_consumed = True
                 continue

@@ -230,7 +230,6 @@ PETS = {
                 "effect_id": "capacitor_totem_stun",
                 "remove_effects": ["stealth"],
                 "effect_overrides": {"source_ability_name": "Capacitor Totem Stun"},
-                "allow_while_crowd_control": True,
                 "consumes_self": True,
             }
         },

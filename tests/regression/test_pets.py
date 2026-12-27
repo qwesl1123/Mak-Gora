@@ -1608,8 +1608,7 @@ def scenario_capacitor_totem_names_each_target() -> bool:
         ]
         assert _has_effect(mage, "ice_barrier") and not _has_effect(mage, "capacitor_totem_stun")
 
-        # Two totems that go off together stun both Shamans, and neither line
-        # claims to have stopped the other totem.
+        # Two totems that go off together stun both Shamans, but not each other.
         match, _shaman, _rival, act = _charged_totem("shaman", shaman_first, "capacitor_totem")
         first, second = (participant_ref(sid) for sid in match.players)
         lines = act("healing_stream", "healing_stream")
@@ -1619,13 +1618,80 @@ def scenario_capacitor_totem_names_each_target() -> bool:
         ]
         assert all(f"{sid} tries to use Healing Stream but is stunned and cannot act." in lines for sid in (first, second))
 
-    # A charged pet that crowd control can hold is stunned like any other.
-    with patch.dict(PETS["capacitor_totem"]["specials"]["discharge"], {"allow_while_crowd_control": False}):
-        *_duel, act = _charged_totem("shaman", True, "capacitor_totem")
-        assert discharge_lines(act(_DEF_PASS, _DEF_PASS)) == [
-            f"{first}'s Capacitor Totem discharges!", f"Capacitor Totem's Discharge stuns {second}.",
-            f"Capacitor Totem's Discharge stuns {second}'s Capacitor Totem.",
-        ]
+    return True
+
+
+def scenario_totems_are_immune_to_crowd_control() -> bool:
+    totem_ids = [pet_id for pet_id, pet in PETS.items() if pet["entity_type"] == "totem"]
+    control_ids = [
+        effect_id for effect_id, effect in effects.EFFECT_TEMPLATES.items()
+        if effects.effect_has_tag(effect, "incapacitating_cc")
+    ]
+    assert totem_ids and control_ids
+
+    for shaman_first in (True, False):
+        order = 1 if shaman_first else -1
+
+        def duel(rival_class: str) -> tuple[Any, Any, Any, Any]:
+            match = make_match(*("shaman", rival_class)[::order], seed=7017)
+            shaman, rival = _player_states(match)[::order]
+
+            def act(shaman_action: str, rival_action: str) -> list[str]:
+                shaman.res.mp = rival.res.mp = 60
+                submit_turn(match, *(shaman_action, rival_action)[::order])
+                return _turn_lines(match, match.turn)
+
+            return match, shaman, rival, act
+
+        # A scream fears the Shaman and any other pet. The totem keeps working,
+        # and nothing in the log says that it was immune.
+        _match, shaman, priest, act = duel("priest")
+        act("mana_tide_totem", _DEF_PASS)
+        _add_pet(shaman, "pet", "frostsaber")
+        name = participant_ref(shaman.sid)
+        lines = act("lightning_bolt", "psychic_scream")
+        case = f"shaman_first={shaman_first}: {lines}"
+        totem = _active_pet(shaman, "mana_tide_totem")
+        assert _has_effect(shaman, "feared") and _has_effect(shaman.pets["pet"], "feared"), case
+        assert not totem.effects, case
+        cast = next(line for line in lines if "to cast Psychic Scream." in line)
+        assert cast.endswith("Lets out a terrifying scream fearing all enemies away"), case
+        assert f"{name}'s Frostsaber is feared and cannot act." in lines, case
+        assert [line for line in lines if "Totem" in line] == [f"{name} gains 10 mana from Mana Tide Totem."], case
+        assert not any("mmune" in line for line in lines), case
+
+        # A champion's own protection is still announced, once.
+        _match, shaman, priest, act = duel("priest")
+        act("mana_tide_totem", _DEF_PASS)
+        effects.apply_effect_by_id(shaman, "unending_resolve", overrides={"duration": 2})
+        lines = act(_DEF_PASS, "psychic_scream")
+        assert "".join(lines).count("mmune") == 1, lines
+
+        # A scream on the turn it is placed does not delay a Capacitor Totem.
+        _match, shaman, priest, act = duel("priest")
+        effects.apply_effect_by_id(shaman, "unending_resolve", overrides={"duration": 2})
+        act("capacitor_totem", "psychic_scream")
+        lines = act(_DEF_PASS, _DEF_PASS)
+        assert any("Capacitor Totem discharges!" in line for line in lines), lines
+        assert _has_effect(priest, "capacitor_totem_stun"), lines
+
+        # A discharge passes over the other Shaman's totem too.
+        _match, shaman, rival, act = duel("shaman")
+        act("capacitor_totem", "mana_tide_totem")
+        lines = act(_DEF_PASS, _DEF_PASS)
+        assert _has_effect(rival, "capacitor_totem_stun"), lines
+        assert [line for line in lines if "Mana Tide Totem" in line] == [
+            f"{participant_ref(rival.sid)} gains 10 mana from Mana Tide Totem."
+        ], lines
+
+    # Every totem ignores every kind of crowd control, but not other debuffs.
+    match = make_match("shaman", "priest", seed=7017)
+    shaman = match.state[match.players[0]]
+    for totem_id in totem_ids:
+        _add_pet(shaman, totem_id, totem_id)
+        for effect_id in control_ids:
+            assert effects.harmful_effect_block(shaman.pets[totem_id], effects.build_effect(effect_id)), (totem_id, effect_id)
+        assert effects.harmful_effect_block(shaman.pets[totem_id], effects.build_effect("burn")) is None, totem_id
     return True
 
 

@@ -750,6 +750,7 @@ unless the object type is explicit and constrained.
 * Every harmful effect that an ability or pet special puts on an enemy is `physical`, or `magical` with a subschool, and so is its ability. The shared `stunned` effect has no school of its own, so an ability that uses it, such as Kidney Shot or Hammer of Justice, sets the school in that entry's `overrides` too. The effect-tag suite checks this as well.
 * The effect's own school decides whether magic immunity stops it. Physical immunity, such as Die by the Sword, stops physical damage only, never a physical stun.
 * An area effect asks once per target, so a protected champion never shields their pets.
+* Totems (`entity_type: "totem"`) are immune to crowd control, and the log never mentions it. `ignores_crowd_control()` tells callers which blocks to leave out.
 * A control ability that stops its target from acting still lands on the turn a dodge is cast, and denies the dodge.
 * A pet special aimed at `enemies`, such as the Capacitor Totem's discharge, opens the turn. A champion it stops from acting is denied at once, like one who started the turn crowd controlled. No dodge, stealth, pet command or crowd control of their own goes off, only a `priority_defensive` that blocks the special.
 * A weaker harmful effect cast on that turn, such as Typhoon or Mindgames, always misses, whoever is player 1.
@@ -794,7 +795,7 @@ Look up a guarding pet only with `effects.single_target_redirect_pet()`. A guard
 
 An action on the caster's own pets (`summon_pet_id` or `pet_heal`) resolves before the enemy's attack, whoever is player 1, because it can end a guard, start one or add a pet for an area attack to hit.
 
-Pets obey effects that stop or spoil an attack, such as crowd control and `forced_miss`, like champions do.
+Pets other than totems obey effects that stop or spoil an attack, such as crowd control and `forced_miss`, like champions do.
 
 Queued proc damage must resolve against the actual final target at application time, not the originally assumed target.
 

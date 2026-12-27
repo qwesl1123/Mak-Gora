@@ -136,6 +136,7 @@ from .effects import (
     is_harmful_effect,
     single_target_redirect_pet,
     harmful_effect_block,
+    ignores_crowd_control,
     EVADED_MISS_LOG,
     untargetable_miss_log,
     has_flag,
@@ -931,7 +932,8 @@ def _apply_effect_entries_stage(
                 effect=effect,
             )
             if blocked_log:
-                log_parts.append(blocked_log)
+                if not ignores_crowd_control(resolved_target, effect):
+                    log_parts.append(blocked_log)
                 continue
             if entry["id"] in FORM_EFFECT_IDS:
                 apply_form(resolved_target, entry["id"], overrides=overrides or None)

@@ -1745,6 +1745,14 @@ def is_crowd_control_effect(effect: Dict[str, Any]) -> bool:
     return bool(flags.get("stunned") or effect.get("cant_act_reason"))
 
 
+def ignores_crowd_control(target, effect: Dict[str, Any]) -> bool:
+    """Whether ``target`` is a totem and the effect is crowd control, which totems never suffer.
+
+    This is how totems work rather than a defense, so the log never mentions it.
+    """
+    return getattr(target, "entity_type", None) == "totem" and is_crowd_control_effect(effect)
+
+
 def is_dispellable_by(
     effect_or_id: str | Dict[str, Any],
     dispel_type: str = "mass_dispel",
@@ -2073,6 +2081,8 @@ def harmful_effect_block(
     who would receive the effect after a redirect and owns the immunities.
     """
     recipient = target if recipient is None else recipient
+    if ignores_crowd_control(recipient, effect):
+        return "Immune!"
     if has_flag(target, "incoming_cc_miss") and is_crowd_control_effect(effect):
         return EVADED_MISS_LOG
     if has_flag(target, "untargetable"):
