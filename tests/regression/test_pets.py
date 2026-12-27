@@ -1653,7 +1653,7 @@ def scenario_totems_are_immune_to_crowd_control() -> bool:
         assert _has_effect(shaman, "feared") and _has_effect(shaman.pets["pet"], "feared"), case
         assert not totem.effects, case
         cast = next(line for line in lines if "to cast Psychic Scream." in line)
-        assert cast.endswith("Lets out a terrifying scream fearing all enemies away"), case
+        assert cast.endswith("Lets out a terrifying scream fearing enemies away"), case
         assert f"{name}'s Frostsaber is feared and cannot act." in lines, case
         assert [line for line in lines if "Totem" in line] == [f"{name} gains 10 mana from Mana Tide Totem."], case
         assert not any("mmune" in line for line in lines), case

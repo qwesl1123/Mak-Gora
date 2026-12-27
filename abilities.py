@@ -1147,7 +1147,7 @@ ABILITIES = {
         "cooldown": 15,
         "classes": ["priest"],
         "target_effects": [
-            {"id": "feared", "duration": 2, "overrides": {"name": "Feared"}, "log": "Lets out a terrifying scream fearing all enemies away"}
+            {"id": "feared", "duration": 2, "overrides": {"name": "Feared"}, "log": "Lets out a terrifying scream fearing enemies away"}
         ],
     },
     "flash_heal": {

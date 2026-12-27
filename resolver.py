@@ -5442,6 +5442,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     p2_alive = end_of_turn_result.p2_alive
     both_alive = end_of_turn_result.both_alive
 
+    # Show broken control before announcing what the freed champion can cast.
+    match.log.extend(deferred_break_on_damage_logs)
+
     # Like the other HP reminders, this is about the next action. Checking before
     # the hits land would announce it only once that action is already chosen.
     if both_alive:
@@ -5488,8 +5491,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             ok, _ = can_pay_costs(ps, death_ability.get("cost", {}))
             if ok:
                 match.log.append(f"{participant_ref(sid)} Shadow Word: Death Damage will be Doubled!")
-
-    match.log.extend(deferred_break_on_damage_logs)
 
     # Check for winners after all turn resolution (pet phase, end-of-turn, and deferred logs)
     if not both_alive:
