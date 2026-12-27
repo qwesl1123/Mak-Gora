@@ -1451,11 +1451,11 @@ def scenario_capacitor_totem_aoe_timing_and_duration() -> bool:
 
 def scenario_capacitor_totem_respects_protection() -> bool:
     for defender, guard, reason in (
-        ("paladin", "divine_shield", "Target is immune!"),
-        ("mage", "iceblock", "Target is immune!"),
-        ("warlock", "unending_resolve", "Target is immune!"),
-        ("hunter", "turtle", "Target evades the attack — Miss!"),
-        ("rogue", "cloak", "Immune!"),
+        ("paladin", "divine_shield", ""),
+        ("mage", "iceblock", ""),
+        ("warlock", "unending_resolve", ""),
+        ("hunter", "turtle", " Target evades the attack — Miss!"),
+        ("rogue", "cloak", ""),
     ):
         match = make_match("shaman", defender, seed=7012)
         shaman, champion = (match.state[sid] for sid in match.players)
@@ -1465,7 +1465,7 @@ def scenario_capacitor_totem_respects_protection() -> bool:
         submit_turn(match, "capacitor_totem", _DEF_PASS)
         submit_turn(match, _DEF_PASS, guard)
         assert [line for line in _turn_lines(match, 2) if "discharge" in line.lower()] == [
-            f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges! {reason}",
+            f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges!{reason}",
             f"Capacitor Totem's Discharge stuns {participant_ref(champion.sid)}'s Imp (imp1).",
         ], guard
         assert not _has_effect(champion, "capacitor_totem_stun"), f"{guard} should block the stun"
@@ -2014,11 +2014,10 @@ def scenario_mindgames_astral_explosion_entity_packets() -> bool:
         "Mindgames Astral Explosion must consume the complete absorb pool"
     assert effects.has_effect(shaman, "deaths_bargain"), \
         "Astral Explosion must not consume Death's Bargain"
-    assert [int(re.search(r"for (\d+) Arcane damage", damage_text(line)[0]).group(1)) for line in hit_lines] == [11, 10, 10], \
-        "Astral Explosion must split the exact 31 absorb pool as 11/10/10"
-    assert ["Injured Sprite" in line for line in hit_lines] == [True, False, False]
-    assert ["Full Sprite" in line for line in hit_lines] == [False, True, False]
-    assert ["Immune Sprite" in line for line in hit_lines] == [False, False, True], \
+    assert [int(re.search(r"for (\d+) Arcane damage", damage_text(line)[0]).group(1)) for line in hit_lines] == [11, 10], \
+        "Astral Explosion must split the exact 31 absorb pool as 11/10/10, and the immune pet gets no line"
+    assert ["Injured Sprite" in line for line in hit_lines] == [True, False]
+    assert ["Full Sprite" in line for line in hit_lines] == [False, True], \
         "Astral Explosion target order must follow sorted snapshotted pet IDs"
     assert pets["a_injured"].hp == pet_hp_before["a_injured"] + 11, \
         "Mindgames must convert the complete 11-point packet, not cap it to the pet's prior 4 HP"
@@ -2061,7 +2060,7 @@ def scenario_mindgames_astral_explosion_entity_packets() -> bool:
     ]
     assert effects.absorb_total(control_shaman) == 0
     assert effects.has_effect(control_shaman, "deaths_bargain")
-    assert [int(re.search(r"for (\d+) Arcane damage", damage_text(line)[0]).group(1)) for line in control_hits] == [11, 10, 10], \
+    assert [int(re.search(r"for (\d+) Arcane damage", damage_text(line)[0]).group(1)) for line in control_hits] == [11, 10], \
         "The non-Mindgames control must preserve the exact split, remainder, and full packet logs"
     assert "a_injured" not in control_priest.pets, \
         "The 11-point packet must defeat the 4-HP pet"

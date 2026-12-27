@@ -2041,6 +2041,8 @@ def is_damage_immune(target: PlayerState, damage_type: str) -> bool:
 
 
 EVADED_MISS_LOG = "Target evades the attack — Miss!"
+IMMUNE_LOG = "Immune!"
+TARGET_IMMUNE_LOG = "Target is immune!"
 
 
 def untargetable_miss_log(target, *, label: str = "Target") -> str:
@@ -2082,17 +2084,17 @@ def harmful_effect_block(
     """
     recipient = target if recipient is None else recipient
     if ignores_crowd_control(recipient, effect):
-        return "Immune!"
+        return IMMUNE_LOG
     if has_flag(target, "incoming_cc_miss") and is_crowd_control_effect(effect):
         return EVADED_MISS_LOG
     if has_flag(target, "untargetable"):
         return untargetable_miss_log(target)
     if is_immune_all(recipient):
-        return "Target is immune!"
+        return TARGET_IMMUNE_LOG
     if needs_visible_target and is_stealthed(recipient):
         return "Target is stealthed — no valid target. Miss!"
     if has_flag(recipient, "immune_magic") and is_magical_harmful_effect(effect):
-        return "Immune!"
+        return IMMUNE_LOG
     return None
 
 

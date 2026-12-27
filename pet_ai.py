@@ -20,6 +20,8 @@ from .effects import (
     remove_effect,
     single_target_redirect_pet,
     harmful_effect_block,
+    IMMUNE_LOG,
+    TARGET_IMMUNE_LOG,
     healing_event,
     resource_cue,
     status_cue,
@@ -284,7 +286,9 @@ def _apply_effect_special(
         # A hostile special shows before the actions it can deny, followed by
         # one line for each champion or pet it landed on. The resolver holds
         # these lines back until the turn's reminders are known.
-        _append_pet_log(match, _pet_log(owner_sid, pet, action_text, blocked_log), deferred_logs)
+        # Their panel already shows immunity, so only a dodge is worth a mention.
+        miss_log = None if blocked_log in (IMMUNE_LOG, TARGET_IMMUNE_LOG) else blocked_log
+        _append_pet_log(match, _pet_log(owner_sid, pet, action_text, miss_log), deferred_logs)
         for target, label in hits:
             _append_pet_log(
                 match, f"{pet.name}'s {special_data['hit_text']} {label}.{status_cue(target, effect_id)}", deferred_logs

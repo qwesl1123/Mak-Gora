@@ -3507,7 +3507,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             total_damage = 0
             for index, pet in enumerate(enemy_pets):
                 incoming = per_target + (1 if index < remainder else 0)
-                if incoming <= 0:
+                if incoming <= 0 or is_damage_immune(pet, "magic"):
                     continue
                 pet_label = f"{participant_ref(target_sid)}'s {pet.name}"
                 # Preserve legacy overkill accounting for ordinary damage while
@@ -3865,7 +3865,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             if is_damage_immune(hit_recipient or target, "physical" if ability_school == "physical" else "magic"):
                 reduced = 0
                 on_hit_effects_allowed = False
-                log_parts.append(f"{prefix}Immune!")
+                if not is_aoe_enemy:
+                    log_parts.append(f"{prefix}Immune!")
             else:
                 reduced = incoming_for_hit
                 on_hit_effects_allowed = hit_recipient is not None
@@ -4969,7 +4970,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         *,
         mindgames_flip_damage: bool = False,
         champion_log_template: str | None = None,
-        champion_immune_log: str | None = None,
+        champion_miss_log: str | None = None,
         skip_champion: bool = False,
         critical: bool = False,
         damage_instances: list[int] | None = None,
@@ -4997,8 +4998,12 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         for target_kind, target_entity in aoe_targets:
             if target_kind == "champion":
                 if skip_champion:
-                    if champion_immune_log:
-                        log.append(champion_immune_log)
+                    if champion_miss_log:
+                        log.append(champion_miss_log)
+                    continue
+                # The champion panel already shows immunity, so an area attack
+                # leaves an immune champion out of the log, like an immune pet.
+                if is_damage_immune(target_entity, "physical" if school == "physical" else "magic"):
                     continue
                 champion_dealt_data = apply_damage(
                     actor,
@@ -5013,17 +5018,10 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     allow_redirect=False,
                     source_kind=source_kind,
                 )
-                champion_hp_damage = int(champion_dealt_data.get("hp_damage", 0) or 0)
                 if champion_log_template:
-                    flipped_heal = int(champion_dealt_data.get("mindgames_healing", 0) or 0)
-                    absorbed = int(champion_dealt_data.get("absorbed", 0) or 0)
-                    # A fully absorbed hit still landed and spent shield, so it is not immunity.
-                    if champion_hp_damage <= 0 and absorbed <= 0 and flipped_heal <= 0 and champion_immune_log:
-                        log.append(champion_immune_log)
-                    else:
-                        champion_log = format_damage_log(champion_log_template, champion_dealt_data)
-                        champion_log = f"{champion_log}{mindgames_flip_suffix(champion_dealt_data)}"
-                        log.append(champion_log)
+                    champion_log = format_damage_log(champion_log_template, champion_dealt_data)
+                    champion_log = f"{champion_log}{mindgames_flip_suffix(champion_dealt_data)}"
+                    log.append(champion_log)
                 continue
 
             pet = target_entity
@@ -5109,7 +5107,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             shield_fx["subschool"],
             mindgames_flip_damage=bool(has_effect(owner, "mindgames")),
             champion_log_template=f"Shield of Vengeance hits {participant_ref(enemy_sid)} for __DMG_0__ damage.",
-            champion_immune_log=untargetable_log or f"{participant_ref(enemy_sid)} is immune to Shield of Vengeance explosion.",
+            champion_miss_log=untargetable_log,
             skip_champion=skip_champion,
             resolve_non_player_mitigation=False,
             source_kind=DAMAGE_SOURCE_ABSORB_EXPLOSION,

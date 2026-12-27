@@ -761,9 +761,9 @@ function testResourcePlayback(timers) {
       harvest(1, 22);
       const hit = logDiv.lastElementChild;
       const damage = hit.querySelector(".log-damage");
-      check(hit.querySelector(".fx_shadowmourne") && /^\d+ Shadow$/.test(damage.textContent) &&
+      check(hit.textContent.startsWith("Chaos Bane hits ") && /^\d+ Shadow$/.test(damage.textContent) &&
         getComputedStyle(damage).color === "rgb(128, 128, 255)" &&
-        hit.textContent.endsWith("(3 absorbed by Ice Barrier)"), "Shadowmourne damage presentation");
+        hit.textContent.endsWith("(3 absorbed by Ice Barrier)"), "Chaos Bane damage presentation");
     }
     step();
     final(turn, name + " settled");

@@ -26,7 +26,6 @@ from harness import (
     resolver,
     submit_turn,
 )
-from games.duel.engine import periodic_items
 from games.duel.engine.combat_log import damage_phrase, participant_ref
 from .helpers import _add_pet
 from .test_admission_and_event_rates import (
@@ -168,58 +167,6 @@ def scenario_bounded_combat_log_snapshot_cursor_rollover() -> bool:
     assert third["log_length"] == 51
     assert (third["log_start"], third["log_retained_start"]) == (22, 17)
     assert third["log"][-1] == "entry-50"
-    return True
-
-
-def scenario_bounded_combat_log_periodic_immunity_detector() -> bool:
-    match = make_match(
-        "warrior",
-        "mage",
-        p1_items={"trinket": "vial_of_shadows"},
-        seed=9801,
-    )
-    match.log = BoundedCombatLog(
-        ["retained-0", "retained-1", "retained-2"],
-        capacity=3,
-    )
-    activations = periodic_items.collect_periodic_item_activations(
-        match,
-        current_turn=5,
-    )
-    assert len(activations) == 1
-
-    application_count = 0
-
-    def fake_apply_damage(*args: Any, **kwargs: Any) -> dict[str, Any]:
-        nonlocal application_count
-        application_count += 1
-        if application_count == 1:
-            match.log.append("Canonical shared-pipeline immunity line.")
-        return {}
-
-    original_is_damage_immune = periodic_items.is_damage_immune
-    periodic_items.is_damage_immune = lambda target, school: True
-    try:
-        context = periodic_items.PeriodicItemHandlerContext(
-            match=match,
-            global_turn=5,
-            rng=random.Random(9801),
-            player_sids=tuple(match.players),
-            turn_context=object(),
-            apply_damage=fake_apply_damage,
-        )
-        periodic_items.periodic_global_damage(activations[0], context)
-    finally:
-        periodic_items.is_damage_immune = original_is_damage_immune
-
-    fallback_lines = [line for line in match.log if "cannot harm" in line]
-    assert application_count == 2
-    assert match.log.sequence == 6
-    assert "Canonical shared-pipeline immunity line." in match.log
-    assert len(fallback_lines) == 1, \
-        "A full log must not make retained length look unchanged after an append"
-    assert participant_ref(match.players[1]) in fallback_lines[0], \
-        "The no-log damage application must still receive the handler fallback"
     return True
 
 
@@ -936,7 +883,7 @@ def scenario_resource_reveal_self_reflect_and_pet_damage() -> bool:
 
 def scenario_resource_reveal_shield_of_vengeance_explosion() -> bool:
     # Fully absorbed, exactly depleted, partly absorbed and unshielded hits all
-    # report the hit and move the bars with it. Only real immunity says so.
+    # report the hit and move the bars with it. An immune champion gets no line.
     for shield in (18, 9, 5, 0):
         for match, actions, paladin, mage in _both_player_orders(("paladin", "pass_turn"), ("mage", "pass_turn")):
             mage.stats["def"] = mage.stats["magic_resist"] = 0
@@ -963,7 +910,7 @@ def scenario_resource_reveal_shield_of_vengeance_explosion() -> bool:
         effects.apply_effect_by_id(paladin, "shield_of_vengeance", overrides={"duration": 1, "absorbed": 9})
         submit_turn(match, *actions)
         exploded = match.log.index("Shield of Vengeance explodes!")
-        assert "immune" in match.log[exploded + 1] and effects.absorb_total(mage) == 18
+        assert exploded == len(match.log) - 1 and effects.absorb_total(mage) == 18
         assert not any(line.startswith("Shield of Vengeance hits ") for line in match.log)
     return True
 

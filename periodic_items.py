@@ -414,6 +414,8 @@ def periodic_global_damage(
     )
     item = ITEMS.get(activation.item_id, {})
     item_name = str(item.get("name") or activation.item_id)
+    # A pulse with a name of its own is what hits, not the item.
+    attack_name = str(passive.get("attack_name") or item_name)
 
     # Target eligibility is fixed before the first packet of this activation.
     # A later committed activation creates its own fresh snapshot.
@@ -439,14 +441,16 @@ def periodic_global_damage(
         if is_player_target and passive.get("respect_untargetable") and has_flag(target, "untargetable"):
             context.match.log.append(untargetable_miss_log(target, label=target_label))
             continue
-        immune_before_application = is_damage_immune(target, immunity_school)
-        log_sequence_before_application = context.match.log.sequence
+        # The champion and pet panels already show immunity, so an area attack
+        # leaves immune targets out of the log.
+        if is_damage_immune(target, immunity_school):
+            continue
         target_damage = context.apply_damage(
             owner,
             target,
             outgoing_raw_damage,
             target.sid if is_player_target else target_label,
-            item_name,
+            attack_name,
             mindgames_flip_damage=offense.mindgames,
             damage_instances=[outgoing_raw_damage],
             school=school,
@@ -457,21 +461,13 @@ def periodic_global_damage(
             source_kind=DAMAGE_SOURCE_PERIODIC_ITEM,
             source_id=activation.item_id if activation.offense else None,
         )
-        if immune_before_application:
-            # Cloak/Cyclone already emit their canonical shared-pipeline line;
-            # full immunity and pet immunity need a handler-owned result line.
-            if context.match.log.sequence == log_sequence_before_application:
-                context.match.log.append(
-                    f"{item_name} cannot harm {target_label}; the target is immune."
-                )
-            continue
 
         hp_damage = int(target_damage.get("hp_damage", 0) or 0)
         absorbed = int(target_damage.get("absorbed", 0) or 0)
         converted_healing = int(target_damage.get("mindgames_healing", 0) or 0)
         total_hp_damage += hp_damage
         context.match.log.append(
-            f"{item_name} hits {target_label} for "
+            f"{attack_name} hits {target_label} for "
             f"{damage_phrase(hp_damage + absorbed + converted_healing, target_damage)}{target_damage.get('resource_cue', '')}."
             f"{_periodic_absorb_suffix(target_damage)}"
             f"{context.mindgames_flip_suffix(target_damage)}"

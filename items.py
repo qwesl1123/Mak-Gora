@@ -159,6 +159,7 @@ ITEMS = {
             "dice": None,
             "target_mode": "all_players_and_pets",
             "activation_text": "unleashes Chaos Bane!",
+            "attack_name": "Chaos Bane",
         },
     },
     "glock_19": {

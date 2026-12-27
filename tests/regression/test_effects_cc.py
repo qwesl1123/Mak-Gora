@@ -23,7 +23,7 @@ from harness import (
     run_turns,
     submit_turn,
 )
-from games.duel.engine.combat_log import participant_ref
+from games.duel.engine.combat_log import damage_text, participant_ref
 
 from .helpers import (
     _DEF_PASS,
@@ -209,13 +209,74 @@ def scenario_protection_reads_flags_not_effect_names() -> bool:
             assert any(reason in line for line in _turn_lines(match, 1)), f"{spell} should say why it failed"
 
     # The damage pipeline names the effect that protected the champion.
-    match = make_match("warrior", "paladin", seed=123)
-    warrior, paladin = _player_states(match)
-    warrior.effects.append(ward("immune_magic"))
-    effects.apply_effect_by_id(paladin, "shield_of_vengeance", overrides={"duration": 1, "absorbed": 30})
+    match = make_match("shaman", "warrior", seed=123)
+    shaman = match.state[match.players[0]]
+    shaman.res.hp = 50
+    shaman.effects.append(ward("immune_magic"))
+    # Ancestral Knowledge only heals a shielded Shaman, and Mindgames turns that into damage.
+    effects.add_absorb(shaman, 5, source_name="Barrier", effect_id="barrier")
+    effects.apply_effect_by_id(shaman, "mindgames", overrides={"duration": 2})
     submit_turn(match, _DEF_PASS, _DEF_PASS)
-    assert warrior.res.hp == warrior.res.hp_max, "A magic-immune champion should take no explosion damage"
+    assert shaman.res.hp == 50, "A magic-immune champion should take no damage from twisted healing"
     assert any("immune to magical harm under Test Ward." in line for line in _turn_lines(match, 1))
+    return True
+
+
+def scenario_area_attacks_leave_immune_targets_out_of_the_log() -> bool:
+    # The champion and pet panels already show immunity. A protected champion or
+    # pet gets no line, and everyone else caught in the area still does.
+    def lines_for(attacker_class: str, action: str, guard: str | None, guarded: str) -> tuple[Any, Any, list[str]]:
+        match = make_match(attacker_class, "warlock", seed=123)
+        attacker, warlock = _player_states(match)
+        attacker.stats["acc"] = 1000
+        attacker.res.mp, attacker.res.rage = attacker.res.mp_max, attacker.res.rage_max
+        if attacker_class == "druid":
+            effects.apply_form(attacker, "bear_form")
+        _add_pet(warlock, "imp_a")
+        _add_pet(warlock, "imp_b")
+        if action == "astral_explosion":
+            effects.add_absorb(attacker, 8, source_name="Barrier", effect_id="barrier")
+        if action == "shield_of_vengeance":
+            effects.apply_effect_by_id(attacker, action, overrides={"duration": 1, "absorbed": 4})
+            action = _DEF_PASS
+        if guard:
+            target = warlock if guarded == "champion" else warlock.pets["imp_a"]
+            effects.apply_effect_by_id(target, guard, overrides={"duration": 3})
+        submit_turn(match, action, _DEF_PASS)
+        return match, warlock, [damage_text(line)[0] for line in _turn_lines(match, 1)]
+
+    for attacker_class, action, guards in (
+        ("warrior", "dragon_roar", ("divine_shield", "die_by_sword", "cyclone")),
+        ("warrior", "cleave", ("divine_shield", "die_by_sword", "cyclone")),
+        ("druid", "swipe", ("divine_shield", "die_by_sword", "cyclone")),
+        ("hunter", "multi_shot", ("divine_shield", "die_by_sword", "cyclone")),
+        ("paladin", "divine_storm", ("divine_shield", "cloak_of_shadows", "cyclone")),
+        ("shaman", "chain_lightning", ("divine_shield", "cloak_of_shadows", "cyclone")),
+        ("paladin", "shield_of_vengeance", ("divine_shield", "cloak_of_shadows", "cyclone")),
+        ("shaman", "astral_explosion", ("divine_shield", "cloak_of_shadows", "cyclone")),
+    ):
+        name = ABILITIES[action]["name"]
+        _match, _warlock, open_lines = lines_for(attacker_class, action, None, "champion")
+        pet_hits = sum(f"{name} hits" in line and "Imp" in line for line in open_lines)
+        assert pet_hits == 2, f"{action}: {open_lines}"
+        for guard in guards:
+            for guarded in ("champion", "pet"):
+                case = f"{action} into a {guarded} under {guard}"
+                _match, warlock, lines = lines_for(attacker_class, action, guard, guarded)
+                protected = warlock if guarded == "champion" else warlock.pets["imp_a"]
+                hp, hp_max = (protected.res.hp, protected.res.hp_max) if guarded == "champion" else (protected.hp, protected.hp_max)
+                assert hp == hp_max, case
+                assert not any("immune" in line.lower() or "takes no damage" in line for line in lines), f"{case}: {lines}"
+                hits = sum(f"{name} hits" in line and "Imp" in line for line in lines)
+                assert hits == pet_hits - (guarded == "pet"), f"{case}: {lines}"
+
+    # A single-target attack still says why it did nothing.
+    match = make_match("warrior", "warlock", seed=123)
+    warrior, warlock = _player_states(match)
+    warrior.stats["acc"] = 1000
+    effects.apply_effect_by_id(warlock, "divine_shield", overrides={"duration": 3})
+    submit_turn(match, "basic_attack", _DEF_PASS)
+    assert any(line.endswith("Immune!") for line in _turn_lines(match, 1))
     return True
 
 

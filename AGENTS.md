@@ -306,6 +306,8 @@ champions regardless of HP and all then-living owned entities. Consume the
 cycle buffs after the last packet and before the existing reaction checkpoint.
 For Shadowmourne this means Vial of Shadows sees the fifth stack, both Chaos
 Banes can fire on a lethal turn, and Shield of Vengeance reacts afterward.
+The passive's `attack_name` names the pulse in its hit lines, such as
+`Chaos Bane hits`. Without one they use the item's name.
 Chaos Bane opts into `respect_untargetable`. Blink-like abilities skip only
 the dodging champion, including the wielder, while owned entities still take
 their own packets. Vial retains its existing behavior through Blink.
@@ -788,6 +790,8 @@ Pets act at the same time. `run_pet_phase()` checks once, before the first pet a
 Redirect behavior must be resolved before final target-specific mitigation whenever possible.
 
 AoE should not accidentally use single-target redirect logic.
+
+An area attack or area effect never logs that a champion or pet was immune, because their panel already shows it. That covers area abilities, periodic item pulses, the Shield of Vengeance and Astral explosions and pet specials aimed at `enemies`. Dodges such as Blink still get their line, and single-target attacks still say `Immune!`.
 
 `resolve_action()` works out once who an attack lands on (`hit_recipient`): the champion, the pet guarding them, or `None` when an area attack misses a blinked champion, even though the area still damages pets. Weapon procs, strike-again, ability on-hit effects, DoTs and immunity checks read it and nothing else. Dodges, hit chance and target HP conditions stay with the champion who was aimed at.
 
