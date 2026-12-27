@@ -435,6 +435,7 @@
       setFriendlyItemLabel(slot, source);
       const span = slot.querySelector(".fx");
       check(slot.dataset.tipItem === name && slot.classList.contains("log-item-orange"), "Legendary metadata");
+      check(getComputedStyle(span).cursor === "help", name + " must keep the equipped item help cursor");
       const listeners = new Set();
       const add = span.addEventListener.bind(span), remove = span.removeEventListener.bind(span);
       span.addEventListener = (type, fn) => { if (type === "click") listeners.add(fn); add(type, fn); };
@@ -516,6 +517,9 @@
       appendLine(source, "logLineTurn");
       const logged = logDiv.querySelector(".fx");
       visible(logged, true);
+      const style = getComputedStyle(logged);
+      check(style.cursor === getComputedStyle(logDiv).cursor && style.userSelect !== "none",
+        name + " must keep the combat log text cursor");
       counts(i, f, d);
       logDiv.replaceChildren();
       await Promise.resolve();
