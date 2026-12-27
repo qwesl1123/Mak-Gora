@@ -5442,15 +5442,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     p2_alive = end_of_turn_result.p2_alive
     both_alive = end_of_turn_result.both_alive
 
-    # Like the other HP reminders, this is about the next action. Checking before
-    # the hits land would announce it only once that action is already chosen.
-    if both_alive:
-        for sid, opponent_sid in ((sids[0], sids[1]), (sids[1], sids[0])):
-            ps = match.state[sid]
-            if cannot_act(ps):
-                continue
-            if ability_selection_error(ps, match.state[opponent_sid], "astral_shift", private=False) is None:
-                match.log.append(f"{participant_ref(sid)} can use Astral Shift!")
+    # Show broken control before announcing what the freed champion can cast.
+    match.log.extend(deferred_break_on_damage_logs)
 
     execute_ability = ABILITIES.get("execute", {})
     execute_threshold = execute_ability.get("requires_target_hp_below")
@@ -5489,7 +5482,14 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             if ok:
                 match.log.append(f"{participant_ref(sid)} Shadow Word: Death Damage will be Doubled!")
 
-    match.log.extend(deferred_break_on_damage_logs)
+    # Astral Shift closes the turn, after any other next-turn reminders.
+    if both_alive:
+        for sid, opponent_sid in ((sids[0], sids[1]), (sids[1], sids[0])):
+            ps = match.state[sid]
+            if cannot_act(ps):
+                continue
+            if ability_selection_error(ps, match.state[opponent_sid], "astral_shift", private=False) is None:
+                match.log.append(f"{participant_ref(sid)} can use Astral Shift!")
 
     # Check for winners after all turn resolution (pet phase, end-of-turn, and deferred logs)
     if not both_alive:

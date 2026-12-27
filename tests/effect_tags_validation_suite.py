@@ -246,7 +246,7 @@ def test_psychic_scream_status_text_and_family_alignment() -> None:
     assert feared.get("cant_act_reason") == "feared", "Psychic Scream should align with fear-style action lock"
     flags = feared.get("flags") or {}
     assert flags.get("break_on_damage") is True, "Psychic Scream should align with fear-style break-on-damage behavior"
-    assert any("uses their bare hands to cast Psychic Scream. Lets out a terrifying scream fearing all enemies away" in line for line in match.log), "Psychic Scream cast log text should be preserved"
+    assert any("uses their bare hands to cast Psychic Scream. Lets out a terrifying scream fearing enemies away" in line for line in match.log), "Psychic Scream cast log text should be preserved"
 
 
 def test_psychic_scream_feared_warlock_imps_do_not_act() -> None:

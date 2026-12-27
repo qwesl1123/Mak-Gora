@@ -727,6 +727,19 @@ def scenario_status_breaks_and_partial_lines() -> bool:
         assert snap["log"][3][:cue["end"]].endswith("breaks on damage.")
         assert cue["side"] == "enemy" and not cue["effects"]
 
+    for match, actions, mage, shaman in _both_player_orders(("mage", "fireball"), ("shaman", "pass_turn"), seed=3):
+        shaman.res.hp = shaman.res.hp_max // 2 + 1
+        setup = ("ring_of_ice", "pass_turn") if match.players[0] == mage.sid else ("pass_turn", "ring_of_ice")
+        submit_turn(match, *setup)
+        assert effects.has_effect(shaman, "ring_of_ice_freeze")
+        submit_turn(match, *actions)
+        for viewer, label, side in ((shaman, "Shaman(you)", "you"), (mage, "Shaman", "enemy")):
+            snap = SOCKETS.snapshot_for(match, viewer.sid)
+            break_line = f"Ring of Ice on {label} breaks on damage."
+            assert snap["log"][-2:] == [break_line, f"{label} can use Astral Shift!"], snap["log"]
+            cue, = snap["log_status"][len(snap["log"]) - 2]
+            assert cue["side"] == side and not cue["effects"] and cue["end"] == len(break_line)
+
     match = make_match("priest", "paladin")
     submit_turn(match, "mass_dispel", "avenging_wrath")
     snap = SOCKETS.snapshot_for(match, match.players[0])

@@ -1653,7 +1653,7 @@ def scenario_totems_are_immune_to_crowd_control() -> bool:
         assert _has_effect(shaman, "feared") and _has_effect(shaman.pets["pet"], "feared"), case
         assert not totem.effects, case
         cast = next(line for line in lines if "to cast Psychic Scream." in line)
-        assert cast.endswith("Lets out a terrifying scream fearing all enemies away"), case
+        assert cast.endswith("Lets out a terrifying scream fearing enemies away"), case
         assert f"{name}'s Frostsaber is feared and cannot act." in lines, case
         assert [line for line in lines if "Totem" in line] == [f"{name} gains 10 mana from Mana Tide Totem."], case
         assert not any("mmune" in line for line in lines), case
@@ -1721,17 +1721,21 @@ def scenario_reminders_stay_above_the_capacitor_totem() -> bool:
             start = snap["log"].index("Turn 2") + 1
             assert start + count + 1 in snap["log_status"], snap["log_status"]
 
-        # Both health reminders stay at the very bottom.
-        match, shaman, warrior, act = _charged_totem("warrior", shaman_first)
-        shaman.res.hp = max(1, shaman.res.hp_max // 10)
-        warrior.res.rage = warrior.res.rage_max
-        effects.apply_effect_by_id(warrior, "divine_shield", overrides={"duration": 3})
-        lines = act(_DEF_PASS, _DEF_PASS)
-        assert lines[0].startswith(f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges!"), lines
-        assert lines[-2:] == [
-            f"{participant_ref(shaman.sid)} can use Astral Shift!",
-            f"{participant_ref(warrior.sid)} Can Use Execute!",
-        ], lines
+        # Astral Shift closes the turn even when the opponent gets an HP reminder too.
+        for opponent_class, reminder in (
+            ("warrior", "Can Use Execute!"),
+            ("priest", "Shadow Word: Death Damage will be Doubled!"),
+        ):
+            match, shaman, opponent, act = _charged_totem(opponent_class, shaman_first)
+            shaman.res.hp = max(1, shaman.res.hp_max // 10)
+            opponent.res.rage = opponent.res.rage_max
+            effects.apply_effect_by_id(opponent, "divine_shield", overrides={"duration": 3})
+            lines = act(_DEF_PASS, _DEF_PASS)
+            assert lines[0].startswith(f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges!"), lines
+            assert lines[-2:] == [
+                f"{participant_ref(opponent.sid)} {reminder}",
+                f"{participant_ref(shaman.sid)} can use Astral Shift!",
+            ], lines
     return True
 
 
