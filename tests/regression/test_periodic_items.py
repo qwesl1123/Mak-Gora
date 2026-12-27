@@ -1628,6 +1628,48 @@ def scenario_chaos_bane_entities_and_denial() -> bool:
     return True
 
 
+def scenario_chaos_bane_blink_like_avoidance() -> bool:
+    for class_id, dodge, reason in (
+        ("warlock", "teleport", "returned to their dark ward"),
+        ("warlock", "demonic_gateway", "fled through the portal"),
+        ("mage", "blink", "blinks away"),
+        ("hunter", "disengage", "leaps away"),
+    ):
+        for reverse in (False, True):
+            args = (class_id, "warrior", None, _SHADOWMOURNE) if reverse else ("warrior", class_id)
+            match, a, b = _fifth_turn(*args)
+            owner, dodger = (b, a) if reverse else (a, b)
+            if dodge == "teleport":
+                for _ in range(5):
+                    submit_turn(match, _DEF_PASS, _DEF_PASS)
+                effects.apply_effect_by_id(dodger, "demonic_circle")
+            pet = _add_periodic_test_entity(dodger, "imp")
+            before = dodger.res.hp
+            total = match.combat_totals[owner.sid]["damage"]
+            owner.res.rage = 100
+            actions = ("overpower", dodge)
+            submit_turn(match, *(actions[::-1] if reverse else actions))
+            assert dodger.res.hp == before and pet.hp == 32
+            assert match.combat_totals[owner.sid]["damage"] - total == 36
+            assert effects.get_effect(owner, "soul_harvest")["stacks"] == 1
+            for viewer in (owner, dodger):
+                snap = SOCKETS.snapshot_for(match, viewer.sid)
+                label = CLASSES[class_id]["name"] + ("(you)" if viewer == dodger else "")
+                index = snap["log"].index(f"{label} {reason} — Miss.")
+                assert "unleashes Chaos Bane!" in snap["log"][-4]
+                assert index >= len(snap["log"]) - 3
+                assert index not in snap["log_damage"] and index not in snap.get("log_resources", {})
+
+    # The wielder can dodge their own pulse. Their committed damage still
+    # reaches the other champion, even with two simultaneous activations.
+    match, mage, warrior = _fifth_turn("mage", "warrior", _SHADOWMOURNE, _SHADOWMOURNE)
+    submit_turn(match, "blink", _DEF_PASS)
+    assert mage.res.hp == mage.res.hp_max and warrior.res.hp == warrior.res.hp_max - 28
+    assert match.combat_totals[mage.sid]["damage"] == 10
+    assert match.combat_totals[warrior.sid]["damage"] == 18
+    return True
+
+
 def scenario_chaos_bane_protection_and_mindgames() -> bool:
     match, owner, enemy = _fifth_turn()
     effects.apply_effect_by_id(owner, "divine_shield")

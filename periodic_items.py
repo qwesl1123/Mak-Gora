@@ -24,6 +24,7 @@ from .effects import (
     outgoing_damage_multiplier,
     percent_of_max_hp,
     remove_effect,
+    untargetable_miss_log,
 )
 from .models import MatchState, PetState, PlayerState, combat_totals_entry
 from ..content.items import ITEMS
@@ -432,9 +433,14 @@ def periodic_global_damage(
     total_hp_damage = 0
     immunity_school = "physical" if school == "physical" else "magic"
     for target_owner_sid, target, is_player_target in target_snapshot:
+        target_label = _periodic_target_log_label(target_owner_sid, target)
+        # As with other area attacks, a dodge protects only that champion.
+        # Skip the packet before immunity, Mindgames, absorbs or HP cues.
+        if is_player_target and passive.get("respect_untargetable") and has_flag(target, "untargetable"):
+            context.match.log.append(untargetable_miss_log(target, label=target_label))
+            continue
         immune_before_application = is_damage_immune(target, immunity_school)
         log_sequence_before_application = context.match.log.sequence
-        target_label = _periodic_target_log_label(target_owner_sid, target)
         target_damage = context.apply_damage(
             owner,
             target,

@@ -2035,7 +2035,7 @@ def is_damage_immune(target: PlayerState, damage_type: str) -> bool:
 EVADED_MISS_LOG = "Target evades the attack — Miss!"
 
 
-def untargetable_miss_log(target) -> str:
+def untargetable_miss_log(target, *, label: str = "Target") -> str:
     """Return the miss text of the newest dodge that supplies its own."""
     for effect in reversed(target.effects):
         flags = effect.get("flags", {}) or {}
@@ -2043,8 +2043,9 @@ def untargetable_miss_log(target) -> str:
             continue
         custom = effect.get("miss_log") or effect.get("overrides", {}).get("miss_log")
         if custom:
-            return str(custom)
-    return "Target blinks away — Miss."
+            message = str(custom)
+            return label + message[len("Target"):] if message.startswith("Target ") else message
+    return f"{label} blinks away — Miss."
 
 
 def single_target_redirect_pet(target) -> Optional[PetState]:

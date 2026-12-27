@@ -306,6 +306,9 @@ champions regardless of HP and all then-living owned entities. Consume the
 cycle buffs after the last packet and before the existing reaction checkpoint.
 For Shadowmourne this means Vial of Shadows sees the fifth stack, both Chaos
 Banes can fire on a lethal turn, and Shield of Vengeance reacts afterward.
+Chaos Bane opts into `respect_untargetable`. Blink-like abilities skip only
+the dodging champion, including the wielder, while owned entities still take
+their own packets. Vial retains its existing behavior through Blink.
 
 ### Periodic self-sacrifice empowerment
 

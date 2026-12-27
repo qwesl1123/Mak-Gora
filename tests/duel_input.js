@@ -728,6 +728,11 @@ function testResourcePlayback(timers) {
       const index = first + logDiv.childElementCount - 1 -
         [...logDiv.children].findLastIndex(row => row.matches(".logLineTurnHeader"));
       const length = Array.from(logDiv.lastElementChild.textContent).length;
+      if (name === "shadowmourne") {
+        const damage = logDiv.lastElementChild.querySelector(".log-damage");
+        if (damage) check(damage.nextSibling?.textContent.startsWith("."),
+          "Chaos Bane punctuation must appear with its damage");
+      }
       const before = applied;
       for (const [row, cues] of Object.entries(turn.log_resources)) {
         for (const cue of cues) {

@@ -65,15 +65,37 @@ const mountShadowmourneFx = (() => {
     span.append(c);
     return c;
   }
+  // One idle raster per visible pixel size. The two equipment labels and
+  // the log can have different aspect ratios even at the same font size.
+  const smokeBySize = new Map();
+  function acquireSmoke(width, height, compact, start) {
+    const key = [width, height, compact].join(":");
+    let smoke = smokeBySize.get(key);
+    if (!smoke) {
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d");
+      smoke = { key, context, image: context.createImageData(width, height), start, stamp: -Infinity, users: 0 };
+      smokeBySize.set(key, smoke);
+    }
+    smoke.users++;
+    return smoke;
+  }
+  function releaseSmoke(smoke) {
+    if (smoke && --smoke.users === 0) {
+      smokeBySize.delete(smoke.key);
+      smoke.context.canvas.width = 0;
+    }
+  }
+
   return function mount(span) {
     ensureNoise();
     const veil = surface(span, "sm-veil"),
       ink = surface(span, "sm-edge");
     const ctx = veil.getContext("2d"),
       g = ink.getContext("2d");
-    let image,
-      W,
-      H,
+    let smoke,
       compact = false,
       last = 0,
       start = performance.now(),
@@ -105,15 +127,16 @@ const mountShadowmourneFx = (() => {
         c.width = Math.ceil(width * scale);
         c.height = Math.ceil(height * scale);
       }
-      W = veil.width;
-      H = veil.height;
-      image = ctx.createImageData(W, H);
+      const previous = smoke;
+      smoke = acquireSmoke(veil.width, veil.height, compact, start);
+      releaseSmoke(previous);
+      ctx.globalCompositeOperation = "copy";
       stamp = -1e4;
       g.setTransform(ink.width / 800, 0, 0, ink.height / 320, ink.width / 2, ink.height / 2);
     }
-    function fog(t, hit, wind) {
-      const data = image.data,
-        dx = 800 / W,
+    function fog(destination, t, hit, wind) {
+      const { data, width: W, height: H } = smoke.image;
+      const dx = 800 / W,
         dy = 320 / H;
       let p = 0;
       const phase = t * 0.68,
@@ -177,7 +200,7 @@ const mountShadowmourneFx = (() => {
           data[p + 3] = 255 * base * (compact ? 0.92 : 1);
         }
       }
-      ctx.putImageData(image, 0, 0);
+      destination.putImageData(smoke.image, 0, 0);
     }
     function motes(t, hit, pull) {
       for (const ash of dust) {
@@ -219,8 +242,10 @@ const mountShadowmourneFx = (() => {
         g.restore();
       }
     }
-    function draw(t) {
-      if (!W) return;
+    function draw(now) {
+      if (!smoke) return;
+      const t = (now - start) / 1e3;
+      const phase = (now - smoke.start) / 1e3;
       let wind = 0,
         impact = 0;
       for (const k of cuts) {
@@ -228,9 +253,22 @@ const mountShadowmourneFx = (() => {
         wind = max(wind, smooth(0.02, 0.33, age) * smooth(0.42, 0.33, age));
         impact = max(impact, smooth(0.33, 0.38, age) * smooth(0.93, 0.38, age));
       }
-      if (t - stamp >= (cuts.length ? 0.026 : 0.032) || t < stamp) {
-        stamp = t;
-        fog(t, impact, wind);
+      if (cuts.length) {
+        // A blade distorts only this label. putImageData copies the scratch
+        // pixels, leaving the cached idle canvas and all other labels intact.
+        if (phase - stamp >= 0.026) {
+          stamp = phase;
+          fog(ctx, phase, impact, wind);
+        }
+      } else {
+        if (phase - smoke.stamp >= 0.032) {
+          smoke.stamp = phase;
+          fog(smoke.context, phase, 0, 0);
+        }
+        if (stamp !== smoke.stamp) {
+          stamp = smoke.stamp;
+          ctx.drawImage(smoke.context.canvas, 0, 0);
+        }
       }
       g.clearRect(-400, -160, 800, 320);
       motes(t, impact, wind);
@@ -416,7 +454,7 @@ const mountShadowmourneFx = (() => {
         function animate(now) {
           if (!run.current()) return;
           if (now - last >= (cuts.length ? 12 : 29)) {
-            draw((now - start) / 1e3);
+            draw(now);
             last = now;
           }
           run.frame = requestAnimationFrame(animate);
@@ -428,8 +466,9 @@ const mountShadowmourneFx = (() => {
         span.removeEventListener("keydown", key);
         // Release both backing stores for retained, offscreen history rows.
         cuts = [];
-        W = H = ink.width = veil.width = 0;
-        image = null;
+        ink.width = veil.width = 0;
+        releaseSmoke(smoke);
+        smoke = null;
       },
       destroy() {
         ink.remove();

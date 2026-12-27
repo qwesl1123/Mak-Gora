@@ -25,7 +25,9 @@ function createLogPlayback(mount, extend, applyCue) {
       const last = units.at(-1)?.unit;
       if (last) {
         const suffix = last.firstElementChild?.matches(".log-damage")
-          ? /^ damage\b[.,!?;:]?/.exec(text)
+          // Full-phrase ranges already contain " damage". Keep punctuation
+          // in the same reveal, outside the colored span in either case.
+          ? /^(?: damage\b)?[.,!?;:]?/.exec(text)
           : /^(?:\(you\))?(?:['’]s)?[.,!?;:]?/.exec(text);
         if (suffix?.[0]) {
           last.append(suffix[0]);

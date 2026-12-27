@@ -362,6 +362,50 @@
     delete performance.now;
   }
 
+  function testSharedDusk() {
+    const spans = Array.from({ length: 9 }, () => {
+      appendLine("[[fx:fx_shadowmourne]]Shadowmourne[[/fx]]", "logLineTurn");
+      const span = logDiv.lastElementChild.querySelector(".fx");
+      visible(span, true);
+      return span;
+    });
+    const paints = [];
+    const prototype = CanvasRenderingContext2D.prototype;
+    const put = prototype.putImageData;
+    prototype.putImageData = function (...args) {
+      paints.push(this.canvas);
+      return put.apply(this, args);
+    };
+    try {
+      const draw = now => {
+        paints.length = 0;
+        for (const span of spans) fire(frames, undefined, now);
+      };
+      const now = performance.now();
+      draw(now + 40);
+      const shared = paints[0];
+      check(paints.length === 1 && !shared.isConnected, "Idle smoke rendered per name");
+      const pixels = span => span.querySelector(".sm-veil").toDataURL();
+      check(new Set(spans.map(pixels)).size === 1, "Idle smoke differs");
+      const [first, second] = spans;
+      first.click();
+      draw(performance.now() + 460);
+      check(paints.length === 2 && paints.includes(shared) && paints.includes(first.querySelector(".sm-veil")) &&
+        pixels(first) !== pixels(second), "Slash leaked to idle smoke");
+      draw(performance.now() + 1300);
+      draw(performance.now() + 1400);
+      check(paints.length === 1 && pixels(first) === pixels(second), "Slash did not rejoin idle smoke");
+      visible(first, false);
+      check(shared.width > 0, "One hidden name freed another name's smoke");
+      disposeLegendaryFx(logDiv);
+      check(!shared.width, "Shared smoke survived its last user");
+      counts(0, 0, 0);
+    } finally {
+      prototype.putImageData = put;
+      logDiv.replaceChildren();
+    }
+  }
+
   async function test() {
     // Discard the unrelated initial pet alignment timeout.
     delays.clear();
@@ -477,6 +521,7 @@
     setItemLabel(friendlyWeapon, "<img>[[fx:fx_thunderfury]]<b>&[[/fx]]");
     check(!friendlyWeapon.querySelector("img,b") && friendlyWeapon.textContent === "<img><b>&", "Escaping");
     setItemLabel(friendlyWeapon, null);
+    testSharedDusk();
     testHistory();
     testLogSync();
     testLiveRecovery(hidePage);
