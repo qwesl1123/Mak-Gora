@@ -1534,7 +1534,7 @@ def _handle_holy_light_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, A
 def _handle_flash_heal_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, Any]:
     clarity_consumed = ctx.clarity_of_mind_consumed
     intellect = modify_stat(ctx.actor, "int", ctx.actor.stats.get("int", 0))
-    heal_value = int(intellect * 1.5) + int(roll("d8", ctx.rng))
+    heal_value = int(intellect * 0.9) + int(roll("d8", ctx.rng))
     heal_value, critical = roll_critical_heal(ctx.actor, heal_value, ctx.ability, ctx.rng)
     heal_value = _apply_clarity_of_mind_bonus(heal_value, clarity_consumed)
     healing_result = ctx.resolve_player_produced_healing(

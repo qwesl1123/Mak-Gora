@@ -729,7 +729,7 @@ def scenario_drain_life_partial_absorb_heals_only_actual_hp_damage() -> bool:
     warlock.stats["acc"] = 999
     warrior.stats["eva"] = 0
     warlock.res.hp = warlock.res.hp - 80
-    effects.add_absorb(warrior, 5, source_name="Power Word: Shield", effect_id="power_word_shield")
+    effects.add_absorb(warrior, 2, source_name="Power Word: Shield", effect_id="power_word_shield")
     warlock_before = warlock.res.hp
     warrior_before = warrior.res.hp
 
@@ -738,7 +738,7 @@ def scenario_drain_life_partial_absorb_heals_only_actual_hp_damage() -> bool:
     healed = warlock.res.hp - warlock_before
     dealt = warrior_before - warrior.res.hp
     assert dealt > 0, "Setup: the seeded Drain Life must land and leave HP damage after the partial absorb"
-    assert effects.absorb_total(warrior) == 0, "Setup: the 5-point shield should be fully consumed by the hit"
+    assert effects.absorb_total(warrior) == 0, "Setup: the 2-point shield should be fully consumed by the hit"
     assert healed == dealt, "Drain Life must heal from actual dealt HP damage, excluding the absorbed portion"
     assert match.combat_totals[warlock_sid]["healing"] == dealt, "Healing totals must credit the actual healed amount"
     assert any(f"drains {dealt} HP." in line for line in match.log), "Drain Life heal log should report the actual healed amount"
@@ -821,13 +821,13 @@ def scenario_damage_derived_player_healing_routes_through_shared_helper() -> boo
         warlock.stats["acc"] = 999
         drain_warrior.stats["eva"] = 0
         warlock.res.hp = warlock.res.hp - 80
-        effects.add_absorb(drain_warrior, 5, source_name="Power Word: Shield", effect_id="power_word_shield")
+        effects.add_absorb(drain_warrior, 2, source_name="Power Word: Shield", effect_id="power_word_shield")
         drain_warrior_before = drain_warrior.res.hp
         calls.clear()
         submit_turn(drain, "drain_life", _DEF_PASS)
         drain_dealt = drain_warrior_before - drain_warrior.res.hp
         assert drain_dealt > 0, "Setup: the seeded Drain Life should leave HP damage past the partial absorb"
-        assert effects.absorb_total(drain_warrior) == 0, "Setup: the 5-point shield should be fully consumed by the hit"
+        assert effects.absorb_total(drain_warrior) == 0, "Setup: the 2-point shield should be fully consumed by the hit"
         expected_request = int(drain_dealt * float(ABILITIES["drain_life"]["heal_from_damage"]))
         assert len(calls) == 1, "Drain Life should heal through exactly one apply_player_healing call"
         assert calls[0][0] is warlock, "heal_from_damage should heal the acting warlock"
@@ -919,7 +919,7 @@ def scenario_mindgames_drain_life_damage_derived_healing() -> bool:
     control_target.stats["eva"] = 0
     effects.add_absorb(
         control_target,
-        5,
+        2,
         source_name="Power Word: Shield",
         effect_id="power_word_shield",
     )
@@ -936,7 +936,7 @@ def scenario_mindgames_drain_life_damage_derived_healing() -> bool:
     target.stats["eva"] = 0
     effects.add_absorb(
         target,
-        5,
+        2,
         source_name="Power Word: Shield",
         effect_id="power_word_shield",
     )
@@ -1851,23 +1851,23 @@ def scenario_phase_d_end_of_turn_stage_preserved() -> bool:
 
 
 def scenario_death_backlash_absorption_log() -> bool:
-    for shield in (0, 6, 15, 20):
+    for shield in (0, 6, 8, 20):
         match = make_match("priest", "warrior", seed=1)
         priest, enemy = match.state.values()
         if shield:
             effects.add_absorb(priest, shield, source_name="Power Word: Shield", effect_id="power_word_shield")
         before = priest.res.hp
         submit_turn(match, "death", _DEF_PASS)
-        absorbed = min(shield, 15)
-        assert before - priest.res.hp == 15 - absorbed
+        absorbed = min(shield, 8)
+        assert before - priest.res.hp == 8 - absorbed
         assert effects.absorb_total(priest) == shield - absorbed
-        assert match.combat_totals[priest.sid]["damage"] == 15
+        assert match.combat_totals[priest.sid]["damage"] == 8
         suffix = f" ({absorbed} absorbed by Power Word: Shield)" if absorbed else ""
         view = SOCKETS.snapshot_for(match, enemy.sid)
-        line = f"Priest suffers 15 Shadow damage from the backlash of Shadow Word: Death.{suffix}"
+        line = f"Priest suffers 8 Shadow damage from the backlash of Shadow Word: Death.{suffix}"
         assert line in view["log"]
         index = view["log"].index(line)
-        assert view["log_damage"][index] == [(15, 24, "shadow")]
+        assert view["log_damage"][index] == [(15, 23, "shadow")]
     return True
 
 

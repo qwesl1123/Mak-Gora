@@ -427,7 +427,7 @@ def scenario_secondary_log_priority_and_pet_ticks() -> bool:
         assert "cast Wildfire Bomb." in bomb and "cast Drain Life." in drain
         assert burn == f"Wildfire Bomb applies Wildfire Burn on {participant_ref(warlock.sid)}."
         assert surge == f"{participant_ref(hunter.sid)} has Arcane Surge!"
-        assert healing == f"{participant_ref(warlock.sid)} drains 12 HP."
+        assert healing == f"{participant_ref(warlock.sid)} drains 8 HP."
         assert lines[5:] == [
             f"{participant_ref(warlock.sid)}'s Imp casts Firebolt for 3 Fire damage.",
             f"{participant_ref(warlock.sid)} suffers 7 Fire damage from Wildfire Burn.",
@@ -886,7 +886,7 @@ def scenario_resource_reveal_self_reflect_and_pet_damage() -> bool:
     priest, mage = (match.state[sid] for sid in match.players)
     submit_turn(match, "death", "pass_turn")
     _check_bars(match, mage, "hp", [("Shadow damage", mage.res.hp)])
-    _check_bars(match, priest, "hp", [("suffers 14 Shadow damage", priest.res.hp)])
+    _check_bars(match, priest, "hp", [("cast Shadow Word: Death.", priest.res.hp_max), ("suffers 7 Shadow damage", priest.res.hp)])
 
     # Mindgames restores HP at the healing text and leaves the damage text inert.
     match = make_match("priest", "mage")
@@ -1283,10 +1283,10 @@ def scenario_mirror_healing_and_sacrifice_labels() -> bool:
     submit_turn(match, "drain_life", "drain_life")
     submit_turn(match, "dark_pact", "agony")
     submit_turn(match, "basic_attack", "healthstone")
-    assert [match.combat_totals[sid]["healing"] for sid in match.players] == [13, 33]
+    assert [match.combat_totals[sid]["healing"] for sid in match.players] == [8, 28]
     for sid, a, b in zip(match.players, ("Warlock(you)", "Warlock"), ("Warlock", "Warlock(you)")):
         lines = SOCKETS.snapshot_for(match, sid)["log"]
-        assert lines[3:5] == [f"{a} drains 13 HP.", f"{b} drains 13 HP."]
+        assert lines[3:5] == [f"{a} drains 8 HP.", f"{b} drains 8 HP."]
         assert lines[6] == (f"{a} uses their bare hands to cast Dark Pact. "
                             f"{a} sacrifices 16 HP and gains 32 absorb from Dark Pact.")
         assert lines[-2] == f"{b} uses their bare hands to cast Healthstone. Healthstone restores 20 HP."

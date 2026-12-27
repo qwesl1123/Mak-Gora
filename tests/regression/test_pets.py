@@ -147,9 +147,9 @@ def scenario_pet_totem_runtime_normalization_phase2b() -> bool:
         priest.stats["int"] = 999
         hp_before = warrior.res.hp
         submit_turn(fiend_match, "shadowfiend", _DEF_PASS)
-        assert hp_before - warrior.res.hp == 10, "Shadowfiend should use [Attack * 1.0 + d4] with explicit pet attack"
+        assert hp_before - warrior.res.hp == 7, "Shadowfiend should use [Attack * 1.0 + d4] with explicit pet attack"
         fiend = _active_pet(priest, "shadowfiend")
-        assert fiend is not None and fiend.stats == {"acc": 98, "atk": 8, "crit": 7, "def": 8, "eva": 0, "int": 0, "magic_resist": 0, "spirit": 0}, "Shadowfiend runtime stats should be normalized and explicit"
+        assert fiend is not None and fiend.stats == {"acc": 98, "atk": 5, "crit": 7, "def": 8, "eva": 0, "int": 0, "magic_resist": 0, "spirit": 0}, "Shadowfiend runtime stats should be normalized and explicit"
         assert fiend.entity_type == "demon", "Shadowfiend should remain a demon entity"
         assert any("Shadowfiend restores 13 mana" in line for line in fiend_match.log), "Shadowfiend should still restore owner mana on hit"
 
