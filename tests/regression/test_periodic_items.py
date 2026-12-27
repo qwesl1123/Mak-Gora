@@ -1591,13 +1591,13 @@ def scenario_chaos_bane_power_window_and_views() -> bool:
         assert lines[-3] == f"{label}'s {_SHADOWMOURNE_FX} unleashes Chaos Bane!"
         for index, target in zip((len(lines) - 2, len(lines) - 1), (owner, enemy)):
             line = lines[index]
-            assert line.startswith(_SHADOWMOURNE_FX + " hits ")
+            assert line.startswith("Chaos Bane hits ") and "Shadowmourne" not in line
             (start, end, school), = snap["log_damage"][index]
             assert school == "shadow" and line[start:end] == "18 Shadow"
             assert line[end:] == " damage."
             cue, = snap["log_resources"][index]
             assert cue["side"] == ("you" if target == viewer else "enemy")
-            assert cue["end"] == len(line.removesuffix(".").replace(_SHADOWMOURNE_FX, "Shadowmourne"))
+            assert cue["end"] == len(line.removesuffix("."))
             assert cue["event"] == {"kind": "damage", "by": "shadow", "source": "shadowmourne"}
             assert cue["res"]["hp"] == target.res.hp
         recovered = SOCKETS._combat_log_payload(match, viewer.sid, after=0)
@@ -1625,7 +1625,7 @@ def scenario_chaos_bane_entities_and_denial() -> bool:
         assert all(p.res.hp == p.res.hp_max - 18 for p in (owner, enemy))
         assert match.combat_totals[owner.sid]["damage"] == 8 * 18
         assert match.combat_totals[enemy.sid]["damage"] == 0
-        assert sum("Shadowmourne hits" in line for line in match.log) == 8
+        assert sum("Chaos Bane hits" in line for line in match.log) == 8
     return True
 
 
@@ -1682,7 +1682,7 @@ def scenario_chaos_bane_protection_and_mindgames() -> bool:
     assert owner.res.hp == owner.res.hp_max and enemy.res.hp == enemy.res.hp_max - expected + 5
     assert match.combat_totals[owner.sid]["damage"] == expected - 5
     snap = SOCKETS.snapshot_for(match, owner.sid)
-    assert "immune" in snap["log"][-2]
+    assert snap["log"][-2] == "Chaos Bane cannot harm Warrior(you); the target is immune."
     (start, end, _), = snap["log_damage"][len(snap["log"]) - 1]
     assert snap["log"][-1][start:end] == f"{expected} Shadow"
     assert snap["log"][-1][end:] == " damage. (5 absorbed by Barrier)"
@@ -1745,7 +1745,7 @@ def scenario_chaos_bane_shield_checkpoint() -> bool:
     assert owner.res.hp == paladin.res.hp == 0 and match.winner is None
     assert match.phase == "ended" and not effects.has_effect(owner, "soul_harvest")
     assert match.log.index("Shield of Vengeance explodes!") > max(
-        i for i, line in enumerate(match.log) if "Shadowmourne hits" in line
+        i for i, line in enumerate(match.log) if "Chaos Bane hits" in line
     )
     assert match.combat_totals[owner.sid]["damage"] == 31
     assert match.combat_totals[paladin.sid]["damage"] == 15
