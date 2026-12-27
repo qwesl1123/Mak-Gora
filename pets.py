@@ -37,7 +37,7 @@ PETS = {
         "hp": 20,
         "mana": 0,
         "stats": {
-            "atk": 8,
+            "atk": 5,
             "int": 0,
             "def": 8,
             "magic_resist": 0,

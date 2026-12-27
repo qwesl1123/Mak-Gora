@@ -1484,15 +1484,15 @@ def scenario_scourgelord_schedule_order_and_periodic_timing() -> bool:
         index
         for index, line in enumerate(turn_lines)
         if line == (
-            f"{participant_ref(timing_sid)}'s Scourgelord Chestplate devours 7 HP "
+            f"{participant_ref(timing_sid)}'s Scourgelord Chestplate devours 8 HP "
             "and empowers their next attack!"
         )
     )
     assert len(action_indices) == 2
     assert max(action_indices) < pet_index < ordinary_eot_index < scourgelord_index
-    hp_at_periodic_stage = timing_owner.res.hp + 7
+    hp_at_periodic_stage = timing_owner.res.hp + 8
     assert hp_at_periodic_stage < 100
-    assert 7 == max(1, int(hp_at_periodic_stage * 0.10)), \
+    assert 8 == max(1, int(hp_at_periodic_stage * 0.10)), \
         "The cost must use HP after player, pet, and ordinary end-of-turn damage"
     assert timing.phase == "combat" and timing.winner is None
     return True

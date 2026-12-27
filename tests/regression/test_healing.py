@@ -25,7 +25,7 @@ from .helpers import _DEF_PASS, _active_pet
 # ability: (class, weapon, normal request with every healing die at 2, 150%, heals per cast)
 _CRITICAL_HEALS = {
     "holy_light": ("paladin", None, 16, 24, 1),  # 7 * 2.0 + 2
-    "flash_heal": ("priest", None, 20, 30, 1),  # 12 * 1.5 + 2
+    "flash_heal": ("priest", None, 12, 18, 1),  # int(12 * 0.9) + 2
     "penance_self": ("priest", None, 6, 9, 3),  # 12 * 0.4 + 2
     "wild_growth": ("druid", None, 21, 31, 1),  # (6 + 6) * 1.6 + 2
     "victory_rush": ("warrior", None, 17, 25, 1),  # 12 * 1.3 + 2
@@ -112,7 +112,7 @@ def scenario_critical_heals_restore_150_percent() -> bool:
 def scenario_critical_heal_logs_and_result_flag() -> bool:
     for ability_id, fragment in (
         ("holy_light", "Critical heal! Holy Light restores 24 HP."),
-        ("flash_heal", "Critical heal! Flash Heal restores 30 HP."),
+        ("flash_heal", "Critical heal! Flash Heal restores 18 HP."),
         ("penance_self", "Hit 2: Critical heal! Restores 9 HP."),
         ("wild_growth", "Critical heal! Wild Growth heals 31 HP."),
         ("victory_rush", "Critical heal! Heals 25 HP."),
@@ -382,12 +382,12 @@ def scenario_critical_heal_caps_mindgames_and_clarity() -> bool:
         log = "\n".join(_turn_lines(match, match.turn))
         assert log.count(f"Critical heal! Mindgames twists {critical} healing from ") == heals, log
 
-    # Crit comes before Clarity of Mind: 23 -> 34 -> 47. The other way gives 48.
+    # Crit comes before Clarity of Mind: 15 -> 22 -> 30. The other way gives 31.
     match, priest = _caster("flash_heal", 100)
     effects.apply_effect_by_id(priest, "clarity_of_mind")
     with _healing_results(die=5) as results:
         submit_turn(match, "flash_heal", _DEF_PASS)
-    assert results[0][1]["requested_healing"] == 47, results
+    assert results[0][1]["requested_healing"] == 30, results
     return True
 
 
