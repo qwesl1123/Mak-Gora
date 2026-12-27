@@ -298,6 +298,9 @@ commit and after each surviving turn, before action selection. Never advance it
 from a snapshot, a reconnect or an action. `modify_stat()` and the panel share
 one additive per-stack multiplier. Soul Harvest grants 10% Attack per stack.
 
+A periodic global damage passive with its own name sets `damage_name`, and its
+hit and immunity lines use that name instead of the item's.
+
 Use explicit `dice: None` for scaling alone. In the same periodic batch,
 dispatch ordinary items first, then commit all cycle finishers' effective
 damage, outgoing modifiers and Mindgames state before applying any of them.

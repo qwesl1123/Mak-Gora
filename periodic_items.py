@@ -415,6 +415,9 @@ def periodic_global_damage(
     item = ITEMS.get(activation.item_id, {})
     item_name = str(item.get("name") or activation.item_id)
 
+    # A named pulse is the source of its own hits, not the item that unleashed it.
+    damage_name = str(passive.get("damage_name") or item_name)
+
     # Target eligibility is fixed before the first packet of this activation.
     # A later committed activation creates its own fresh snapshot.
     target_snapshot = _periodic_global_targets(context)
@@ -446,7 +449,7 @@ def periodic_global_damage(
             target,
             outgoing_raw_damage,
             target.sid if is_player_target else target_label,
-            item_name,
+            damage_name,
             mindgames_flip_damage=offense.mindgames,
             damage_instances=[outgoing_raw_damage],
             school=school,
@@ -462,7 +465,7 @@ def periodic_global_damage(
             # full immunity and pet immunity need a handler-owned result line.
             if context.match.log.sequence == log_sequence_before_application:
                 context.match.log.append(
-                    f"{item_name} cannot harm {target_label}; the target is immune."
+                    f"{damage_name} cannot harm {target_label}; the target is immune."
                 )
             continue
 
@@ -471,7 +474,7 @@ def periodic_global_damage(
         converted_healing = int(target_damage.get("mindgames_healing", 0) or 0)
         total_hp_damage += hp_damage
         context.match.log.append(
-            f"{item_name} hits {target_label} for "
+            f"{damage_name} hits {target_label} for "
             f"{damage_phrase(hp_damage + absorbed + converted_healing, target_damage)}{target_damage.get('resource_cue', '')}."
             f"{_periodic_absorb_suffix(target_damage)}"
             f"{context.mindgames_flip_suffix(target_damage)}"
