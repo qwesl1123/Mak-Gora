@@ -2908,7 +2908,7 @@ def scenario_shaman_astral_shift_conversion() -> bool:
     shaman.res.hp = 40
     submit_turn(match, "astral_shift", _DEF_PASS)
     cast_turn = _turn_lines(match, 1)
-    assert any("can use Astral Shift!" in line for line in cast_turn), "Shaman should get Astral Shift can-use reminder when below 50% HP"
+    assert not any("can use Astral Shift!" in line for line in cast_turn), "The turn that casts Astral Shift should not announce it"
     assert shaman.res.hp >= 1, "Astral Shift should never reduce the caster below 1 HP"
     assert effects.absorb_total(shaman) >= 39, "Astral Shift should convert HP into absorb"
     assert effects.has_effect(shaman, "astral_shield"), "Astral Shift should apply Astral Shield"
@@ -2921,6 +2921,55 @@ def scenario_shaman_astral_shift_conversion() -> bool:
     blocked_turn = _turn_lines(blocked_match, 1)
     assert any("Astral Shift can only be used below 50% HP." in line for line in blocked_turn), "Astral Shift should be blocked at or above 50% HP with the correct fail message"
     assert not effects.has_effect(blocked_shaman, "astral_shield"), "Astral Shift should not apply shield when blocked by HP requirement"
+    return True
+
+
+def scenario_shaman_astral_shift_reminder_timing() -> bool:
+    def play(prepare, enemy_action=_DEF_PASS, shaman_action=_DEF_PASS):
+        """One turn from each seat. The reminder must agree with the action bar."""
+        outcomes = set()
+        for shaman_first in (True, False):
+            match = make_match(*(("shaman", "mage") if shaman_first else ("mage", "shaman")), seed=3)
+            sid, enemy_sid = match.players if shaman_first else reversed(match.players)
+            shaman = match.state[sid]
+            match.state[enemy_sid].stats["acc"] = 999
+            prepare(shaman)
+            actions = (shaman_action, enemy_action)
+            submit_turn(match, *(actions if shaman_first else reversed(actions)))
+            lines = _turn_lines(match, 1)
+            reminder = f"{participant_ref(sid)} can use Astral Shift!"
+            shown = reminder in lines
+            if shown:
+                assert lines[-1] == reminder and lines.count(reminder) == 1, lines
+            # An ended duel has no action bar.
+            button = SOCKETS.snapshot_for(match, sid)["ability_buttons"].get("astral_shift", {})
+            assert shown == button.get("usable", False), (lines, button)
+            outcomes.add(shown)
+        assert len(outcomes) == 1, "The reminder should not depend on the seat"
+        return outcomes.pop()
+
+    def health(value, **resources):
+        def prepare(shaman):
+            shaman.res.hp_max, shaman.res.hp = 100, value
+            for name, amount in resources.items():
+                setattr(shaman.res, name, amount)
+        return prepare
+
+    def cooling(turns):
+        def prepare(shaman):
+            health(40)(shaman)
+            shaman.cooldowns["astral_shift"] = [turns]
+        return prepare
+
+    assert play(health(50), "fireball"), "The hit that drops the Shaman below 50% should announce it that same turn"
+    assert play(health(40)), "It should repeat while Astral Shift stays usable"
+    assert not play(health(50)), "Exactly 50% HP is not low enough"
+    assert not play(health(49), shaman_action="healing_stream"), "Healing back to 50% should withdraw it"
+    assert not play(health(40, mp=0)), "It needs the mana"
+    assert play(cooling(1)) and not play(cooling(2)), "It should return on the turn the cooldown ends"
+    assert not play(health(40), "ring_of_ice"), "A Shaman who cannot act next turn should not get it"
+    # The seeded Fireball deals exactly 8. The harness rejects overkill.
+    assert not play(health(8), "fireball"), "A defeated Shaman should not get it"
     return True
 
 

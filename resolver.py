@@ -2679,22 +2679,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     match.log.append(f"Turn {match.turn + 1}")
     reminder_logs: list[str] = []
     pre_action_logs: list[str] = []
-    astral_shift_ability = ABILITIES.get("astral_shift", {})
-    for sid in (sids[0], sids[1]):
-        ps = match.state[sid]
-        if (ps.build.class_id or "").strip().lower() != "shaman":
-            continue
-        if ps.res.hp <= 0:
-            continue
-        if ps.res.hp / max(1, ps.res.hp_max) >= 0.5:
-            continue
-        if is_on_cooldown(ps, "astral_shift", astral_shift_ability):
-            continue
-        if cannot_act(ps):
-            continue
-        can_pay, _ = can_pay_costs(ps, astral_shift_ability.get("cost", {}))
-        if can_pay:
-            reminder_logs.append(f"{participant_ref(sid)} can use Astral Shift!")
 
     def break_on_damage_effect_name(effect: Dict[str, Any]) -> str:
         source_ability_name = effect.get("source_ability_name")
@@ -5457,6 +5441,16 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     p1_alive = end_of_turn_result.p1_alive
     p2_alive = end_of_turn_result.p2_alive
     both_alive = end_of_turn_result.both_alive
+
+    # Like the other HP reminders, this is about the next action. Checking before
+    # the hits land would announce it only once that action is already chosen.
+    if both_alive:
+        for sid, opponent_sid in ((sids[0], sids[1]), (sids[1], sids[0])):
+            ps = match.state[sid]
+            if cannot_act(ps):
+                continue
+            if ability_selection_error(ps, match.state[opponent_sid], "astral_shift", private=False) is None:
+                match.log.append(f"{participant_ref(sid)} can use Astral Shift!")
 
     execute_ability = ABILITIES.get("execute", {})
     execute_threshold = execute_ability.get("requires_target_hp_below")
