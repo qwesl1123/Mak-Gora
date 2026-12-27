@@ -470,13 +470,9 @@ def periodic_global_damage(
         absorbed = int(target_damage.get("absorbed", 0) or 0)
         converted_healing = int(target_damage.get("mindgames_healing", 0) or 0)
         total_hp_damage += hp_damage
-        phrase = damage_phrase(
-            hp_damage + absorbed + converted_healing, target_damage,
-            full_phrase=passive.get("color_full_damage", False),
-        )
         context.match.log.append(
             f"{item_name} hits {target_label} for "
-            f"{phrase}{target_damage.get('resource_cue', '')}."
+            f"{damage_phrase(hp_damage + absorbed + converted_healing, target_damage)}{target_damage.get('resource_cue', '')}."
             f"{_periodic_absorb_suffix(target_damage)}"
             f"{context.mindgames_flip_suffix(target_damage)}"
         )

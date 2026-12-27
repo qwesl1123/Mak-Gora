@@ -730,8 +730,10 @@ function testResourcePlayback(timers) {
       const length = Array.from(logDiv.lastElementChild.textContent).length;
       if (name === "shadowmourne") {
         const damage = logDiv.lastElementChild.querySelector(".log-damage");
-        if (damage) check(damage.nextSibling?.textContent.startsWith("."),
-          "Chaos Bane punctuation must appear with its damage");
+        if (damage) check(damage.nextSibling?.nodeType === Node.TEXT_NODE &&
+          damage.nextSibling.textContent === " damage." &&
+          getComputedStyle(damage.parentElement).color === getComputedStyle(logDiv.lastElementChild).color,
+          "Chaos Bane must reveal the uncolored damage suffix and period with the hit");
       }
       const before = applied;
       for (const [row, cues] of Object.entries(turn.log_resources)) {
@@ -759,7 +761,7 @@ function testResourcePlayback(timers) {
       harvest(1, 22);
       const hit = logDiv.lastElementChild;
       const damage = hit.querySelector(".log-damage");
-      check(hit.querySelector(".fx_shadowmourne") && damage.textContent.endsWith(" Shadow damage") &&
+      check(hit.querySelector(".fx_shadowmourne") && /^\d+ Shadow$/.test(damage.textContent) &&
         getComputedStyle(damage).color === "rgb(128, 128, 255)" &&
         hit.textContent.endsWith("(3 absorbed by Ice Barrier)"), "Shadowmourne damage presentation");
     }

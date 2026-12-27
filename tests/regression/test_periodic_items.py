@@ -1593,10 +1593,11 @@ def scenario_chaos_bane_power_window_and_views() -> bool:
             line = lines[index]
             assert line.startswith(_SHADOWMOURNE_FX + " hits ")
             (start, end, school), = snap["log_damage"][index]
-            assert school == "shadow" and line[start:end] == "18 Shadow damage"
+            assert school == "shadow" and line[start:end] == "18 Shadow"
+            assert line[end:] == " damage."
             cue, = snap["log_resources"][index]
             assert cue["side"] == ("you" if target == viewer else "enemy")
-            assert cue["end"] == len(line[:end].replace(_SHADOWMOURNE_FX, "Shadowmourne"))
+            assert cue["end"] == len(line.removesuffix(".").replace(_SHADOWMOURNE_FX, "Shadowmourne"))
             assert cue["event"] == {"kind": "damage", "by": "shadow", "source": "shadowmourne"}
             assert cue["res"]["hp"] == target.res.hp
         recovered = SOCKETS._combat_log_payload(match, viewer.sid, after=0)
@@ -1683,8 +1684,8 @@ def scenario_chaos_bane_protection_and_mindgames() -> bool:
     snap = SOCKETS.snapshot_for(match, owner.sid)
     assert "immune" in snap["log"][-2]
     (start, end, _), = snap["log_damage"][len(snap["log"]) - 1]
-    assert snap["log"][-1][start:end] == f"{expected} Shadow damage"
-    assert snap["log"][-1][end:] == ". (5 absorbed by Barrier)"
+    assert snap["log"][-1][start:end] == f"{expected} Shadow"
+    assert snap["log"][-1][end:] == " damage. (5 absorbed by Barrier)"
 
     match, owner, caster = _fifth_turn("warrior", "priest")
     effects.apply_effect_by_id(owner, "mindgames", overrides={"source_sid": caster.sid})

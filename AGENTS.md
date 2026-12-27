@@ -951,10 +951,7 @@ Never infer priority from log text or reorder an already sequenced entry.
 Each `log_damage` range carries the start, exclusive end and school. Only
 critical components append a fourth field, `true`, from the resolved hit.
 Offsets count Unicode code points after viewer and equipment formatting.
-Keep the damage suffix outside the colored range unless an item explicitly
-requests `color_full_damage` (Chaos Bane). In that case use
-`damage_phrase(..., full_phrase=True)` to include the suffix in the same
-reveal. Absorption annotations always stay outside the range. Never infer critical
+Keep the damage suffix outside the colored range. Never infer critical
 hits from the amount, adjacent log text or another hit in the cast.
 
 Only animate the contiguous new suffix of a live resolved turn. Advance the

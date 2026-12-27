@@ -152,7 +152,6 @@ ITEMS = {
             "interval": 5,
             "first_trigger_turn": 5,
             "cycle_effect": "soul_harvest",
-            "color_full_damage": True,
             "respect_untargetable": True,
             "school": "magical",
             "subschool": "shadow",
