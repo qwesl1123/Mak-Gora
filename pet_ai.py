@@ -282,15 +282,20 @@ def _apply_effect_special(
         if on_champion_hit and not blocked_log:
             on_champion_hit(enemy.sid)
         # A hostile special shows before the actions it can deny, followed by
-        # one line for each champion or pet it landed on.
-        match.log.append(_pet_log(owner_sid, pet, action_text, blocked_log))
+        # one line for each champion or pet it landed on. The resolver holds
+        # these lines back until the turn's reminders are known.
+        _append_pet_log(match, _pet_log(owner_sid, pet, action_text, blocked_log), deferred_logs)
         for target, label in hits:
-            match.log.append(f"{pet.name}'s {special_data['hit_text']} {label}.{status_cue(target, effect_id)}")
+            _append_pet_log(
+                match, f"{pet.name}'s {special_data['hit_text']} {label}.{status_cue(target, effect_id)}", deferred_logs
+            )
             for ended_id in special_data.get("remove_effects", []):
                 if has_effect(target, ended_id):
                     remove_effect(target, ended_id)
                     ended_name = str(effect_template(ended_id).get("name") or ended_id).lower()
-                    match.log.append(f"{label}'s {ended_name} broken by {pet.name}.{status_cue(target, ended_id)}")
+                    _append_pet_log(
+                        match, f"{label}'s {ended_name} broken by {pet.name}.{status_cue(target, ended_id)}", deferred_logs
+                    )
     else:
         apply_effect_by_id(owner, effect_id, overrides=overrides or None)
         _append_pet_log(match, _pet_log(owner_sid, pet, action_text) + status_cue(owner, effect_id), deferred_logs)
@@ -311,13 +316,13 @@ def _spent_regardless(pet) -> bool:
     return 0 < int(special_data.get("charge_turns", 0) or 0) <= pet.special_charge
 
 
-def _charge_special(pet, owner_sid, match) -> bool:
+def _charge_special(pet, owner_sid, match, deferred_logs: list[str] | None = None) -> bool:
     """Spend one turn charging the pet's special. Return False once it is ready."""
     _special_id, special_data = _pet_special(pet)
     if pet.special_charge >= int(special_data.get("charge_turns", 0) or 0):
         return False
     pet.special_charge += 1
-    match.log.append(_pet_log(owner_sid, pet, str(special_data.get("charge_text") or "is charging")))
+    _append_pet_log(match, _pet_log(owner_sid, pet, str(special_data.get("charge_text") or "is charging")), deferred_logs)
     return True
 
 
@@ -841,7 +846,7 @@ def prepare_pet_pre_action_effects(
             # A pet that lost its charging turn (feared as it was summoned, for
             # example) charges here instead. That spends its action, so a
             # special never gains two turns of charge in one.
-            if not _special_locked(pet, special_data) and _charge_special(pet, owner_sid, match):
+            if not _special_locked(pet, special_data) and _charge_special(pet, owner_sid, match, deferred_logs):
                 pet.action_consumed = True
                 continue
 

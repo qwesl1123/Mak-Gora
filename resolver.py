@@ -1374,6 +1374,7 @@ class TurnResolutionContext:
     hp_pct_by_sid: dict[str, float]
     immediate_contexts: dict[str, dict[str, Any]] = field(default_factory=dict)
     start_of_turn_cant_act: dict[str, bool] = field(default_factory=dict)
+    opening_pet_logs: list[str] = field(default_factory=list)
     deferred_pet_pre_action_logs: list[str] = field(default_factory=list)
     committed_action_sids: set[str] = field(default_factory=set)
     committed_action_protected_effect_ids: dict[str, set[str]] = field(default_factory=dict)
@@ -2674,6 +2675,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         submitted_actions={sids[0]: a1, sids[1]: a2},
     )
     match.log.append(f"Turn {match.turn + 1}")
+    reminder_logs: list[str] = []
     pre_action_logs: list[str] = []
     astral_shift_ability = ABILITIES.get("astral_shift", {})
     for sid in (sids[0], sids[1]):
@@ -2690,7 +2692,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             continue
         can_pay, _ = can_pay_costs(ps, astral_shift_ability.get("cost", {}))
         if can_pay:
-            pre_action_logs.append(f"{participant_ref(sid)} can use Astral Shift!")
+            reminder_logs.append(f"{participant_ref(sid)} can use Astral Shift!")
 
     def break_on_damage_effect_name(effect: Dict[str, Any]) -> str:
         source_ability_name = effect.get("source_ability_name")
@@ -4303,7 +4305,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     # open the turn. Deny whoever they hold right away, like a champion who
     # started the turn crowd controlled, so that no dodge, pet command or crowd
     # control of their own still counts.
-    turn_ctx.deferred_pet_pre_action_logs = prepare_pet_pre_action_effects(
+    turn_ctx.opening_pet_logs = prepare_pet_pre_action_effects(
         match, turn_ctx.rng, "enemies", on_champion_hit=deny_held_champion
     )
     for sid in sids:
@@ -4311,7 +4313,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         pet_command = None if ctx.get("resolved") else ctx["ability"].get("pet_command")
         if pet_command:
             match.state[sid].pending_pet_command = pet_command
-    turn_ctx.deferred_pet_pre_action_logs += prepare_pet_pre_action_effects(match, turn_ctx.rng, "owner")
+    turn_ctx.deferred_pet_pre_action_logs = prepare_pet_pre_action_effects(match, turn_ctx.rng, "owner")
     turn_ctx.stealth_targeting = {sid: is_stealthed(turn_ctx.match.state[sid]) for sid in sids}
 
     # Resolution layer: pre_resolution_protection
@@ -5161,10 +5163,14 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
     source_name_1 = ABILITIES.get(result1.get("ability_id", ""), {}).get("name", "attack")
     source_name_2 = ABILITIES.get(result2.get("ability_id", ""), {}).get("name", "attack")
-    # Only proc reminders belong directly under the header, in player order.
+    # Only reminders belong directly under the header, in player order. Pet
+    # specials aimed at the enemy, such as the Capacitor Totem's discharge, come
+    # next. They resolved first, but the actions decide which procs there are.
     # Pre-action interceptions still precede the hits they redirect.
     match.log.extend(result1.get("pre_logs", []))
     match.log.extend(result2.get("pre_logs", []))
+    match.log.extend(reminder_logs)
+    match.log.extend(turn_ctx.opening_pet_logs)
     match.log.extend(pre_action_logs)
     match.log.extend(turn_ctx.deferred_pet_pre_action_logs)
     dealt1_data = (

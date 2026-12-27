@@ -1526,7 +1526,9 @@ def scenario_capacitor_totem_lands_before_every_action() -> bool:
 
                 lines = act("healing_stream", ability_id)
                 goes_off = ability_id in blocks
-                assert lines[0].startswith(f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges!"), f"{case}: {lines}"
+                # Only reminders come before it, such as Astral Shift at low health.
+                opening = next(line for line in lines if not line.endswith(" can use Astral Shift!"))
+                assert opening.startswith(f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges!"), f"{case}: {lines}"
                 assert _has_effect(champion, "capacitor_totem_stun") is not goes_off, case
                 denied = f"{participant_ref(champion.sid)} tries to use {ability['name']} but is stunned and cannot act."
                 assert (denied in lines) is not goes_off, f"{case}: {lines}"
@@ -1624,6 +1626,47 @@ def scenario_capacitor_totem_names_each_target() -> bool:
             f"{first}'s Capacitor Totem discharges!", f"Capacitor Totem's Discharge stuns {second}.",
             f"Capacitor Totem's Discharge stuns {second}'s Capacitor Totem.",
         ]
+    return True
+
+
+def scenario_reminders_stay_above_the_capacitor_totem() -> bool:
+    for shaman_first in (True, False):
+        # Reminders open the turn, then the discharge, then the actions. A
+        # Shaman below half health gets the Astral Shift reminder up there too.
+        for low_health in (False, True):
+            match, shaman, priest, act = _charged_totem("priest", shaman_first)
+            shaman.stats["acc"] = 1000
+            if low_health:
+                shaman.res.hp = shaman.res.hp_max // 3
+            with patch.dict(ABILITIES["flame_shock"], {"on_hit_effects": [
+                {**entry, "chance": 1.0} for entry in ABILITIES["flame_shock"]["on_hit_effects"]
+            ]}):
+                lines = act("flame_shock", "mind_blast")
+            caster, victim = participant_ref(shaman.sid), participant_ref(priest.sid)
+            reminders = {f"{caster} has Lava Surge!", f"{caster} has Flame Dance!"}
+            if low_health:
+                reminders.add(f"{caster} can use Astral Shift!")
+            count = len(reminders)
+            assert set(lines[:count]) == reminders, lines
+            assert lines[count:count + 2] == [
+                f"{caster}'s Capacitor Totem discharges!",
+                f"Capacitor Totem's Discharge stuns {victim}.",
+            ], lines
+            assert f"{victim} tries to use Mind Blast but is stunned and cannot act." in lines[count + 2:], lines
+            # Each status still changes with the line that says so.
+            snap = SOCKETS.snapshot_for(match, priest.sid)
+            start = snap["log"].index("Turn 2") + 1
+            assert start + count + 1 in snap["log_status"], snap["log_status"]
+
+        # The Execute reminder stays at the very bottom.
+        match, shaman, warrior, act = _charged_totem("warrior", shaman_first)
+        shaman.res.hp = max(1, shaman.res.hp_max // 10)
+        warrior.res.rage = warrior.res.rage_max
+        effects.apply_effect_by_id(warrior, "divine_shield", overrides={"duration": 3})
+        lines = act(_DEF_PASS, _DEF_PASS)
+        assert lines[0] == f"{participant_ref(shaman.sid)} can use Astral Shift!", lines
+        assert lines[1].startswith(f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges!"), lines
+        assert lines[-1] == f"{participant_ref(warrior.sid)} Can Use Execute!", lines
     return True
 
 
