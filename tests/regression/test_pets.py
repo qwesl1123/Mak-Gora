@@ -1526,9 +1526,7 @@ def scenario_capacitor_totem_lands_before_every_action() -> bool:
 
                 lines = act("healing_stream", ability_id)
                 goes_off = ability_id in blocks
-                # Only reminders come before it, such as Astral Shift at low health.
-                opening = next(line for line in lines if not line.endswith(" can use Astral Shift!"))
-                assert opening.startswith(f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges!"), f"{case}: {lines}"
+                assert lines[0].startswith(f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges!"), f"{case}: {lines}"
                 assert _has_effect(champion, "capacitor_totem_stun") is not goes_off, case
                 denied = f"{participant_ref(champion.sid)} tries to use {ability['name']} but is stunned and cannot act."
                 assert (denied in lines) is not goes_off, f"{case}: {lines}"
@@ -1697,8 +1695,8 @@ def scenario_totems_are_immune_to_crowd_control() -> bool:
 
 def scenario_reminders_stay_above_the_capacitor_totem() -> bool:
     for shaman_first in (True, False):
-        # Reminders open the turn, then the discharge, then the actions. A
-        # Shaman below half health gets the Astral Shift reminder up there too.
+        # Procs open the turn, then the discharge, then the actions. A Shaman
+        # below half health gets the Astral Shift reminder at the very bottom.
         for low_health in (False, True):
             match, shaman, priest, act = _charged_totem("priest", shaman_first)
             shaman.stats["acc"] = 1000
@@ -1710,8 +1708,7 @@ def scenario_reminders_stay_above_the_capacitor_totem() -> bool:
                 lines = act("flame_shock", "mind_blast")
             caster, victim = participant_ref(shaman.sid), participant_ref(priest.sid)
             reminders = {f"{caster} has Lava Surge!", f"{caster} has Flame Dance!"}
-            if low_health:
-                reminders.add(f"{caster} can use Astral Shift!")
+            assert (lines[-1] == f"{caster} can use Astral Shift!") is low_health, lines
             count = len(reminders)
             assert set(lines[:count]) == reminders, lines
             assert lines[count:count + 2] == [
@@ -1724,15 +1721,17 @@ def scenario_reminders_stay_above_the_capacitor_totem() -> bool:
             start = snap["log"].index("Turn 2") + 1
             assert start + count + 1 in snap["log_status"], snap["log_status"]
 
-        # The Execute reminder stays at the very bottom.
+        # Both health reminders stay at the very bottom.
         match, shaman, warrior, act = _charged_totem("warrior", shaman_first)
         shaman.res.hp = max(1, shaman.res.hp_max // 10)
         warrior.res.rage = warrior.res.rage_max
         effects.apply_effect_by_id(warrior, "divine_shield", overrides={"duration": 3})
         lines = act(_DEF_PASS, _DEF_PASS)
-        assert lines[0] == f"{participant_ref(shaman.sid)} can use Astral Shift!", lines
-        assert lines[1].startswith(f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges!"), lines
-        assert lines[-1] == f"{participant_ref(warrior.sid)} Can Use Execute!", lines
+        assert lines[0].startswith(f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges!"), lines
+        assert lines[-2:] == [
+            f"{participant_ref(shaman.sid)} can use Astral Shift!",
+            f"{participant_ref(warrior.sid)} Can Use Execute!",
+        ], lines
     return True
 
 

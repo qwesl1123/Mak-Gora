@@ -353,10 +353,9 @@ def scenario_proc_reminders_before_actions_and_damage() -> bool:
     for match, actions, hunter, shaman in _both_player_orders(("hunter", "wildfire_bomb"), ("shaman", "pass_turn")):
         shaman.res.hp = 30
         submit_turn(match, *actions)
-        assert match.log[1:3] == [
-            f"{participant_ref(hunter.sid)} has Arcane Surge!",
-            f"{participant_ref(shaman.sid)} can use Astral Shift!",
-        ]
+        # The proc opens the turn. The health reminder waits for the final HP.
+        assert match.log[1] == f"{participant_ref(hunter.sid)} has Arcane Surge!"
+        assert match.log[-1] == f"{participant_ref(shaman.sid)} can use Astral Shift!"
 
     for match, actions, mage, hunter in _both_player_orders(("mage", "fire_blast"), ("hunter", "call_boar"), seed=5):
         hunter.hunter_pet_memory["barrens_boar"] = {"hp": 30, "rage": 10}

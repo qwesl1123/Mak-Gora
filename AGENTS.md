@@ -941,9 +941,11 @@ position. Never serialize the internal log directly.
 Keep resolution, queued damage, attached DoT rolls and RNG in their existing
 order. Before appending to the bounded log, stably order completed action
 lines by submitted ability and effect metadata, including denied attempts.
-Place proc and Astral Shift reminders directly under the turn header, in player
-order. The lines of a pet special aimed at `enemies` come next, above every
-action. The Execute and Shadow Word: Death reminders stay at the end of the turn.
+Place proc reminders directly under the turn header, in player order. The lines
+of a pet special aimed at `enemies` come next, above every action. The Astral
+Shift, Execute and Shadow Word: Death reminders depend on HP. Check them after
+the end-of-turn stage and keep them at the end of the turn, so that they appear
+before the next action is chosen.
 Among actions, show crowd control first, then Blink, protection and immediate forced misses,
 then ordinary actions including heals. A dodge that stops a same-turn debuff
 comes before it. On-hit forced misses leave committed attacks in player order.
