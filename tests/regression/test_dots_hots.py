@@ -83,6 +83,50 @@ def scenario_mass_dispel_removes_same_turn_wildfire_burn() -> bool:
     return True
 
 
+def scenario_fully_absorbed_hits_still_apply_attached_dots() -> bool:
+    """A shield that takes the whole hit doesn't stop the bleed or burn behind it."""
+    bleed_line = "Dragon Roar applies bleed on"
+    # The reported turn, with the Warrior as player 1 and as player 2.
+    for warrior_first in (True, False):
+        match = make_match(*(("warrior", "warlock") if warrior_first else ("warlock", "warrior")), seed=123)
+        warrior, warlock = _player_states(match) if warrior_first else reversed(_player_states(match))
+        warrior.stats["atk"] = 10
+        warrior.res.rage = warrior.res.rage_max
+        actions = ("dragon_roar", "dark_pact") if warrior_first else ("dark_pact", "dragon_roar")
+        submit_turn(match, *actions)
+        turn = _turn_lines(match, 1)
+        assert any("Dragon Roar" in line and "absorbed by Dark Pact" in line for line in turn), "Setup: Dark Pact should absorb Dragon Roar"
+        assert match.combat_totals[warrior.sid]["damage"] == 0, "Setup: Dark Pact should absorb the whole turn"
+        assert _has_effect(warlock, "dragon_roar_bleed"), "A fully absorbed Dragon Roar should still apply its bleed"
+        assert sum(bleed_line in line for line in turn) == 1, "The bleed should be logged once"
+
+        # The bleed is a normal one: 4 ticks, the first on the turn of the cast.
+        for _ in range(4):
+            submit_turn(match, _DEF_PASS, _DEF_PASS)
+        ticks = [line for line in match.log if "from Dragon Roar Bleed" in line]
+        assert len(ticks) == 4, f"The bleed should tick 4 times, got {ticks}"
+        assert not _has_effect(warlock, "dragon_roar_bleed"), "The bleed should expire after its last tick"
+
+    # Every ability with an attached DoT shares the rule.
+    burn_match = make_match("hunter", "warrior", seed=123)
+    _, burned = _player_states(burn_match)
+    effects.add_absorb(burned, 500, source_name="Test Shield", effect_id="power_word_shield")
+    hp_before = burned.res.hp
+    submit_turn(burn_match, "wildfire_bomb", _DEF_PASS)
+    assert burned.res.hp == hp_before, "Setup: the shield should absorb the whole turn"
+    assert _has_effect(burned, "wildfire_burn"), "A fully absorbed Wildfire Bomb should still apply Wildfire Burn"
+
+    # Immunity is not absorption: the hit never lands and the shield is untouched.
+    immune_match = make_match("warrior", "warlock", seed=123)
+    warrior, warlock = _player_states(immune_match)
+    warrior.res.rage = warrior.res.rage_max
+    effects.add_absorb(warlock, 500, source_name="Test Shield", effect_id="power_word_shield")
+    submit_turn(immune_match, "dragon_roar", "unending_resolve")
+    assert effects.absorb_total(warlock) == 500, "Setup: an immune hit should not spend the shield"
+    assert not _has_effect(warlock, "dragon_roar_bleed"), "An immune Dragon Roar should not apply its bleed"
+    return True
+
+
 def scenario_mindgames_still_allows_direct_damage_dots() -> bool:
     dragon_match = make_match("warrior", "priest", seed=123)
     dragon_warrior, dragon_priest = dragon_match.players

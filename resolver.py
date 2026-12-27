@@ -5242,7 +5242,11 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         if not dot_data:
             return
         trigger_total = int(damage_data.get("hp_damage", 0) or 0) + int(damage_data.get("mindgames_healing", 0) or 0)
-        if trigger_total <= 0:
+        # A fully absorbed hit still landed, so its DoT applies. Immune and
+        # missed hits absorb nothing. A DoT sized by the damage dealt has
+        # nothing to work with there, so it still needs damage past the shield.
+        absorbed = 0 if dot_data.get("from_dealt_damage") else int(damage_data.get("absorbed", 0) or 0)
+        if trigger_total + absorbed <= 0:
             return
         target = damage_data["recipient"]
         if isinstance(target, PetState) and target.hp <= 0:

@@ -762,6 +762,7 @@ unless the object type is explicit and constrained.
 `ability["dot"]` describes a DoT, so never branch on a DoT's ID. `effects.apply_ability_dot()` puts it on a champion or pet and `effects.advance_dot_tick()` moves it by one turn:
 
 * An ability without direct damage is only its DoT. It rolls the tick from its own `dice` and `scaling`, or uses a flat `dot.tick_damage`. A DoT attached to a hit keeps its formula inside `dot`.
+* A DoT attached to a hit applies whenever that hit lands, also when a shield absorbs all of it or Mindgames turns it into healing. A miss or an immune hit applies nothing. `from_dealt_damage` still needs damage past the shield.
 * `skip_first_tick` starts the ticks on the next turn without losing one, and `log` replaces the "applies" text. `reject_if_active` on the ability refuses a recast while the DoT runs.
 * On the effect template, `tick_ramp` (`step`, `max`) raises every tick, `ignore_mitigation` skips all mitigation and `lifesteal_pct` heals the caster.
 
