@@ -3,6 +3,7 @@ const mountShadowmourneFx = (() => {
   "use strict";
   const { sin, cos, abs, min, max, pow, floor, PI } = Math,
     tau = 2 * PI;
+  const SLASH_SCALE = 2;
   const clamp = (x) => min(1, max(0, x));
   function smooth(a, b, x) {
     let v = clamp((x - a) / (b - a));
@@ -95,7 +96,7 @@ const mountShadowmourneFx = (() => {
       ink = surface(span, "sm-edge");
     const ctx = veil.getContext("2d"),
       g = ink.getContext("2d");
-    let smoke,
+    let blade, smoke,
       compact = false,
       last = 0,
       start = performance.now(),
@@ -133,6 +134,22 @@ const mountShadowmourneFx = (() => {
       ctx.globalCompositeOperation = "copy";
       stamp = -1e4;
       g.setTransform(ink.width / 800, 0, 0, ink.height / 320, ink.width / 2, ink.height / 2);
+      if (blade) sizeBlade();
+    }
+    // Only the active blade extends past the card and scrolling log bounds.
+    // Keep the idle smoke and motes on their original, smaller surfaces.
+    function sizeBlade() {
+      blade.style.width = parseFloat(ink.style.width) * SLASH_SCALE + "px";
+      blade.style.height = parseFloat(ink.style.height) * SLASH_SCALE + "px";
+      blade.width = ink.width * SLASH_SCALE;
+      blade.height = ink.height * SLASH_SCALE;
+      blade.getContext("2d").setTransform(blade.width / 800, 0, 0, blade.height / 320, blade.width / 2, blade.height / 2);
+    }
+    function releaseBlade() {
+      if (!blade) return;
+      blade.remove();
+      blade.width = 0;
+      blade = null;
     }
     function fog(destination, t, hit, wind) {
       const { data, width: W, height: H } = smoke.image;
@@ -272,10 +289,21 @@ const mountShadowmourneFx = (() => {
       }
       g.clearRect(-400, -160, 800, 320);
       motes(t, impact, wind);
-      for (const k of cuts) cut(k, (t - k.time) / 1.2);
+      if (!blade) return;
       cuts = cuts.filter((k) => t - k.time < 1.2);
+      if (!cuts.length) return releaseBlade();
+      const box = span.getBoundingClientRect();
+      blade.style.left = box.left + box.width / 2 + "px";
+      blade.style.top = box.top + box.height / 2 + "px";
+      const brush = blade.getContext("2d");
+      brush.clearRect(-400, -160, 800, 320);
+      for (const k of cuts) cut(brush, k, (t - k.time) / 1.2);
     }
     function slash() {
+      if (!blade) {
+        blade = surface(document.body, "sm-slash");
+        sizeBlade();
+      }
       const now = performance.now();
       direction = now - lastSlash < 800 ? -direction : 1;
       lastSlash = now;
@@ -320,7 +348,7 @@ const mountShadowmourneFx = (() => {
       const chips = Array.from({ length: 73 }, () => R() ** 4 * 1.8 - 0.25);
       return { dir, time, reach, rise, bend, bits, chips };
     }
-    function cut(k, f) {
+    function cut(g, k, f) {
       if (f < 0 || f >= 1) return;
       const { reach, rise, bend } = k;
       const X = (u) => reach * (2 * u - 1),
@@ -466,6 +494,7 @@ const mountShadowmourneFx = (() => {
         span.removeEventListener("keydown", key);
         // Release both backing stores for retained, offscreen history rows.
         cuts = [];
+        releaseBlade();
         ink.width = veil.width = 0;
         releaseSmoke(smoke);
         smoke = null;

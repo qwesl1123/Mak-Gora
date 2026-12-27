@@ -35,3 +35,9 @@
 .fx_shadowmourne .sm-edge {
   z-index: 1;
 }
+.sm-slash {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 30;
+}

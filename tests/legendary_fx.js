@@ -214,9 +214,8 @@
     check(watched.has(recovered), "Lost recovered Shadowmourne");
     visible(recovered, true);
     check(recovered.querySelectorAll("canvas").length === 2, "Recovered Dusk layers");
-    const idle = watchCuts(recovered);
     fire(frames, undefined, performance.now() + 460);
-    check(!idle.length, "Recovered FX replayed a slash");
+    check(!document.querySelector(".sm-slash"), "Recovered FX replayed a slash");
     visible(recovered, false);
     const hit = logDiv.children[496];
     check(hit.querySelector("[data-tip-pet]") && hit.querySelector(".fx") && !hit.querySelector("b") &&
@@ -313,9 +312,14 @@
       "Interrupted cast replaced FX, lost escaping or kept playing");
   }
 
-  // Dusk draws one horizontal reflection per blade. Motes scale both axes equally.
-  function watchCuts(span) {
-    const context = span.querySelector(".sm-edge").getContext("2d");
+  // Dusk draws one horizontal reflection per blade.
+  function watchCuts(edge) {
+    const blade = document.querySelector(".sm-slash");
+    check(blade.width === edge.width * 2 && blade.height === edge.height * 2 &&
+      Math.abs(blade.getBoundingClientRect().width - edge.getBoundingClientRect().width * 2) < 0.1 &&
+      Math.abs(blade.getBoundingClientRect().height - edge.getBoundingClientRect().height * 2) < 0.1,
+      "Expected a double-size Dusk slash");
+    const context = blade.getContext("2d");
     const scale = context.scale.bind(context);
     const directions = [];
     context.scale = (x, y) => {
@@ -337,7 +341,7 @@
 
     let clock = performance.now() + 100;
     Object.defineProperty(performance, "now", { value: () => clock, configurable: true });
-    const directions = watchCuts(span);
+    let directions = [];
     function draw(ms, expected) {
       clock += ms;
       directions.length = 0;
@@ -348,14 +352,18 @@
     draw(40, "");
     const idle = veil.toDataURL();
     span.click();
+    directions = watchCuts(edge);
     draw(270, "1");
-    const windup = edge.toDataURL();
+    const blade = document.querySelector(".sm-slash");
+    const windup = blade.toDataURL();
     draw(186, "1");
-    check(veil.toDataURL() !== idle && edge.toDataURL() !== windup, "Frozen Dusk canvas");
+    check(veil.toDataURL() !== idle && blade.toDataURL() !== windup, "Frozen Dusk canvas");
     span.click();
     draw(460, "1,-1");
     draw(1201, "");
+    check(!blade.isConnected && !blade.width, "Expired slash retained its surface");
     span.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    directions = watchCuts(edge);
     draw(100, "1");
     for (let n = 0; n < 6; n++) span.click();
     draw(300, "-1,1,-1,1");
@@ -470,7 +478,7 @@
         const stale = [...intervals.values(), ...frames.values(), ...delays.values()];
         visible(span, false);
         counts(0, 0, 0);
-        check(!listeners.size && [...span.querySelectorAll("canvas")].every(canvas => !canvas.width),
+        check(!listeners.size && !document.querySelector(".sm-slash") && [...span.querySelectorAll("canvas")].every(canvas => !canvas.width),
           "Suspended listener or canvas storage");
         visible(span, true);
         visible(span, true);
