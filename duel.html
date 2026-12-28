@@ -5254,7 +5254,7 @@
           // A status takes the place of the type, so rows keep their height.
           if (badges.length) {
             append(nameLine, "span", "pet-type pet-status", badges.map((badge) => badge.label).join(", "));
-          } else if (type && !name.endsWith(type)) { // "Capacitor Totem" already says what it is.
+          } else if (type) {
             append(nameLine, "span", "pet-type", type);
           }
 
