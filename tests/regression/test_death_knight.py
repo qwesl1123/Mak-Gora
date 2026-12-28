@@ -470,6 +470,48 @@ def scenario_lichborne_heals_for_half_of_the_damage_dealt() -> None:
                 assert heal(knight, lines) == (hp - enemy.res.hp) // 2, lines
             assert hp > enemy.res.hp, "Chaos Bane fires on turn 5"
 
+            # A pet counts for the HP it had left, also when a burst follows the hit that killed it.
+            for hp_left, spell in ((1, "blood_boil"), (3, "blood_boil"), (1, "apocalypse"), (8, "apocalypse")):
+                _, knight, enemy, turn = _duel(seat, "hunter")
+                knight.res.hp = 100
+                effects.apply_effect_by_id(knight, "lichborne")
+                boar = _guard_with_boar(enemy)
+                boar.hp, boar.stats["def"], boar.action_consumed = hp_left, 0, True
+                _infect(knight, boar)
+                lines = turn(spell)
+                assert not enemy.pets, lines
+                assert heal(knight, lines) == (500 - enemy.res.hp + hp_left) // 2, (spell, lines)
+
+
+def scenario_stolen_death_knight_defenses_refresh_and_never_stack() -> None:
+    """In a mirror match, a stolen Lichborne or Icebound Fortitude replaces the caster's own."""
+    steal = "dark_simulacrum"
+    with _fixed_rolls():
+        for seat in SEATS:
+            for ability_id in ("lichborne", "icebound_fortitude"):
+                for refused in (False, True):
+                    _, knight, enemy, turn = _duel(seat, "death_knight")
+                    knight.res.hp = 100
+                    _infect(knight, enemy, frost=9, blood=9)
+                    turn(steal, ability_id)
+                    assert effects.get_effect(knight, steal)["stolen_ability"] == ability_id
+                    turn(ability_id)
+                    own = effects.get_effect(knight, ability_id)["duration"]
+                    if refused:
+                        # A refused cast leaves the running copy as it was and keeps the stolen one.
+                        effects.apply_effect_by_id(knight, "cyclone", overrides={"duration": 1})
+                    lines = turn(steal)
+                    copies = [fx["duration"] for fx in knight.effects if fx["id"] == ability_id]
+                    if refused:
+                        assert effects.has_effect(knight, steal), lines
+                        assert copies == ([own - 1] if own > 1 else []), (ability_id, copies, lines)
+                        continue
+                    assert copies == [ABILITIES[ability_id]["self_effects"][0]["duration"] - 1], (ability_id, copies, lines)
+                    if ability_id == "lichborne":
+                        assert sum("HP" in line and "from Lichborne." in line for line in lines) == 1, lines
+                    else:
+                        assert effects.mitigate_damage(100, knight, "physical") == 80
+
 
 def scenario_raise_dead_and_the_ghoul() -> None:
     with _fixed_rolls():

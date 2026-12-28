@@ -5083,6 +5083,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     target, hp=actual_gained, event=healing_event(match.state[caster_sid], source_id="mindgames"))
             return flip_result
 
+        pet_hp_left = None if is_player_target else max(0, int(target.hp))
         instance_results, total_absorbed, total_remaining, total_breakdown = _apply_damage_application_stage(
             target,
             instance_values,
@@ -5092,7 +5093,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             critical_instances=critical_instances,
         )
         if source_kind != DAMAGE_SOURCE_PET and (target if is_player_target else match.state[target.owner_sid]) is not source:
-            source.damage_dealt_this_turn += total_remaining
+            # A dying pet only loses the HP it had left. A champion can go below zero and still be healed.
+            source.damage_dealt_this_turn += total_remaining if pet_hp_left is None else min(total_remaining, pet_hp_left)
         _resolve_target_post_damage_reactions_stage(
             target_entity=target,
             hp_damage=total_remaining,

@@ -503,7 +503,7 @@ Current load-bearing application behavior, pinned by regression tests; do not ch
 * Pet HP application (`pet.hp`) remains outside this player-only helper contract.
 * Do not add a universal healing pipeline, healing modifier stack, or entity-generic healing abstraction without a concrete mechanic that needs it. Overhealing is tracked only through the combat-total counters described below, not through a per-event ledger.
 
-An effect with `heal_damage_dealt_pct` heals its bearer once per turn for that share of `damage_dealt_this_turn`, rounded down. `apply_damage()` counts it there: all HP damage by the champion to the enemy and their pets, items and DoTs included, but not the damage of their own pets. The heal comes after the last damage of the turn and before cleanup and the winner check.
+An effect with `heal_damage_dealt_pct` heals its bearer once per turn for that share of `damage_dealt_this_turn`, rounded down. `apply_damage()` counts it there: all HP damage by the champion to the enemy and their pets, items and DoTs included, but not the damage of their own pets. A pet that dies counts for the HP it had left. The heal comes after the last damage of the turn and before cleanup and the winner check.
 
 A hit with `heal_recent_damage_pct` heals from the sum of the two most recently finished turns, rounded to the nearest HP. Record all champion HP damage at application, close the history after the last damage of the turn, and use the ordinary on-hit healing phase. This heal uses no critical roll.
 
