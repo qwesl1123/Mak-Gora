@@ -4574,6 +4574,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         for sid in sids
     }
 
+    steal_reminders: list[str] = []
+
     def steal_ability(actor: PlayerState, target: PlayerState, ability_id: str, ability: Dict[str, Any], line: str) -> str:
         """Hold a copy of what the target casts this turn, and return the finished cast line.
 
@@ -4592,6 +4594,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             "stolen_ability": cast["ability_id"], "stolen_name": name, "stolen_with": ability_id,
             "stolen_amount": amount,
         })
+        steal_reminders.append(f"{participant_ref(actor.sid)} stole {name}!")
         return continue_cast_line(line, ability, steal["log"].replace("{ability}", name)) + status_cue(actor, effect_id)
 
     def resolve_immediate_effects(actor_sid: str, target_sid: str, ctx: Dict[str, Any]) -> None:
@@ -5764,15 +5767,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             if ok:
                 match.log.append(f"{participant_ref(sid)} Shadow Word: Death Damage will be Doubled!")
 
-    # A stolen ability is announced on every turn that ends with it ready to cast.
+    # A stolen ability is announced once, at the end of the turn it was stolen.
     if both_alive:
-        for sid, opponent_sid in ((sids[0], sids[1]), (sids[1], sids[0])):
-            ps = match.state[sid]
-            stolen = next((effect for effect in ps.effects if effect.get("stolen_ability")), None)
-            if stolen and not cannot_act(ps) and action_submission_error(
-                ps, match.state[opponent_sid], stolen["stolen_with"]
-            ) is None:
-                match.log.append(f"{participant_ref(sid)} stole {stolen['stolen_name']}!")
+        match.log.extend(steal_reminders)
 
     # Astral Shift closes the turn, after any other next-turn reminders.
     if both_alive:

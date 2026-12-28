@@ -580,9 +580,9 @@ def scenario_dark_simulacrum_steals_one_cast() -> None:
                 "name": "Dark Simulacrum", "duration": 4,
                 "description": "Able to cast the stolen Fireball once for free."}]
             knight.res.runic_power = 0
-            # It stays ready for four turns, with a reminder for as long as it is.
+            # It stays ready for four turns. The reminder came only once.
             for left in (3, 2, 1):
-                assert turn(PASS) == [f"{me} stole Fireball!"] and button(match, knight) == ready, left
+                assert turn(PASS) == [] and button(match, knight) == ready, left
             # Typing its name works too. 4 Intellect * 0.4 + 2 is 3 damage, and no Hot Streak.
             assert resolver.submit_action(match, knight.sid, {"ability_id": "fireball"})
             assert SOCKETS.snapshot_for(match, knight.sid)["your_action"] == steal
@@ -609,7 +609,7 @@ def scenario_dark_simulacrum_steals_one_cast() -> None:
                 assert not effects.has_effect(knight, steal) and knight.res.runic_power == 100 and not knight.cooldowns
 
             # One that can't stop it is stolen. A stolen cast that is denied is not
-            # lost, and a stunned Death Knight gets no reminder.
+            # lost.
             match, knight, enemy, turn = _duel(seat, "paladin")
             me, _ = _names(knight, enemy)
             effects.apply_effect_by_id(knight, "icebound_fortitude")
