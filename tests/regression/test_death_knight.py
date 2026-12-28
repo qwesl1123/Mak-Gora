@@ -704,6 +704,11 @@ def scenario_death_knight_codex() -> None:
         "Dark Transformation": ("monstrosity", "HP: 40 | Attack: 8 | Intellect: 0 | Defence: 8"),
         "Summon Gargoyle": ("gargoyle", "HP: 50 | Attack: 8 | Intellect: 2 | Defence: 8"),
     }
+    plagues = {
+        "Howling Blast": "Frost Fever: [Attack (0.3x) + d2] Frost damage per turn for 6 turns.",
+        "Blood Boil": "Blood Plague: [Attack (0.2x) + d2] Shadow damage per turn for 6 turns.",
+    }
+    texts = {}
     for ability_id, (cost, cooldown, school, subschool, scale, _) in TABLE.items():
         name = ABILITIES[ability_id]["name"]
         kind = f" | Type: {(subschool or school).title()}" if scale else ""
@@ -719,11 +724,15 @@ def scenario_death_knight_codex() -> None:
             assert re.search(rf'"{pet.lower()}": +"var\(--death_knight-color\)"', html)
             assert f'"{name}": "{pet}"' in html
             assert PETS[template]["display"]["color"] == CLASSES["death_knight"]["color"]
-        assert cards[name][:-1] == rows, (name, cards[name])
-    texts = {name: rows[-1] for name, rows in cards.items()}
-    assert texts["Asphyxiate"] == "Stuns the enemy for 2 turns with Shadow magic, so Cloak of Shadows blocks it."
+        texts[name] = cards[name][len(rows):]
+        assert cards[name][:len(rows)] == rows and len(texts[name]) == 1 + (name in plagues), (name, cards[name])
+    for name, line in plagues.items():
+        # Each disease has a line of its own under the hit.
+        assert texts[name][1] == line and line.split(":")[0] + "." in texts[name][0], texts[name]
+    texts = {name: rows[0] for name, rows in texts.items()}
+    assert texts["Asphyxiate"] == "Stuns the enemy for 2 turns with Shadow magic."
     assert "heals you for 40% of the HP you lost in the last 2 turns. The current turn does not count." in texts["Death Strike"]
-    assert "Take 20% less damage and be immune to stuns for 3 turns." in texts["Icebound Fortitude"]
+    assert texts["Icebound Fortitude"] == "Take 20% less damage and be immune to stuns for 3 turns."
 
     icons = {
         "Physical": {"Runic Strike", "Death Strike"},
@@ -741,7 +750,7 @@ def scenario_death_knight_codex() -> None:
         "Also dispels your magical DoTs and diseases (does not remove physical bleeds/poisons).",
         "dispel all magical DoTs and diseases (physical bleeds/poisons remain).",
         "dispels magical DoTs and diseases on cast.",
-        "dispels all beneficial magical effects on the enemy. Diseases are not removed.",
+        "dispels all beneficial magical effects on the enemy. Diseases and poisons are not removed.",
         "Diseases deal magical damage but are a type of their own: Ice Block, Cloak of Shadows and Divine Shield "
         "remove them, Mass Dispel does not.",
     ):

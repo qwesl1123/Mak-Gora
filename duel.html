@@ -3133,7 +3133,7 @@
             <h4>Mass Dispel</h4>
             <p><span class="stat">Cost: 8 Mana</span> | <span class="stat">Cooldown: 20</span></p>
             <p><span class="stat">Command: <span class="kbd">mass_dispel</span></span></p>
-            <p>Dispels all negative magical effects on self, and dispels all beneficial magical effects on the enemy. Diseases are not removed.</p>
+            <p>Dispels all negative magical effects on self, and dispels all beneficial magical effects on the enemy. Diseases and poisons are not removed.</p>
           </div>
           <div class="doc-item">
             <h4>Shadow Word: Death</h4>
@@ -3293,10 +3293,6 @@
             <p>For 3 turns, grants an end-of-turn absorb shield each turn: [Intellect (0.3x) + d4].</p>
           </div>
           <div class="doc-item">
-            <h4>Ancestral Knowledge (Passive)</h4>
-            <p>At the end of each turn, if you have absorb, restore 3% of max HP and permanently gain +3% Intellect (minimum +1).</p>
-          </div>
-          <div class="doc-item">
             <h4>Astral Shift</h4>
             <p><span class="stat">Cost: 20 Mana</span> | <span class="stat">Cooldown: 15</span></p>
             <p><span class="stat">Command: <span class="kbd">astral_shift</span></span></p>
@@ -3320,6 +3316,10 @@
             <p><span class="stat">Command: <span class="kbd">astral_explosion</span></span></p>
             <p>Consumes all absorb shield and splits that total as Arcane damage across enemy pets only.</p>
           </div>
+          <div class="doc-item">
+            <h4>Ancestral Knowledge (Passive)</h4>
+            <p>At the end of each turn, if you have absorb, restore 3% of max HP and permanently gain +3% Intellect (minimum +1).</p>
+          </div>
         </div>
 
         {{ class_heading("death_knight") }}
@@ -3328,13 +3328,15 @@
             <h4>Howling Blast</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Type: Frost</span> | <span class="stat">Cooldown: 3</span></p>
             <p><span class="stat">Command: <span class="kbd">howling_blast</span></span></p>
-            <p>Deals [Attack (0.5x) + d4] Frost damage, generates 15 Runic Power and infects the target with Frost Fever: [Attack (0.3x) + d2] Frost damage per turn for 6 turns. Refreshes, no stacking.</p>
+            <p>Deals [Attack (0.5x) + d4] Frost damage, generates 15 Runic Power and infects the target with Frost Fever.</p>
+            <p><span class="stat">Frost Fever:</span> [Attack (0.3x) + d2] Frost damage per turn for 6 turns.</p>
           </div>
           <div class="doc-item">
             <h4>Blood Boil</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Type: Shadow</span> | <span class="stat">Cooldown: 5</span></p>
             <p><span class="stat">Command: <span class="kbd">blood_boil</span></span></p>
-            <p>Deals [Attack (0.4x) + d4] Shadow damage to the enemy, their pets and totems, and infects each one hit with Blood Plague: [Attack (0.2x) + d2] Shadow damage per turn for 6 turns. Refreshes, no stacking. Generates Runic Power equal to the damage dealt, shields included.</p>
+            <p>Deals [Attack (0.4x) + d4] Shadow damage to the enemy, their pets and totems, generates Runic Power equal to the damage dealt, shields included, and infects each one hit with Blood Plague.</p>
+            <p><span class="stat">Blood Plague:</span> [Attack (0.2x) + d2] Shadow damage per turn for 6 turns.</p>
           </div>
           <div class="doc-item">
             <h4>Runic Strike</h4>
@@ -3346,13 +3348,13 @@
             <h4>Asphyxiate</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 10</span></p>
             <p><span class="stat">Command: <span class="kbd">asphyxiate</span></span></p>
-            <p>Stuns the enemy for 2 turns with Shadow magic, so Cloak of Shadows blocks it.</p>
+            <p>Stuns the enemy for 2 turns with Shadow magic.</p>
           </div>
           <div class="doc-item">
             <h4>Icebound Fortitude</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 18</span></p>
             <p><span class="stat">Command: <span class="kbd">icebound_fortitude</span></span></p>
-            <p>Take 20% less damage and be immune to stuns for 3 turns. Can cast while stunned, and ends the stun. Does not stop fear, freezes or Cyclone.</p>
+            <p>Take 20% less damage and be immune to stuns for 3 turns.</p>
           </div>
           <div class="doc-item">
             <h4>Raise Dead</h4>
@@ -3372,7 +3374,7 @@
             <h4>Apocalypse</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Type: Shadow</span> | <span class="stat">Cooldown: 15</span></p>
             <p><span class="stat">Command: <span class="kbd">apocalypse</span></span></p>
-            <p>Deals [Attack (0.7x) + d6] Shadow damage and bursts Frost Fever and Blood Plague on the target, dealing all their remaining damage at once. Generates Runic Power equal to all the damage dealt, shields included.</p>
+            <p>Deals [Attack (0.7x) + d6] Shadow damage and bursts Frost Fever and Blood Plague on the target, dealing all their remaining damage at once. Generates Runic Power equal to all the damage dealt.</p>
           </div>
           <div class="doc-item">
             <h4>Death Coil</h4>
