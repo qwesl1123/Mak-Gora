@@ -594,7 +594,7 @@ def scenario_demonic_circle_teleport_uses_exact_log_tooltip() -> bool:
         "The existing pet-tooltip fallback must remain present"
     assert "line.innerHTML = stampPetTips(stampAbilityTips(renderDamageLine(msg, ranges)));" in duel_html_text, \
         "Ability and pet tooltip stamping order must remain unchanged"
-    assert 'const PET_NAMES = new Set(["Frostsaber", "Emerald Serpent", "Barrens Boar", "Imp", "Mana Tide Totem", "Capacitor Totem"]);' in duel_html_text, \
+    assert 'const PET_NAMES = new Set(["Frostsaber", "Emerald Serpent", "Barrens Boar", "Imp", "Mana Tide Totem", "Capacitor Totem", "Spirit Link Totem"]);' in duel_html_text, \
         "Companion and totem tooltip fallback names must remain unchanged"
     assert {"Penance", "Penance (Self)", "Call Frostsaber", "Call Emerald Serpent", "Call Barrens Boar"} <= {
         a["name"] for a in ABILITIES.values() if a.get("classes")

@@ -24,6 +24,7 @@ from .effects import (
     resource_cue,
     status_cue,
     apply_player_healing,
+    apply_player_hp_sacrifice,
     grant_player_resource,
 )
 
@@ -740,6 +741,45 @@ def _run_pet_special(
             return
 
 
+def _run_nothing(*_args):
+    """A pet that does nothing in the pet phase."""
+
+
+def balance_linked_hp(match) -> None:
+    """Share HP evenly between each linked pet and its owner, after the turn's last damage and healing.
+
+    An exact exchange: no roll, shield, modifier or reaction takes part, and the sum of both HP
+    never changes. A champion at 0 HP or below is not saved.
+    """
+    for sid in match.players:
+        owner = match.state[sid]
+        for pet_id in sorted(owner.pets):
+            pet = owner.pets[pet_id]
+            if PETS.get(pet.template_id, {}).get("behavior_id") != "links_owner_hp" or pet.hp <= 0:
+                continue
+            if owner.res.hp <= 0 or has_flag(owner, "cycloned"):
+                continue
+            total = owner.res.hp + pet.hp
+            share = min(owner.res.hp_max, total - min(pet.hp_max, total // 2))
+            moved = share - owner.res.hp
+            if not moved:
+                continue
+            # The page moves both bars at this one cue, just before the number.
+            event = healing_event(owner)
+            event["link"] = {"id": pet.id, "name": pet.name, "hp": [pet.hp, pet.hp - moved], "hp_max": pet.hp_max}
+            champion = participant_ref(sid)
+            pet.hp -= moved
+            if moved > 0:
+                gained = apply_player_healing(owner, moved)
+                combat_totals_entry(match.combat_totals, sid)["pet_healing"] += gained
+                cue = resource_cue(owner, hp=gained, event=event)
+                match.log.append(f"{pet.name} transfers{cue} {gained} HP to {champion}.")
+            else:
+                paid = apply_player_hp_sacrifice(owner, -moved, minimum_hp_remaining=1)
+                cue = resource_cue(owner, hp=-paid, event=event)
+                match.log.append(f"{champion} transfers{cue} {paid} HP to {pet.name}.")
+
+
 # A runner whose attack also heals returns the healing for run_pet_phase() to apply.
 BEHAVIOR_RUNNERS: dict[str, Callable] = {
     "imp_firebolt": _run_imp_firebolt,
@@ -747,6 +787,7 @@ BEHAVIOR_RUNNERS: dict[str, Callable] = {
     "hunter_basic_plus_special": _run_hunter_basic_plus_special,
     "mana_tide_totem_regen": _run_mana_tide_totem_regen,
     "charge_special": _run_charge_special,
+    "links_owner_hp": _run_nothing,
 }
 
 

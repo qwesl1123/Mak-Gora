@@ -1,0 +1,9 @@
+/* The canvas of the link between a totem and its owner. duel-spirit-link.js draws on it. */
+.spirit-link { position: absolute; z-index: 30; max-width: none; pointer-events: none; }
+
+/* An effect on a pet's bar stays in its row, or the pet box would get a scroll bar. */
+.pet-row { contain: paint; }
+
+/* Both numbers light up together when they are the same. */
+.link-bar .bar-text { transition: color .3s ease, text-shadow .25s ease; }
+.link-even .bar-text { color: #bdf6ff; transition-duration: .05s; }

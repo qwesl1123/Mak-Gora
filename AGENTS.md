@@ -21,6 +21,7 @@ Core files:
 * `static/css/duel-mobile.css`: phone layout, responsive spacing and tooltip sizing. Keep every rule inside the 600 CSS pixel maximum-width breakpoint.
 * `static/js/duel-bar-effects.js`: the one table from a hit or heal to its HP bar effect. `duel-bar-fx.js` is the drawing engine and the other `duel-bar-fx-*.js` files hold the effects.
 * `static/js/duel-bar-looks.js` and `static/css/duel-bar-looks.css`: the animated contents of the HP, mana, rage, energy and Runic Power bars, for champions and pets.
+* `static/js/duel-spirit-link.js` and `static/css/duel-spirit-link.css`: the link that carries HP between a totem and its owner.
 * `static/js/duel-mobile.js`: phone tap and tooltip interactions, panel expansion and viewport handling. Activate only at the same breakpoint and undo mobile bindings on exit.
 * `tests/regression/`: domain-organized deterministic regression scenarios.
 * `tests/regression/registry.py`: authoritative scenario registration and execution order (`SCENARIOS`, `run_all`, `validate_scenario_registry`).
@@ -816,6 +817,8 @@ Timed pet specials are data in the pet's `specials` entry, never a check for one
 * `charge_turns` and `charge_text` make the pet charge one turn at a time. This replaces the `special_chance` roll and uses no RNG.
 * Crowd control holds the charge unless `allow_while_crowd_control` is set. `consumes_self` uses the pet up when it fires.
 
+A pet with `behavior_id: "links_owner_hp"`, such as the Spirit Link Totem, does nothing in the pet phase. `balance_linked_hp()` splits its HP and its owner's evenly once per turn, after the last damage and healing and before durations, cleanup and the winner check. The owner gets the odd HP, both stay within their max HP, and the sum never changes. It is an exact exchange: no crit, shield, modifier, Mindgames or reaction takes part. HP the owner gains is `pet_healing`, HP the owner gives is a cost and not damage. It never saves an owner at 0 HP or below, and skips an owner in Cyclone.
+
 Name pets hit by an area effect with `living_pet_labels()`. It numbers the kinds that come in groups, such as Imps.
 
 Pets act at the same time. `run_pet_phase()` checks once, before the first pet acts, that both champions are alive. A champion who falls in that phase still gets their own pets' actions, so pets can cause a double KO. If an attack has already felled a champion, no pet acts. A pet whose attack heals returns that healing from its `BEHAVIOR_RUNNERS` entry, and the phase applies it after both sides' attacks.
@@ -1033,7 +1036,7 @@ The bars and status text share one reveal timeline. A live turn never writes
 its final bars before playback completes. Changes without a log line, such as
 passive regeneration, land with the final snapshot. Initial snapshots,
 recovery and skipped playback update the bars immediately. Pet panels are not
-part of the timeline.
+part of the timeline, except for a pet that shares its HP with its owner.
 
 Champion status transitions live in `static/js/duel-status.js`. Use the
 effect's `source_sid` for external applications (including a pet owner's
@@ -1066,6 +1069,13 @@ health. A heal pushes it along, so every heal names its `room`: when it needs th
 space. Its `edge()` brings the real fill to the new HP while the paint still
 covers it, and the paint then thins out through `settle()`, `cool()` or `melt()`.
 Paint that stays until the end leaves a line at the old HP.
+
+A pet that shares HP with its owner moves two bars with one cue: the owner's HP cue
+and heal event, plus `link` with the pet's `id`, `name`, `hp` before and after, and
+`hp_max`. It goes right before the number of the log line. `renderPets()` shows the old HP
+until then, also for a pet that the snapshot no longer has. `playLink()` then moves
+both bars through `duel-spirit-link.js`, and the log holds back the number until the
+HP lands. Without WebGL both bars move at once.
 
 `duel-bar-looks.js` paints what is in the bars, one shader for HP and one per
 resource. It only reads the width and class that the page sets on a `.bar-fill`,

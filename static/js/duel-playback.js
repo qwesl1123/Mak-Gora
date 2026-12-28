@@ -56,7 +56,7 @@ function createLogPlayback(mount, extend, applyCue) {
         yield line.matches(".log-reminder") ? 750 : 330;
         continue;
       }
-      let end = 0, nextCue = 0;
+      let end = 0, nextCue = 0, hold = 0;
       const units = unitsFor(line);
       line.replaceChildren();
       if (!units.length) mount(line);
@@ -75,11 +75,13 @@ function createLogPlayback(mount, extend, applyCue) {
         // Use the same reveal step as the text, including grouped tips and hits.
         if (nextCue < cues.length) {
           end += Array.from(space + unit.textContent).length;
-          while (nextCue < cues.length && cues[nextCue].end <= end) applyCue(cues[nextCue++]);
+          // A cue may answer with a pause in ms, so that the next words wait for its effect.
+          while (nextCue < cues.length && cues[nextCue].end <= end) hold = Math.max(hold, applyCue(cues[nextCue++]) || 0);
         }
         // As in v4, the line break replaces the last component's delay.
         const delay = hit ? 350 : unit.textContent.endsWith(".") ? 220 : 95;
-        yield index === units.length - 1 ? 470 : delay;
+        yield Math.max(index === units.length - 1 ? 470 : delay, hold);
+        hold = 0;
       }
     }
     // Authoritative turn boundary, independent of the cosmetic cleanup delay.
