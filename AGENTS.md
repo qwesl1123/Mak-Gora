@@ -785,6 +785,8 @@ Attached DoTs can supply `dot.log` on application and refresh. Use `{actor}` for
 ## Pets, totems, redirects, and AoE
 
 A `transform_pet` action names the source template (`from`), destination (`to`) and `duration`, with `log` for the cast line and `end_log` for the line when the pet turns back. `end_log` fills `{actor}` with the owner. It resolves with other actions on owned pets. Preserve pet ID, effects and missing HP, with a minimum of one HP when a living pet changes form. Revert after the last turn's attack. `requires_pet_template` and `blocked_by_living_pets` test living forms at selection and resolution.
+A `sacrifice_pet` cast uses up the caster's living pet from `templates`, as its price. It heals the caster for the HP the pet had left and grants `resource_gain` for the HP actually healed, before anything can stop the hit. `log` replaces the full stop after the ability name and fills `{pet}`. The heal never crits, and Mindgames turns it into self-damage without a gain.
+
 A pet special with an `attack` profile supplies stat, scaling, die and school to the normal attack path. Its `action_text` belongs on the special.
 
 Pets and totems are gameplay entities, but they do not automatically inherit all player item passives.

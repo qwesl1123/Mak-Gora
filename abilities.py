@@ -1745,4 +1745,23 @@ ABILITIES = {
         "summon_pet_id": "gargoyle",
         "summon_log": "calls a Gargoyle down from the sky.",
     },
+    "sacrificial_pact": {
+        "name": "Sacrificial Pact",
+        "display_color": "#C41E3A",
+        "cost": {"runic_power": 0},
+        "dice": {"type": "d4", "power_on": "roll"},
+        "scaling": {"atk": 0.7},
+        "damage_type": "magic",
+        "school": "magical",
+        "subschool": "shadow",
+        "target_mode": "aoe_enemy",
+        "tags": ["spell", "attack", "magic", "aoe"],
+        "cooldown": 15,
+        "classes": ["death_knight"],
+        "sacrifice_pet": {
+            "templates": ["ghoul", "monstrosity"],
+            "resource_gain": "runic_power",
+            "log": ", sacrificing their {pet}!",
+        },
+    },
 }

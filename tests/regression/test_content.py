@@ -168,6 +168,11 @@ def _check_ability(path, data):
         _integer(f"{path}.transform_pet.duration", form["duration"], 1)
         for key in ("log", "end_log"):
             assert isinstance(form.get(key), str) and form[key].strip(), f"{path}.transform_pet.{key}: required"
+    if "sacrifice_pet" in data:
+        pact = data["sacrifice_pet"]
+        assert pact["templates"] and pact["log"].strip(), f"{path}.sacrifice_pet: needs templates and a text"
+        _refs(f"{path}.sacrifice_pet.templates", pact["templates"], PETS)
+        _ref(f"{path}.sacrifice_pet.resource_gain", pact["resource_gain"], _RESOURCES)
     _refs(f"{path}.blocked_by_living_pets", data.get("blocked_by_living_pets", []), PETS)
     _refs(f"{path}.burst_dots", data.get("burst_dots", []), EFFECT_TEMPLATES)
     if "burst_log" in data:

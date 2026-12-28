@@ -1,4 +1,4 @@
-"""The Death Knight: eleven abilities, two diseases, three pets and how they meet the rest of the game."""
+"""The Death Knight: twelve abilities, two diseases, three pets and how they meet the rest of the game."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -41,9 +41,12 @@ TABLE = {
     "death_coil": (20, 0, "magical", "shadow", 0.7, "d4"),
     "death_strike": (23, 4, "physical", None, 0.5, "d6"),
     "summon_gargoyle": (60, 40, None, None, None, None),
+    "sacrificial_pact": (0, 15, "magical", "shadow", 0.7, "d4"),
 }
+NEEDS_GHOUL = ("dark_transformation", "sacrificial_pact")
 # With 11 Attack, no Defense and every die showing 2.
-HIT = {"howling_blast": 7, "blood_boil": 6, "runic_strike": 10, "apocalypse": 5, "death_coil": 9, "death_strike": 7}
+HIT = {"howling_blast": 7, "blood_boil": 6, "runic_strike": 10, "apocalypse": 5, "death_coil": 9, "death_strike": 7,
+       "sacrificial_pact": 9}
 TICK = {"frost_fever": 3, "blood_plague": 4}
 
 
@@ -131,13 +134,14 @@ def scenario_death_knight_ability_table() -> None:
             for seat in SEATS:
                 match, knight, enemy, turn = _duel(seat)
                 me, _ = _names(knight, enemy)
-                if ability_id == "dark_transformation":
+                if ability_id in NEEDS_GHOUL:
                     _add_pet(knight, "ghoul", "ghoul")
                 hp = enemy.res.hp
                 knight.res.runic_power = cost
                 assert resolver.action_submission_error(knight, enemy, ability_id) is None, ability_id
                 lines = turn(ability_id)
-                assert lines[0].startswith(f"{me} uses their bare hands to cast {name}."), lines
+                end = ", sacrificing their Ghoul!" if ability_id == "sacrificial_pact" else "."
+                assert lines[0].startswith(f"{me} uses their bare hands to cast {name}{end}"), lines
                 if ability_id in HIT:
                     expected = HIT[ability_id]
                     assert f"Deals {expected} {(subschool or school).title()} damage." in lines[0], lines
@@ -149,7 +153,7 @@ def scenario_death_knight_ability_table() -> None:
                 # The cooldown counts the way every other class's does.
                 knight.res.runic_power = 100
                 knight.pets.clear()
-                if ability_id == "dark_transformation":
+                if ability_id in NEEDS_GHOUL:
                     _add_pet(knight, "ghoul", "ghoul")
                 for _ in range(cooldown - 1):
                     assert "cooldown" in resolver.action_submission_error(knight, enemy, ability_id), ability_id
@@ -174,8 +178,12 @@ def scenario_death_knight_critical_hits_and_misses() -> None:
             with _fixed_rolls():
                 _, knight, enemy, turn = _duel(seat)
                 knight.stats["crit"] = 100
+                if ability_id in NEEDS_GHOUL:
+                    _add_pet(knight, "ghoul", "ghoul")
                 line = turn(ability_id)[0]
                 assert "Critical" in line and f"Deals {int(damage * 1.5)} " in line, line
+            if ability_id == "sacrificial_pact":
+                continue  # Its heal comes even when it misses, see its own scenario.
             with _fixed_rolls(chance=0):
                 _, knight, enemy, turn = _duel(seat, power=30)
                 _infect(knight, enemy, frost=4, blood=5)
@@ -475,6 +483,75 @@ def scenario_death_strike_heals_from_the_last_two_turns() -> None:
                 assert (knight.res.hp, match.phase) == (left, "combat"), (dealt, knight.res.hp)
 
 
+def scenario_sacrificial_pact_trades_the_ghoul_for_hp() -> None:
+    with _fixed_rolls():
+        for seat in SEATS:
+            # The current HP of the Ghoul or the Monstrosity heals, and the HP healed becomes Runic Power.
+            for template, name, left, missing, healed in (
+                ("ghoul", "Ghoul", 25, 100, 25), ("ghoul", "Ghoul", 7, 100, 7), ("monstrosity", "Monstrosity", 40, 100, 40),
+                ("ghoul", "Ghoul", 25, 10, 10), ("ghoul", "Ghoul", 25, 0, 0),
+            ):
+                match, knight, enemy, turn = _duel(seat, power=0)
+                me, them = _names(knight, enemy)
+                assert resolver.action_submission_error(knight, enemy, "sacrificial_pact") == (
+                    "Sacrificial Pact requires a living Ghoul or Monstrosity.")
+                _add_pet(knight, "servant", template)
+                knight.pets["servant"].hp = left
+                _add_pet(knight, "gargoyle", "gargoyle")
+                _add_pet(enemy, "imp")
+                knight.res.hp -= missing
+                knight.stats["crit"] = 0
+                lines = turn("sacrificial_pact")
+                assert lines[0] == (
+                    f"{me} uses their bare hands to cast Sacrificial Pact, sacrificing their {name}! Heals {healed} HP. "
+                    "Roll d4 = 2. Deals 9 Shadow damage."), lines
+                assert any(f"{them}'s Imp" in line and "8 Shadow damage" in line for line in lines), lines  # Its Defense takes off 1.
+                assert list(knight.pets) == ["gargoyle"], "the Gargoyle stays"
+                assert not any(f"{me}'s {name}" in line for line in lines), "it neither attacks nor dies another time"
+                assert knight.res.hp == 500 - missing + healed and knight.res.runic_power == healed, lines
+                assert enemy.res.hp == 500 - 9 - 12
+                totals = match.combat_totals[knight.sid]
+                assert (totals["healing"], totals["overhealing"]) == (healed, left - healed)
+                if healed:
+                    end, res, _, event = next(cue for cue in _bar_cues(match, knight.sid, "you", events=True) if cue[3])
+                    assert (event["kind"], event["by"], event["source"]) == ("healing", "death_knight", "sacrificial_pact")
+                    assert (res["hp"], res["runic_power"]) == (knight.res.hp, healed), "both bars move with the heal"
+                    assert not event.get("critical")
+                # Raise Dead can bring the next one at once.
+                assert resolver.action_submission_error(knight, enemy, "raise_dead") is None
+
+            # The heal comes even when nothing is hit, and it goes before the enemy's attack.
+            for case in ("miss", "blink", "divine_shield", "stealth", "area"):
+                match, knight, enemy, turn = _duel(seat, "warrior", power=0)
+                _add_pet(knight, "servant", "ghoul")
+                knight.res.hp = 100
+                if case in ("blink", "divine_shield"):
+                    effects.apply_effect_by_id(enemy, case, overrides={"duration": 2})
+                with patch.object(resolver, "hit_chance", lambda *_: 0 if case == "miss" else 100):
+                    lines = turn("sacrificial_pact", "dragon_roar" if case == "area" else PASS)
+                assert "sacrificing their Ghoul! Heals 25 HP." in "\n".join(lines), (case, lines)
+                assert not knight.pets and knight.res.runic_power == 25, (case, lines)
+                assert (enemy.res.hp < 500) == (case in ("stealth", "area")), (case, lines)
+                assert match.combat_totals[knight.sid]["healing"] == 25
+                if case != "area":
+                    assert knight.res.hp == 125
+
+            # Mindgames turns the whole heal into damage, which gives no Runic Power, and the hit into a heal.
+            _, knight, enemy, turn = _duel(seat, "priest", power=0)
+            _add_pet(knight, "servant", "ghoul")
+            enemy.res.hp = 300
+            effects.apply_effect_by_id(knight, "mindgames", overrides={"duration": 1, "source_sid": enemy.sid})
+            lines = turn("sacrificial_pact")
+            assert (knight.res.hp, enemy.res.hp, knight.res.runic_power) == (475, 309, 0), lines
+            assert "25 Shadow damage" in lines[0] and not knight.pets, lines
+
+            # A crowd controlled Death Knight keeps the Ghoul.
+            _, knight, enemy, turn = _duel(seat)
+            _add_pet(knight, "servant", "ghoul")
+            effects.apply_effect_by_id(knight, "stunned", overrides={"duration": 2})
+            assert any("tries to use Sacrificial Pact but" in line for line in turn("sacrificial_pact")) and knight.pets
+
+
 def scenario_death_knight_opening_brings_the_gargoyle() -> None:
     """Howling Blast, Blood Boil, Apocalypse, Summon Gargoyle, then its four attacks."""
     with _fixed_rolls():
@@ -758,10 +835,10 @@ def scenario_death_knight_codex() -> None:
 
     icons = {
         "Physical": {"Runic Strike", "Death Strike"},
-        "Magical": {"Howling Blast", "Blood Boil", "Asphyxiate", "Apocalypse", "Death Coil"},
+        "Magical": {"Howling Blast", "Blood Boil", "Asphyxiate", "Apocalypse", "Death Coil", "Sacrificial Pact"},
         "Single Target": {"Howling Blast", "Runic Strike", "Asphyxiate", "Apocalypse", "Death Coil", "Death Strike"},
-        "AoE": {"Blood Boil"}, "Crowd Control": {"Asphyxiate"}, "Defensive": {"Icebound Fortitude"},
-        "Healing": {"Death Strike"}, "Summon": {"Raise Dead", "Dark Transformation", "Summon Gargoyle"},
+        "AoE": {"Blood Boil", "Sacrificial Pact"}, "Crowd Control": {"Asphyxiate"}, "Defensive": {"Icebound Fortitude"},
+        "Healing": {"Death Strike", "Sacrificial Pact"}, "Summon": {"Raise Dead", "Dark Transformation", "Summon Gargoyle"},
     }
     table = html.split("const abilityIconCategories = {")[1].split("};")[0]
     for category, names in re.findall(r'"([^"]+)": \[([^\]]*)\]', table):

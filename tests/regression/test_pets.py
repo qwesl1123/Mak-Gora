@@ -1519,6 +1519,8 @@ def scenario_capacitor_totem_lands_before_every_action() -> bool:
                     _add_pet(champion, "companion", "frostsaber")
                 if "transform_pet" in ability:
                     _add_pet(champion, "companion", ability["transform_pet"]["from"])
+                if "sacrifice_pet" in ability:
+                    _add_pet(champion, "companion", ability["sacrifice_pet"]["templates"][0])
                 if ability.get("requires_weapon"):
                     champion.build.items["weapon"] = ability["requires_weapon"]
                 if ability.get("requires_target_hp_below"):

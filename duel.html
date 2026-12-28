@@ -3395,6 +3395,12 @@
             <p><span class="stat">HP: 50</span> | <span class="stat">Attack: 8</span> | <span class="stat">Intellect: 2</span> | <span class="stat">Defence: 8</span></p>
             <p>Summons a Gargoyle for 4 turns. It casts Gargoyle Strike each turn for [Attack (1.3x) + d4] Nature damage.</p>
           </div>
+          <div class="doc-item">
+            <h4>Sacrificial Pact</h4>
+            <p><span class="stat">Cost: Free</span> | <span class="stat">Type: Shadow</span> | <span class="stat">Cooldown: 15</span></p>
+            <p><span class="stat">Command: <span class="kbd">sacrificial_pact</span></span></p>
+            <p>Sacrifices your Ghoul or Monstrosity to deal [Attack (0.7x) + d4] Shadow damage to the enemy, their pets and totems, and heals you for the HP it had left, even if the attack misses. Generates Runic Power equal to the HP healed.</p>
+          </div>
         </div>
 
         <h3>Combat Mechanics</h3>
@@ -3743,14 +3749,14 @@
 
       const abilityIconCategories = {
         "Physical": ["Overpower", "Victory Rush", "Rampage", "Mortal Strike", "Execute", "Dragon Roar", "Cleave", "Eviscerate", "Shadowstrike", "Ambush", "Maul", "Swipe", "Claw", "Shred", "Rip", "Crusader Strike", "Final Verdict", "Aimed Shot", "Raptor Strike", "Multi-Shot", "Cheap Shot", "Kidney Shot", "Maim", "Runic Strike", "Death Strike"],
-        "Magical": ["Fireball", "Fire Blast", "Arcane Barrage", "Pyroblast", "Wrath", "Starfire", "Agony", "Corruption", "Unstable Affliction", "Drain Life", "Judgment", "Shield of Vengeance", "Mind Flay", "Mind Blast", "Vampiric Touch", "Devouring Plague", "Penance", "Mindgames", "Shadow Word: Death", "Wildfire Bomb", "Arcane Shot", "Earth Shock", "Flame Shock", "Frost Shock", "Lightning Bolt", "Lava Lash", "Chain Lightning", "Astral Explosion", "Divine Storm", "Ring of Ice", "Cyclone", "Typhoon", "Fear", "Hammer of Justice", "Psychic Scream", "Freezing Trap", "Capacitor Totem", "Howling Blast", "Blood Boil", "Asphyxiate", "Apocalypse", "Death Coil"],
+        "Magical": ["Fireball", "Fire Blast", "Arcane Barrage", "Pyroblast", "Wrath", "Starfire", "Agony", "Corruption", "Unstable Affliction", "Drain Life", "Judgment", "Shield of Vengeance", "Mind Flay", "Mind Blast", "Vampiric Touch", "Devouring Plague", "Penance", "Mindgames", "Shadow Word: Death", "Wildfire Bomb", "Arcane Shot", "Earth Shock", "Flame Shock", "Frost Shock", "Lightning Bolt", "Lava Lash", "Chain Lightning", "Astral Explosion", "Divine Storm", "Ring of Ice", "Cyclone", "Typhoon", "Fear", "Hammer of Justice", "Psychic Scream", "Freezing Trap", "Capacitor Totem", "Howling Blast", "Blood Boil", "Asphyxiate", "Apocalypse", "Death Coil", "Sacrificial Pact"],
         "Single Target": ["Overpower", "Victory Rush", "Rampage", "Mortal Strike", "Execute", "Fireball", "Fire Blast", "Arcane Barrage", "Pyroblast", "Ring of Ice", "Eviscerate", "Shadowstrike", "Ambush", "Maul", "Claw", "Shred", "Rip", "Cheap Shot", "Kidney Shot", "Maim", "Wrath", "Starfire", "Cyclone", "Typhoon", "Agony", "Corruption", "Unstable Affliction", "Drain Life", "Fear", "Crusader Strike", "Judgment", "Final Verdict", "Hammer of Justice", "Mind Flay", "Mind Blast", "Vampiric Touch", "Devouring Plague", "Penance", "Shadow Word: Death", "Wildfire Bomb", "Arcane Shot", "Freezing Trap", "Aimed Shot", "Raptor Strike", "Earth Shock", "Flame Shock", "Frost Shock", "Lightning Bolt", "Lava Lash", "Howling Blast", "Runic Strike", "Asphyxiate", "Apocalypse", "Death Coil", "Death Strike"],
-        "AoE": ["Dragon Roar", "Cleave", "Swipe", "Shield of Vengeance", "Psychic Scream", "Multi-Shot", "Chain Lightning", "Astral Explosion", "Divine Storm", "Blood Boil"],
+        "AoE": ["Dragon Roar", "Cleave", "Swipe", "Shield of Vengeance", "Psychic Scream", "Multi-Shot", "Chain Lightning", "Astral Explosion", "Divine Storm", "Blood Boil", "Sacrificial Pact"],
         "Crowd Control": ["Ring of Ice", "Cheap Shot", "Kidney Shot", "Maim", "Cyclone", "Typhoon", "Fear", "Hammer of Justice", "Psychic Scream", "Freezing Trap", "Capacitor Totem", "Asphyxiate"],
         "Immunity": ["Ice Block", "Unending Resolve", "Divine Shield"],
         "Defensive": ["Die by the Sword", "Ignore Pain", "Ice Barrier", "Vanish", "Cloak of Shadows", "Evasion", "Prowl", "Frenzied Regeneration", "Barkskin", "Dark Pact", "Shield of Vengeance", "Power Word: Shield", "Pain Suppression", "Mindgames", "Aspect of the Turtle", "Ancestral Guidance", "Icebound Fortitude"],
         "Mobility": ["Blink", "Demonic Gateway", "Demonic Circle: Teleport", "Disengage"],
-        "Healing": ["Wild Growth", "Regrowth", "Victory Rush", "Healthstone", "Drain Life", "Holy Light", "Lay on Hands", "Vampiric Touch", "Devouring Plague", "Penance", "Flash Heal", "Healing Stream", "Kill Command", "Death Strike"],
+        "Healing": ["Wild Growth", "Regrowth", "Victory Rush", "Healthstone", "Drain Life", "Holy Light", "Lay on Hands", "Vampiric Touch", "Devouring Plague", "Penance", "Flash Heal", "Healing Stream", "Kill Command", "Death Strike", "Sacrificial Pact"],
         "Utility": ["Thistle Tea", "Innervate", "Demonic Circle", "Mass Dispel", "Flare", "Astral Shift", "Mana Tide Totem", "Kill Command"],
         "Summon": ["Summon Imp", "Shadowfiend", "Frostsaber", "Emerald Serpent", "Barrens Boar", "Mana Tide Totem", "Capacitor Totem", "Raise Dead", "Dark Transformation", "Summon Gargoyle"],
         "Empowerment": ["Avenging Wrath"],

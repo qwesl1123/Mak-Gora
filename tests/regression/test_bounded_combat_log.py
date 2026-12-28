@@ -1059,6 +1059,8 @@ def scenario_every_ability_shows_its_resource_changes() -> bool:
                 _add_pet(actor, "pet", "emerald_serpent")
             if "transform_pet" in ability:
                 _add_pet(actor, "pet", ability["transform_pet"]["from"])
+            if "sacrifice_pet" in ability:
+                _add_pet(actor, "pet", ability["sacrifice_pet"]["templates"][0])
             started = {player.sid: {key: getattr(player.res, key) for key in resources} for player in (actor, target)}
             submit_turn(match, *actions)
             if "transform_pet" in ability:

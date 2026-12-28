@@ -2568,6 +2568,18 @@ def living_pet_of_template(owner: PlayerState, template_id: str) -> PetState | N
     return next((pet for pet in owner.pets.values() if pet.hp > 0 and pet.template_id == template_id), None)
 
 
+def pet_to_sacrifice(owner: PlayerState, ability: Mapping[str, Any]) -> PetState | None:
+    """The living pet that a ``sacrifice_pet`` cast would use up."""
+    pets = (living_pet_of_template(owner, key) for key in ability["sacrifice_pet"]["templates"])
+    return next((pet for pet in pets if pet), None)
+
+
+def continue_cast_line(line: str, ability: Mapping[str, Any], text: str) -> str:
+    """Let the cast line read on from the ability name with ``text`` instead of its full stop."""
+    cast_text = f" to cast {ability['name']}"
+    return line.replace(f"{cast_text}.", f"{cast_text}{text}", 1)
+
+
 def fallen_pet_error(actor: PlayerState, template_id: str) -> str | None:
     template = PETS.get(template_id, {})
     if template.get("permanent_death") and actor.dead_hunter_pets.get(template_id):
@@ -2637,6 +2649,9 @@ def ability_selection_error(
     required_pet = ability.get("requires_pet_template") or (ability.get("transform_pet") or {}).get("from")
     if required_pet and not living_pet_of_template(actor, required_pet):
         return f"{name} requires a living {PETS[required_pet]['name']}."
+    if ability.get("sacrifice_pet") and not pet_to_sacrifice(actor, ability):
+        names = " or ".join(PETS[key]["name"] for key in ability["sacrifice_pet"]["templates"])
+        return f"{name} requires a living {names}."
     for template_id in ability.get("blocked_by_living_pets", ()):
         if living_pet_of_template(actor, template_id):
             return f"{name} cannot be used while {PETS[template_id]['name']} is alive."
@@ -3124,6 +3139,34 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         if log is not None:
             log.append(f"{_entity_log_label(pet)} dies.")
 
+    def sacrifice_pet(
+        actor: PlayerState, ability_id: str, ability: Dict[str, Any], log_parts: list[str], challenger_mode: str | None
+    ) -> None:
+        """Use up the caster's pet and heal them for its current HP, then gain a resource for the HP healed."""
+        pet = pet_to_sacrifice(actor, ability)
+        if pet is None:
+            return
+        spec = ability["sacrifice_pet"]
+        sacrificed = pet.hp
+        handle_pet_defeat(actor, pet, log=None)
+        log_parts[0] = continue_cast_line(log_parts[0], ability, spec["log"].replace("{pet}", pet.name))
+        healing_result = resolve_current_player_produced_healing(
+            actor, actor, sacrificed, source_name=ability["name"], source_id=ability_id
+        )
+        if healing_result.get("twisted_by_mindgames"):
+            log_parts.append(str(healing_result.get("log") or ""))
+            return
+        healed = int(healing_result.get("healing_gained", 0) or 0)
+        # Credited here, because a cast that misses returns no healing of its own.
+        totals = combat_totals_entry(match.combat_totals, actor.sid)
+        totals["healing"] += healed
+        totals["overhealing"] += int(healing_result.get("overhealing", 0) or 0)
+        resource = spec["resource_gain"]
+        gained = grant_resource(actor, resource, healed, challenger_mode=challenger_mode)
+        log_parts.append(
+            f"Heals {healed} HP{healing_result.get('resource_cue', '')}{resource_cue(actor, **{resource: gained})}."
+        )
+
     def summon_pet_from_template(actor: PlayerState, template_id: str) -> tuple[PetState | None, bool, str | None]:
         template = PETS.get(template_id, {})
         max_count = int(template.get("max_count", 1) or 1)
@@ -3364,6 +3407,10 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         # here — it must survive an ordinary miss or an immune target too.
         if clarity_consumed:
             log_parts.append("Empowered by Clarity of Mind!" + status_cue(actor, CLARITY_OF_MIND_EFFECT_ID))
+
+        # The pet is a price, so the heal comes before anything can stop the hit.
+        if ability.get("sacrifice_pet"):
+            sacrifice_pet(actor, ability_id, ability, log_parts, action_challenger_mode)
 
         extra_logs: list[Any] = []
         dice_data = ability.get("dice")
@@ -4993,7 +5040,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     # it goes before the enemy's attack, whoever is player 1.
     def acts_on_own_pets(action: Dict[str, Any]) -> bool:
         ability = ABILITIES.get(action.get("ability_id"), {})
-        return "summon_pet_id" in ability or "pet_heal" in ability or "transform_pet" in ability
+        return any(key in ability for key in ("summon_pet_id", "pet_heal", "transform_pet", "sacrifice_pet"))
 
     casts = [(sids[0], sids[1], a1), (sids[1], sids[0], a2)]
     results = {
@@ -5452,9 +5499,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             # The whole burst reads as part of its cast, from the ability name on.
             ability = ABILITIES[result["ability_id"]]
             recipient = dealt_data.get("recipient") or result["landed_recipient"]
-            cast_text = f" to cast {ability['name']}"
             burst_text = dot_log_text(ability.get("burst_log", "."), actor_sid, recipient)
-            result_log = result_log.replace(f"{cast_text}.", f"{cast_text}{burst_text}", 1) + f" {burst}"
+            result_log = f"{continue_cast_line(result_log, ability, burst_text)} {burst}"
         action_logs[actor_sid].append(result_log)
         redirect_log = dealt_data.get("redirect_log") or result.get("redirect_log")
         if redirect_log:
