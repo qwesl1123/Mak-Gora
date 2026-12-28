@@ -793,6 +793,17 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "tags": ["proc"],
         "resolution_layer": "action_selection_modifiers",
     },
+    "lichborne": {
+        "type": "status",
+        "name": "Lichborne",
+        "duration": 2,
+        "entity_type": "undead",
+        "heal_damage_dealt_pct": 50,
+        "dispellable": False,
+        "flags": {"immune_fear": True},
+        "tags": ["immune_part"],
+        "resolution_layer": "pre_resolution_protection",
+    },
     "ironfur": {
         "type": "stat_mods",
         "name": "Ironfur",
@@ -1103,6 +1114,7 @@ _EFFECT_PANEL_PHYSICAL_BUFF_NAMES = {
     "Frenzied Regeneration",
     "Barkskin",
     "Icebound Fortitude",
+    "Lichborne",
     "Aspect of the Turtle",
     "Raptor Strike proc",
     "Rip proc",
@@ -1235,6 +1247,7 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Ambush": "Able to cast Ambush (if not on cooldown).",
     "Barkskin": "Reduces all damage taken by 35%.",
     "Icebound Fortitude": "Reduces all damage taken by 20%. Immune to stuns.",
+    "Lichborne": "Undead. Immune to fear. Heals for half of the damage dealt to HP each turn.",
     "Dark Simulacrum": "Able to cast the stolen {stolen_name} once for free.",
     "Frenzied Regeneration": "Healing over time every turn.",
     "Maim": "Stunned and cannot act.",
@@ -1706,7 +1719,7 @@ def build_champion_mouseover_payload(ps: PlayerState) -> Dict[str, Any]:
         }
 
     payload: Dict[str, Any] = {
-        "entity_type": ps.entity_type,
+        "entity_type": current_entity_type(ps),
         "stats": {stat: payload_entry(stat) for stat in stat_fields},
         "mitigations": {stat: payload_entry(stat) for stat in mitigation_fields},
         "subschool_resist": {subschool: payload_entry(f"{subschool}_resist") for subschool in subschools},
@@ -1803,6 +1816,11 @@ def is_crowd_control_effect(effect: Dict[str, Any]) -> bool:
     """Whether an effect stops its target from acting."""
     flags = effect.get("flags", {}) or {}
     return bool(flags.get("stunned") or effect.get("cant_act_reason"))
+
+
+def current_entity_type(target: PlayerState | PetState) -> Optional[str]:
+    """What ``target`` is right now. An effect such as Lichborne can change it for a while."""
+    return next((fx["entity_type"] for fx in reversed(target.effects) if fx.get("entity_type")), target.entity_type)
 
 
 def ignores_crowd_control(target, effect: Dict[str, Any]) -> bool:
@@ -2063,14 +2081,14 @@ def cannot_act(target) -> bool:
     return get_cant_act_reason(target) is not None
 
 
-def get_cant_act_reason(target, *, ignore_stuns=False) -> Optional[str]:
+def get_cant_act_reason(target, *, ignore_reason: Optional[str] = None) -> Optional[str]:
     priority = {"stunned": 0, "frozen": 1, "feared": 2, "terrified": 3}
     best_reason: Optional[str] = None
     best_rank = len(priority)
 
     for effect in target.effects:
         reason = effect.get("cant_act_reason")
-        if ignore_stuns and reason == "stunned":
+        if reason and reason == ignore_reason:
             continue
         if not reason and effect.get("flags", {}).get("stunned"):
             reason = "stunned"
@@ -2128,6 +2146,10 @@ def single_target_redirect_pet(target) -> Optional[PetState]:
     return None
 
 
+# The flag that makes its bearer immune to one kind of crowd control.
+_CROWD_CONTROL_IMMUNITIES = {"stunned": "immune_stun", "feared": "immune_fear"}
+
+
 def harmful_effect_block(
     target,
     effect: Dict[str, Any],
@@ -2143,7 +2165,7 @@ def harmful_effect_block(
     who would receive the effect after a redirect and owns the immunities.
     """
     recipient = target if recipient is None else recipient
-    if effect.get("cant_act_reason") == "stunned" and has_flag(recipient, "immune_stun"):
+    if has_flag(recipient, _CROWD_CONTROL_IMMUNITIES.get(effect.get("cant_act_reason"))):
         return "Immune!"
     if ignores_crowd_control(recipient, effect):
         return "Immune!"

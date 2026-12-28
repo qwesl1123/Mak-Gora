@@ -133,7 +133,7 @@ def scenario_typed_debuff_panels_and_cleanses():
 
 def scenario_stun_only_cast_immunity_and_removal():
     ward = {"name": "Test Ward", "classes": ["warrior"], "tags": ["defense"], "priority_defensive": True,
-            "cast_through_stuns": True, "self_effects": [{"id": "test_ward"}, {"type": "remove_crowd_control", "reason": "stunned"}]}
+            "cast_through": "stunned", "self_effects": [{"id": "test_ward"}, {"type": "remove_crowd_control", "reason": "stunned"}]}
     with patch.dict(EFFECT_TEMPLATES, test_ward={"type": "status", "name": "Test Ward", "duration": 3,
                                                 "flags": {"immune_stun": True}}), patch.dict(ABILITIES, ward=ward):
         for seat in (1, -1):

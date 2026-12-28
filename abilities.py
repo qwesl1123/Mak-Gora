@@ -1659,7 +1659,7 @@ ABILITIES = {
         "tags": ["defense"],
         "cooldown": 18,
         "classes": ["death_knight"],
-        "cast_through_stuns": True,
+        "cast_through": "stunned",
         "priority_defensive": True,
         "self_effects": [
             {"id": "icebound_fortitude", "duration": 3, "log": "freezes their blood."},
@@ -1778,5 +1778,20 @@ ABILITIES = {
             "log": ", stealing {ability}!",
             "nothing_log": ", but there is nothing to steal.",
         },
+    },
+    "lichborne": {
+        "name": "Lichborne",
+        "display_color": "#C41E3A",
+        "cost": {"runic_power": 0},
+        "dice": None,
+        "tags": ["defense"],
+        "cooldown": 30,
+        "classes": ["death_knight"],
+        "cast_through": "feared",
+        "priority_defensive": True,
+        "self_effects": [
+            {"id": "lichborne", "duration": 2, "log": "transforms into an undead creature."},
+            {"type": "remove_crowd_control", "reason": "feared"},
+        ],
     },
 }

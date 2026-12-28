@@ -166,6 +166,7 @@ class PlayerState:
     active_pet_id: Optional[str] = None
     pending_pet_command: Optional[str] = None
     damage_taken_this_turn: int = 0
+    damage_dealt_this_turn: int = 0        # to the HP of the enemy and their pets, without own pets
     last_two_turns_damage: tuple[int, int] = (0, 0)
 
 @dataclass

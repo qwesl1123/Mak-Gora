@@ -43,6 +43,7 @@ TABLE = {
     "summon_gargoyle": (60, 40, None, None, None, None),
     "sacrificial_pact": (0, 15, "magical", "shadow", 0.7, "d4"),
     "dark_simulacrum": (10, 30, None, None, None, None),
+    "lichborne": (0, 30, None, None, None, None),
 }
 NEEDS_GHOUL = ("dark_transformation", "sacrificial_pact")
 # With 11 Attack, no Defense and every die showing 2.
@@ -342,6 +343,126 @@ def scenario_icebound_fortitude_beats_stuns_only() -> None:
                     turn(PASS, spell)
                     hits.append(500 - knight.res.hp)
                 assert hits[1] == int(hits[0] * 0.8) > 0, (spell, hits)
+
+
+def scenario_lichborne_beats_fears_only() -> None:
+    with _fixed_rolls():
+        for seat in SEATS:
+            # Out of a running fear, and against one cast on the same turn.
+            for feared, class_id, spell in ((True, "mage", PASS), (False, "warlock", "fear"),
+                                            (False, "priest", "psychic_scream"), (True, "warlock", "fear")):
+                match, knight, enemy, turn = _duel(seat, class_id)
+                me, _ = _names(knight, enemy)
+                if feared:
+                    effects.apply_effect_by_id(knight, "feared", overrides={"duration": 3})
+                assert SOCKETS.snapshot_for(match, knight.sid)["you_entity_type"] == "humanoid"
+                lines = turn("lichborne", spell)
+                assert any(line.startswith(f"{me} uses their bare hands to cast Lichborne. transforms into an undead creature.")
+                           for line in lines), lines
+                assert not effects.has_effect(knight, "feared"), lines
+                assert spell == PASS or any("Immune!" in line for line in lines), lines
+                row, = effects.build_effect_panel_payload(knight)["buffs_physical"]
+                assert (row["name"], row["duration"], row["description"]) == (
+                    "Lichborne", 1, "Undead. Immune to fear. Heals for half of the damage dealt to HP each turn.")
+                # Both players see the new creature type, and it ends with the effect.
+                for viewer, side in ((knight, "you"), (enemy, "enemy")):
+                    snapshot = SOCKETS.snapshot_for(match, viewer.sid)
+                    assert snapshot[f"{side}_entity_type"] == "undead"
+                    assert snapshot[f"{side}_champion_mouseover"]["entity_type"] == "undead"
+                assert resolver.is_entity_type(knight, "undead")
+                enemy.cooldowns.clear()
+                lines = turn("howling_blast", spell)
+                assert enemy.res.hp < 500 and not effects.has_effect(knight, "lichborne"), lines
+                assert resolver.is_entity_type(knight, "humanoid")
+                enemy.cooldowns.clear()
+                if spell != PASS:
+                    turn(PASS, spell)
+                    assert effects.has_effect(knight, "feared"), "the immunity is over"
+            for class_id, spell, form in (("paladin", "hammer_of_justice", None), ("rogue", "kidney_shot", None),
+                                          ("mage", "ring_of_ice", None), ("druid", "cyclone", "moonkin_form")):
+                for running in (False, True):
+                    _, knight, enemy, turn = _duel(seat, class_id)
+                    if form:
+                        effects.apply_form(enemy, form)
+                    if running:
+                        turn(PASS, spell)
+                    lines = turn("lichborne", PASS if running else spell)
+                    assert any("tries to use Lichborne but" in line for line in lines), (spell, running, lines)
+                    assert not effects.has_effect(knight, "lichborne") and "lichborne" not in knight.cooldowns
+
+
+def scenario_lichborne_heals_for_half_of_the_damage_dealt() -> None:
+    def heal(knight, lines):
+        amounts = [int(n) for n in re.findall(
+            rf"{participant_ref(knight.sid)} recovers (\d+) HP[^ ]* from Lichborne\.", "\n".join(lines))]
+        assert len(amounts) <= 1, lines
+        return sum(amounts)
+
+    with _fixed_rolls():
+        for seat in SEATS:
+            # Diseases tick on the turn it is cast. 3 + 4 damage heals 3, once.
+            match, knight, enemy, turn = _duel(seat)
+            knight.res.hp = 100
+            _infect(knight, enemy, frost=9, blood=9)
+            lines = turn("lichborne")
+            assert (enemy.res.hp, heal(knight, lines), knight.res.hp) == (493, 3, 103), lines
+            assert match.combat_totals[knight.sid]["healing"] == 3
+            # Then a hit and both diseases: 10 + 3 + 4. The turn after that heals nothing.
+            lines = turn("runic_strike")
+            assert (enemy.res.hp, heal(knight, lines), knight.res.hp) == (476, 8, 111), lines
+            assert heal(knight, turn("runic_strike")) == 0 and knight.res.hp == 111
+
+            # Pets of the enemy count, own pets and shields do not.
+            _, knight, enemy, turn = _duel(seat, "hunter")
+            knight.res.hp = 100
+            effects.apply_effect_by_id(knight, "lichborne")
+            _add_pet(knight, "ghoul", "ghoul")
+            _add_pet(enemy, "companion", "frostsaber")
+            pet = enemy.pets["companion"]
+            pet.hp = pet.hp_max = 100
+            pet.stats["def"] = 0
+            lines = turn("blood_boil")
+            ghoul_hit = int(re.search(r"Ghoul melees the target for (\d+)", "\n".join(lines))[1])
+            dealt = 500 - enemy.res.hp - ghoul_hit + 100 - pet.hp
+            assert dealt > 500 - enemy.res.hp - ghoul_hit > 0, lines
+            assert heal(knight, lines) == dealt // 2, lines
+            _, knight, enemy, turn = _duel(seat)
+            knight.res.hp = 100
+            effects.apply_effect_by_id(knight, "lichborne")
+            effects.add_absorb(enemy, 6, source_name="Ice Barrier", effect_id="ice_barrier")
+            assert heal(knight, turn("runic_strike")) == (500 - enemy.res.hp) // 2 == 2
+
+            # It comes before the winner check. Cyclone stops it.
+            match, knight, enemy, turn = _duel(seat)
+            knight.res.hp = 1
+            effects.apply_effect_by_id(knight, "lichborne")
+            effects.apply_effect_by_id(knight, "corruption", overrides={"duration": 3, "tick_damage": 4, "source_sid": enemy.sid})
+            lines = turn("runic_strike")
+            assert knight.res.hp == 2 and match.phase == "combat", lines
+            _, knight, enemy, turn = _duel(seat)
+            knight.res.hp = 100
+            _infect(knight, enemy)
+            for effect_id in ("lichborne", "cyclone"):
+                effects.apply_effect_by_id(knight, effect_id)
+            lines = turn(PASS)
+            assert (enemy.res.hp, heal(knight, lines), knight.res.hp) == (493, 0, 100), lines
+            _, knight, enemy, turn = _duel(seat, "priest")
+            # Under Mindgames the hits heal the enemy, so there is no damage to heal from.
+            enemy.res.hp, enemy.stats["int"] = 400, 0
+            effects.apply_effect_by_id(knight, "lichborne")
+            lines = turn("runic_strike", "mindgames")
+            assert (enemy.res.hp, heal(knight, lines), knight.res.hp) == (410, 0, 500), lines
+
+            # Weapon effects at the end of the turn count too.
+            _, knight, enemy, turn = _duel(seat, "mage", {"weapon": "shadowmourne"})
+            for number in range(1, 6):
+                knight.res.hp = 100
+                effects.remove_effect(knight, "lichborne")
+                effects.apply_effect_by_id(knight, "lichborne")
+                hp = enemy.res.hp
+                lines = turn(PASS)
+                assert heal(knight, lines) == (hp - enemy.res.hp) // 2, lines
+            assert hp > enemy.res.hp, "Chaos Bane fires on turn 5"
 
 
 def scenario_raise_dead_and_the_ghoul() -> None:
@@ -1028,14 +1149,15 @@ def scenario_death_knight_codex() -> None:
     assert "heals you for 40% of the HP you lost in the last 2 turns. The current turn does not count." in texts["Death Strike"]
     assert "You can cast it once within the next 4 turns, for free" in texts["Dark Simulacrum"]
     assert texts["Icebound Fortitude"] == "Take 20% less damage and be immune to stuns for 3 turns."
+    assert "heals you for half of the damage you dealt to the HP of the enemy, their pets and totems." in texts["Lichborne"]
 
     icons = {
         "Physical": {"Runic Strike", "Death Strike"},
         "Magical": {"Howling Blast", "Blood Boil", "Asphyxiate", "Apocalypse", "Death Coil", "Sacrificial Pact"},
         "Single Target": {"Howling Blast", "Runic Strike", "Asphyxiate", "Apocalypse", "Death Coil", "Death Strike"},
-        "AoE": {"Blood Boil", "Sacrificial Pact"}, "Crowd Control": {"Asphyxiate"}, "Defensive": {"Icebound Fortitude"},
+        "AoE": {"Blood Boil", "Sacrificial Pact"}, "Crowd Control": {"Asphyxiate"}, "Defensive": {"Icebound Fortitude", "Lichborne"},
         "Utility": {"Dark Simulacrum"},
-        "Healing": {"Death Strike", "Sacrificial Pact"}, "Summon": {"Raise Dead", "Dark Transformation", "Summon Gargoyle"},
+        "Healing": {"Death Strike", "Sacrificial Pact", "Lichborne"}, "Summon": {"Raise Dead", "Dark Transformation", "Summon Gargoyle"},
     }
     table = html.split("const abilityIconCategories = {")[1].split("};")[0]
     for category, names in re.findall(r'"([^"]+)": \[([^\]]*)\]', table):

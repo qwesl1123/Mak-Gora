@@ -158,7 +158,8 @@ def _check_ability(path, data):
         assert isinstance(reset, dict), f"{path}.on_hit_cooldown_resets: expected an object"
         _ref(f"{path}.on_hit_cooldown_resets.ability_id", reset.get("ability_id"), ABILITIES)
 
-    _flag(f"{path}.cast_through_stuns", data.get("cast_through_stuns", False))
+    if "cast_through" in data:
+        _ref(f"{path}.cast_through", data["cast_through"], ("stunned", "feared"))
     if "heal_recent_damage_pct" in data:
         _integer(f"{path}.heal_recent_damage_pct", data["heal_recent_damage_pct"], 1)
     if "transform_pet" in data:
@@ -377,6 +378,10 @@ def _check_record(table, key, data):
             _effect_fields(path, data)
             _flag(f"{path}.ignore_mitigation", data.get("ignore_mitigation", False))
             _flag(f"{path}.persists_until_consumed", data.get("persists_until_consumed", False))
+            if "entity_type" in data:
+                assert data["entity_type"].strip(), f"{path}.entity_type: required"
+            if "heal_damage_dealt_pct" in data:
+                _integer(f"{path}.heal_damage_dealt_pct", data["heal_damage_dealt_pct"], 1)
             if "on_reapply" in data:
                 _ref(f"{path}.on_reapply", data["on_reapply"], ("refresh",))
                 assert not effects.is_effect_stackable(data), f"{path}.on_reapply: stacks already share one copy"

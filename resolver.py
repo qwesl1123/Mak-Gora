@@ -12,6 +12,7 @@ from .damage_types import (
     DAMAGE_SOURCE_ABSORB_EXPLOSION,
     DAMAGE_SOURCE_DIRECT_ABILITY,
     DAMAGE_SOURCE_DOT_TICK,
+    DAMAGE_SOURCE_PET,
     DAMAGE_SOURCE_ON_HIT_PROC,
     DAMAGE_SOURCE_SELF,
     damage_school,
@@ -80,7 +81,7 @@ def entity_type_of(target: PlayerState | PetState | None, default: str | None = 
     """Return normalized entity_type for a runtime entity, if available."""
     if target is None:
         return default
-    entity_type = getattr(target, "entity_type", None)
+    entity_type = current_entity_type(target)
     if entity_type is None:
         return default
     normalized = str(entity_type).strip().lower()
@@ -98,6 +99,7 @@ from .pet_ai import change_pet_template, run_pet_phase, cleanup_pets, living_pet
 
 # Centralized mechanics (passives/DoTs/mitigation/regen) live here.
 from .effects import (
+    current_entity_type,
     PlayerProducedHealingEvent,
     trigger_on_hit_passives,
     damage_multiplier_from_passives,
@@ -2332,6 +2334,24 @@ def resolve_end_of_turn_stage(
         # immediately rechecks that opponent) before cleanup.
         resolve_shield_of_vengeance_chain(sids[0], sids[1])
         resolve_shield_of_vengeance_chain(sids[1], sids[0])
+
+    # The last damage of the turn is done, so effects such as Lichborne can heal
+    # for all of it at once. Mindgames can turn the heal into damage, so the
+    # reaction logs are flushed after it.
+    for sid in sids:
+        ps = match.state[sid]
+        for effect in list(ps.effects):
+            heal_value = ps.damage_dealt_this_turn * int(effect.get("heal_damage_dealt_pct", 0) or 0) // 100
+            if heal_value > 0 and not has_flag(ps, "cycloned"):
+                resolve_queued_player_healing_event({
+                    "producer_sid": sid,
+                    "recipient": ps,
+                    "requested_healing": heal_value,
+                    "source_name": effect_name(effect["id"]),
+                    "source_id": effect.get("id"),
+                })
+
+    if periodic_activations:
         # The post-periodic explosion can itself trigger deferred reactions;
         # flush every queue so nothing leaks past duration/pet cleanup.
         flush_deferred_damage_reaction_logs()
@@ -2348,7 +2368,7 @@ def resolve_end_of_turn_stage(
         tick_player_effects(ps)
         tick_cooldowns(ps)
         ps.last_two_turns_damage = (ps.last_two_turns_damage[1], ps.damage_taken_this_turn)
-        ps.damage_taken_this_turn = 0
+        ps.damage_taken_this_turn = ps.damage_dealt_this_turn = 0
 
     # end_of_turn: pet_cleanup
     cleanup_pets(match)
@@ -2441,8 +2461,9 @@ def can_cast_while_crowd_control(
     incoming_cc: bool = False,
 ) -> bool:
     is_crowd_control_locked = bool(reason or has_flag(actor, "cycloned") or incoming_cc)
-    if ability.get("cast_through_stuns"):
-        return get_cant_act_reason(actor, ignore_stuns=True) is None and (not incoming_cc or reason == "stunned")
+    through = ability.get("cast_through")
+    if through:
+        return get_cant_act_reason(actor, ignore_reason=through) is None and (not incoming_cc or reason == through)
     if ability.get("allow_while_crowd_control"):
         return is_crowd_control_locked
     if ability.get("allow_while_stunned"):
@@ -2464,8 +2485,8 @@ def resolve_action_denial_stage(
     actor_cannot_act = start_locked or (include_runtime_cant_act and cannot_act(actor))
     if not actor_cannot_act:
         return None
-    reason = get_cant_act_reason(actor, ignore_stuns=bool(ability.get("cast_through_stuns")))
-    if ability.get("cast_through_stuns") and incoming_cc_reason:
+    reason = get_cant_act_reason(actor, ignore_reason=ability.get("cast_through"))
+    if ability.get("cast_through") and incoming_cc_reason:
         reason = reason or incoming_cc_reason
     # Crowd control cast this turn may not have landed yet, so the actor's own
     # effects cannot always tell a stun from a fear.
@@ -3133,7 +3154,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 return True
         return False
 
-    def cant_act_reason_ignoring_committed_on_hit_riders(target_sid: str, target: PlayerState | PetState, *, ignore_stuns=False) -> str | None:
+    def cant_act_reason_ignoring_committed_on_hit_riders(target_sid: str, target: PlayerState | PetState, *, ignore_reason: str | None = None) -> str | None:
         protected_ids = turn_ctx.committed_action_protected_effect_ids.get(target_sid, set())
         reason_priority = {"stunned": 0, "frozen": 1, "feared": 2, "terrified": 3}
         best: tuple[int, str] | None = None
@@ -3143,7 +3164,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 continue
             flags = effect.get("flags", {}) or {}
             reason = effect.get("cant_act_reason")
-            if ignore_stuns and reason == "stunned":
+            if reason and reason == ignore_reason:
                 continue
             if not reason and flags.get("stunned"):
                 reason = "stunned"
@@ -3421,9 +3442,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
         actor_runtime_locked = cannot_act_ignoring_committed_on_hit_riders(actor_sid, actor)
         if actor_runtime_locked:
-            through_stuns = ability.get("cast_through_stuns", False)
-            reason = cant_act_reason_ignoring_committed_on_hit_riders(actor_sid, actor, ignore_stuns=through_stuns)
-            denied = bool(reason) if through_stuns else not can_cast_while_crowd_control(ability, actor, reason=reason)
+            through = ability.get("cast_through")
+            reason = cant_act_reason_ignoring_committed_on_hit_riders(actor_sid, actor, ignore_reason=through)
+            denied = bool(reason) if through else not can_cast_while_crowd_control(ability, actor, reason=reason)
             if denied:
                 if has_flag(actor, "cycloned"):
                     reason_text = "is cycloned and cannot act"
@@ -4556,8 +4577,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 continue
             flags = effect.get("flags", {}) or {}
             if flags.get("stunned") or effect.get("cant_act_reason"):
-                if turn_ctx.immediate_contexts[target_sid].get("ability", {}).get("cast_through_stuns"):
-                    if effect.get("cant_act_reason") == "stunned":
+                through = turn_ctx.immediate_contexts[target_sid].get("ability", {}).get("cast_through")
+                if through:
+                    if effect.get("cant_act_reason") == through:
                         continue
                     if flags.get("cycloned"):
                         return "cycloned"
@@ -5069,6 +5091,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             source_id=source_id,
             critical_instances=critical_instances,
         )
+        if source_kind != DAMAGE_SOURCE_PET and (target if is_player_target else match.state[target.owner_sid]) is not source:
+            source.damage_dealt_this_turn += total_remaining
         _resolve_target_post_damage_reactions_stage(
             target_entity=target,
             hp_damage=total_remaining,

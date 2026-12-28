@@ -1530,9 +1530,9 @@ def scenario_capacitor_totem_lands_before_every_action() -> bool:
                 before = {fx["id"] for fx in champion.effects}
 
                 lines = act("healing_stream", ability_id)
-                goes_off = ability_id in blocks or bool(ability.get("cast_through_stuns"))
+                goes_off = ability_id in blocks or ability.get("cast_through") == "stunned"
                 assert lines[0].startswith(f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges!"), f"{case}: {lines}"
-                if not ability.get("cast_through_stuns"):
+                if ability.get("cast_through") != "stunned":
                     assert _has_effect(champion, "capacitor_totem_stun") is not goes_off, case
                 denied = f"{participant_ref(champion.sid)} tries to use {ability['name']} but is stunned and cannot act."
                 assert (denied in lines) is not goes_off, f"{case}: {lines}"

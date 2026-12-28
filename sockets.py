@@ -18,6 +18,7 @@ from .engine.effects import (
     build_champion_mouseover_payload,
     build_effect_panel_payload,
     champion_effects,
+    current_entity_type,
     current_form_id,
     effect_template,
     get_cant_act_reason,
@@ -521,7 +522,7 @@ def snapshot_for(match, viewer_sid):
         ps = match.state.get(sid)
         if not ps:
             return None
-        return ps.entity_type
+        return current_entity_type(ps)
 
     def champion_mouseover_for(sid):
         ps = match.state.get(sid)
