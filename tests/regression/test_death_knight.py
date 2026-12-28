@@ -20,6 +20,7 @@ from harness import (
     resolver,
     submit_turn,
 )
+from games.duel.content.items import ITEMS
 from games.duel.engine.combat_log import participant_ref
 from .helpers import _add_pet, _guard_with_boar
 from .test_bounded_combat_log import _bar_cues
@@ -197,7 +198,7 @@ def scenario_death_knight_critical_hits_and_misses() -> None:
                 assert "Miss!" in lines[0], lines
                 assert knight.res.hp == 100 and knight.res.runic_power == 30 - TABLE[ability_id][0]
                 assert [effects.get_effect(enemy, key)["duration"] for key in DISEASES] == [3, 4], lines
-                assert not any("infects" in line or "bursting" in line or "breaks out" in line for line in lines), lines
+                assert not any("nfects" in line or "bursting" in line or "breaks out" in line for line in lines), lines
 
 
 def scenario_diseases_tick_refresh_and_never_stack() -> None:
@@ -209,9 +210,10 @@ def scenario_diseases_tick_refresh_and_never_stack() -> None:
                 name = effects.EFFECT_TEMPLATES[effect_id]["name"]
                 school = effects.EFFECT_TEMPLATES[effect_id]["subschool"].title()
                 tick = f"{them} suffers {TICK[effect_id]} {school} damage from {name}."
-                infects = f"{me} infects the enemy with {name}."
+                infects = f" Infects {'enemies' if ability_id == 'blood_boil' else 'the enemy'} with {name}."
                 lines = turn(ability_id)
-                assert lines.index(infects) == 1 and lines.count(tick) == 1, lines
+                assert lines[0].startswith(me) and lines[0].endswith(f" damage.{infects}"), lines
+                assert lines.count(tick) == 1 and sum("nfects" in line for line in lines) == 1, lines
                 power = knight.res.runic_power
                 for _ in range(2):
                     assert turn(PASS).count(tick) == 1
@@ -220,7 +222,7 @@ def scenario_diseases_tick_refresh_and_never_stack() -> None:
                 _ready(knight, ability_id)
                 with patch.object(resolver, "roll", lambda _die, _rng: 1):
                     lines = turn(ability_id)
-                assert infects in lines and sum(effect["id"] == effect_id for effect in enemy.effects) == 1
+                assert lines[0].endswith(infects) and sum(effect["id"] == effect_id for effect in enemy.effects) == 1
                 fresh = effects.get_effect(enemy, effect_id)
                 assert (fresh["duration"], fresh["tick_damage"]) == (5, TICK[effect_id] - 1)
                 ticks = sum(any(f"from {name}." in line for line in turn(PASS)) for _ in range(8))
@@ -262,9 +264,9 @@ def scenario_blood_boil_infects_everyone_it_hits() -> None:
             enemy.pets["d"].hp = 3  # Dies from the hit, so there is nothing left to infect.
             effects.add_absorb(enemy, 4, source_name="Test shield")
             lines = turn("blood_boil")
-            named = ("the enemy", f"{them}'s Frostsaber", f"{them}'s Mana Tide Totem", f"{them}'s Imp (imp1)")
-            assert [line for line in lines if " infects " in line] == [
-                f"{me} infects {name} with Blood Plague." for name in named], lines
+            # One sentence on the cast covers everyone in the area.
+            assert lines[0].startswith(me) and lines[0].endswith(" Infects enemies with Blood Plague."), lines
+            assert sum("nfects" in line for line in lines) == 1, lines
             # 6 on the champion, shield included, and 6 on each of the four pets, as the log says.
             dealt = 6 * 5
             assert knight.res.runic_power == dealt, (knight.res.runic_power, lines)
@@ -273,6 +275,34 @@ def scenario_blood_boil_infects_everyone_it_hits() -> None:
                 assert effects.has_effect(pet, "blood_plague")
             turn(PASS)
             assert knight.res.runic_power == dealt, "the disease's ticks give nothing"
+
+            # A champion who dodged isn't infected, so the sentence names the pets that were.
+            _, knight, enemy, turn = _duel(seat, "warlock", power=0)
+            _, them = _names(knight, enemy)
+            effects.apply_effect_by_id(enemy, "blink", overrides={"duration": 2})
+            for key in ("a", "b"):
+                _add_pet(enemy, key, "imp")
+                enemy.pets[key].hp = enemy.pets[key].hp_max = 60
+                enemy.pets[key].action_consumed = True
+            lines = turn("blood_boil")
+            assert lines[0].endswith(f" Infects {them}'s Imp (imp1), {them}'s Imp (imp2) with Blood Plague."), lines
+            assert not effects.has_effect(enemy, "blood_plague")
+
+
+def scenario_weapon_proc_stays_with_blood_boil() -> None:
+    """The proc and the drain each follow their own cast, whoever is player 1."""
+    for seat in SEATS:
+        with _fixed_rolls(), patch.dict(ITEMS["thunderfury"]["passive"][0], chance=1.0):
+            _, knight, enemy, turn = _duel(seat, "warlock", {"weapon": "thunderfury"}, power=0)
+            me, them = _names(knight, enemy)
+            enemy.res.hp -= 50
+            lines = turn("blood_boil", "drain_life")
+            boil = next(i for i, line in enumerate(lines) if "cast Blood Boil." in line)
+            drain = next(i for i, line in enumerate(lines) if "cast Drain Life." in line)
+            assert (boil, drain) == ((0, 2) if lines[0].startswith(me) else (2, 0)), lines
+            assert lines[boil].endswith(" Infects enemies with Blood Plague."), lines
+            assert "blasts the target with lightning" in lines[boil + 1], lines
+            assert lines[drain + 1].startswith(f"{them} drains "), lines
 
 
 def scenario_asphyxiate_is_a_shadow_stun() -> None:
@@ -1292,7 +1322,8 @@ def scenario_death_knight_under_mindgames() -> None:
                 flip()
                 lines = turn(ability_id)
                 assert effects.has_effect(enemy, effect_id) and knight.res.runic_power == power, (ability_id, lines)
-                assert any(" infects the enemy with " in line for line in lines), lines
+                who = "enemies" if ability_id == "blood_boil" else "the enemy"
+                assert f" Infects {who} with " in lines[0], lines
                 assert enemy.res.hp > 300, lines
             for key in DISEASES:
                 effects.remove_effect(enemy, key)
@@ -1334,7 +1365,7 @@ def scenario_death_knight_against_immunity() -> None:
                     assert knight.res.runic_power == 60 - TABLE[ability_id][0], (shield, ability_id, lines)
                     assert not effects.has_effect(enemy, "stunned") and not effects.has_effect(enemy, "frost_fever")
                     assert effects.get_effect(enemy, "blood_plague")["duration"] == 4, "a disease already there stays on"
-                    assert not any("infects" in line or "bursting" in line or "breaks out" in line for line in lines), lines
+                    assert not any("nfects" in line or "bursting" in line or "breaks out" in line for line in lines), lines
 
                 # The Ghoul and the Monstrosity get through a Cloak, Gargoyle Strike doesn't.
                 _, knight, enemy, turn = _duel(seat, class_id)
@@ -1392,11 +1423,11 @@ def scenario_death_knight_against_a_guarding_boar() -> None:
                 assert 500 - boar.hp == HIT[ability_id] + {"howling_blast": 3, "blood_boil": 4, "apocalypse": 32}.get(ability_id, 0), lines
                 assert 500 - enemy.res.hp == {"blood_boil": 10, "apocalypse": 7}.get(ability_id, 0), lines
                 if ability_id == "howling_blast":
-                    assert f"{me} infects {them}'s Barrens Boar with Frost Fever." in lines, lines
+                    assert lines[0].endswith(f" Infects {them}'s Barrens Boar with Frost Fever."), lines
                     assert effects.has_effect(boar, "frost_fever") and not effects.has_effect(enemy, "frost_fever")
                 elif area:
-                    assert f"{me} infects the enemy with Blood Plague." in lines
-                    assert f"{me} infects {them}'s Barrens Boar with Blood Plague." in lines, lines
+                    assert lines[0].endswith(" Infects enemies with Blood Plague."), lines
+                    assert effects.has_effect(boar, "blood_plague") and effects.has_effect(enemy, "blood_plague")
                     assert knight.res.runic_power == 50 + 12
                 elif ability_id == "apocalypse":
                     named = f"{them}'s Barrens Boar"

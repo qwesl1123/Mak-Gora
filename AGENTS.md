@@ -778,7 +778,7 @@ Disease and poison use `dispel_kind` for the panel and typed dispels. Damage and
 
 ## Damage-over-time data
 
-Attached DoTs can supply `dot.log` on application and refresh. Use `{actor}` for the caster and `{target}` for the actual recipient. A landed cast with `burst_dots` consumes the listed effects on that recipient, reducing each remaining scheduled tick before applying one packet per effect. `burst_log` beside it fills the same two names and replaces the full stop after the ability name, only when at least one listed effect bursts. One sentence at the end of the cast line then names every burst effect and its damage. Use the cast's Mindgames state and credit the packet to its damage and resource gains.
+Attached DoTs can supply `dot.log` on application and refresh, such as `Infects {target} with Frost Fever.` It ends the cast line, once per cast. `{target}` is the actual recipient. For an area attack it reads "enemies", or names the pets it landed on when the champion got away. `{actor}` is the caster. A landed cast with `burst_dots` consumes the listed effects on that recipient, reducing each remaining scheduled tick before applying one packet per effect. `burst_log` beside it fills the same two names and replaces the full stop after the ability name, only when at least one listed effect bursts. One sentence at the end of the cast line then names every burst effect and its damage. Use the cast's Mindgames state and credit the packet to its damage and resource gains.
 
 `ability["dot"]` describes a DoT, so never branch on a DoT's ID. `effects.apply_ability_dot()` puts it on a champion or pet and `effects.advance_dot_tick()` moves it by one turn:
 
@@ -991,11 +991,13 @@ the end-of-turn stage and keep them at the end of the turn, so that they appear
 before the next action is chosen.
 Among actions, show crowd control first, then Blink, protection and immediate forced misses,
 then ordinary actions including heals. A dodge that stops a same-turn debuff
-comes before it. On-hit forced misses leave committed attacks in player order.
-Keep redirects, direct DoT applications and damage events with `log_with_cast`,
-such as the spell Dragonwrath duplicates, with their casts.
-Show other triggered events in player order before end-of-turn processing. Preserve
-causal exceptions such as pre-action interceptions and deferred dispels.
+comes before it, and so does a `priority_defensive` that stops same-turn crowd
+control or a debuff, such as Unending Resolve against Asphyxiate. Crowd control
+that lands anyway stays first. On-hit forced misses leave committed attacks in player order.
+Everything a cast triggers before end-of-turn processing goes right below it and
+above the other cast: redirects, DoT applications, weapon procs, duplicated
+spells, drains and the pets an area attack hits. Preserve causal exceptions such
+as pre-action interceptions and deferred dispels.
 Never infer priority from log text or reorder an already sequenced entry.
 
 ### Combat log playback

@@ -1929,14 +1929,14 @@ def consume_next_offense_empowerments(
 
 
 def dot_log_text(
-    text: str, actor_sid: str, recipient: PlayerState | PetState, pet_label: str | None = None
+    text: str, actor_sid: str, recipient: PlayerState | PetState, label: str | None = None
 ) -> str:
     """Fill the names into a DoT's ``log`` or a ``burst_log``.
 
-    An area attack passes the ``pet_label`` its own hit line used, so numbered
-    pets such as Imps keep their number.
+    An area attack passes the ``label`` for everyone it hit.
     """
-    label = pet_label or _entity_log_label(recipient) if isinstance(recipient, PetState) else "the enemy"
+    if not label:
+        label = _entity_log_label(recipient) if isinstance(recipient, PetState) else "the enemy"
     return text.replace("{actor}", participant_ref(actor_sid)).replace("{target}", label)
 
 
@@ -4275,7 +4275,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                         damage_instances=event.get(
                             "raw_damage_instances", event.get("damage_instances")
                         ),
-                        log_with_cast=bool(event.get("log_with_cast")),
                     )
                 )
 
@@ -4517,7 +4516,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
     def deny_context(actor: PlayerState, ctx: Dict[str, Any], denial: Dict[str, Any]) -> None:
         """Settle a denied cast. It changes nothing, so an effect it had refreshed comes back."""
-        for effect_id in ctx.get("pre_resolved_self_effects", {}):
+        for effect_id in ctx.pop("pre_resolved_self_effects", {}):
             remove_effect(actor, effect_id)
         actor.effects.extend(ctx.get("refreshed_effects", []))
         ctx["damage"] = int(denial.get("damage", 0) or 0)
@@ -5568,6 +5567,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return ""
         return f"{', '.join(names)} breaks out on {label} for {' and '.join(damages)}!{''.join(flips)}"
 
+    # Attached DoTs with their own ``log`` that landed: recipient, label of the hit, cue.
+    landed_dots: dict[str, list[tuple[PlayerState | PetState, str | None, str]]] = {sid: [] for sid in sids}
+
     def apply_direct_damage_dot(
         actor_sid: str,
         result: Dict[str, Any],
@@ -5602,7 +5604,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         cue = status_cue(target, dot_id)
         resolved_target_label = _entity_log_label(target)
         if dot_data.get("log"):
-            log.append(dot_log_text(dot_data["log"], actor_sid, target, pet_label) + cue)
+            # An area attack is still reaching the pets, so log_landed_dots() writes this.
+            landed_dots[actor_sid].append((target, pet_label, cue))
         elif dot_id == "dragon_roar_bleed":
             log.append(f"Dragon Roar applies bleed on {resolved_target_label}." + cue)
         elif dot_id == "wildfire_burn":
@@ -5612,12 +5615,23 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             verb = "refreshes" if refreshed else "applies"
             log.append(f"{participant_ref(actor_sid)} {verb} {effect_name(dot_id)} for {damage_phrase(tick_damage, applied_dot)} per turn." + cue)
 
+    def log_landed_dots(actor_sid: str) -> None:
+        """End the cast line with one sentence for everyone the cast put its DoT on."""
+        landed = landed_dots[actor_sid]
+        if not landed:
+            return
+        ability = ABILITIES[results[actor_sid]["ability_id"]]
+        recipient, label, _ = landed[0]
+        if ability_target_mode(ability) == "aoe_enemy":
+            # Name the pets only when the champion got away.
+            label = "enemies" if isinstance(recipient, PlayerState) else ", ".join(name for _, name, _ in landed)
+        text = dot_log_text(ability["dot"]["log"], actor_sid, recipient, label)
+        action_logs[actor_sid][0] += f" {text}{''.join(cue for *_, cue in landed)}"
+
     def append_extra_logs(actor_sid: str, target_sid: str, result: Dict[str, Any]) -> None:
         for entry in result.get("extra_logs", []) or []:
             if isinstance(entry, str):
-                # Immediate effects include the cast's redirect or reveal detail.
-                logs = action_logs if result.get("immediate_only") else secondary_logs
-                logs[actor_sid].append(entry)
+                secondary_logs[actor_sid].append(entry)
                 continue
             if not isinstance(entry, dict) or entry.get("type") != "damage_event":
                 continue
@@ -5654,10 +5668,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             formatted = format_damage_log(str(entry.get("log_template") or ""), dealt_data)
             formatted = f"{formatted}{mindgames_flip_suffix(dealt_data)}"
             if formatted:
-                # A duplicated spell reads as part of its cast, so the opponent's
-                # action must not come between them.
-                logs = action_logs if entry.get("log_with_cast") else secondary_logs
-                logs[actor_sid].append(formatted)
+                secondary_logs[actor_sid].append(formatted)
 
     def finalize_actor_result(
         actor_sid: str,
@@ -5692,6 +5703,15 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     finalize_actor_result(sids[1], sids[0], result2, dealt2_data)
 
     def display_priority(sid: str) -> int:
+        # A priority defense that went off comes before the crowd control or
+        # debuff that it stopped. Crowd control that landed anyway stays first.
+        enemy_sid = sids[1] if sid == sids[0] else sids[0]
+        if (
+            turn_ctx.immediate_contexts[sid].get("pre_resolved_self_effects")
+            and ABILITIES.get(cast_ids[enemy_sid], {}).get("target_effects")
+            and not outgoing_immediate_cc[enemy_sid]
+        ):
+            return 0
         return _action_log_priority(ABILITIES.get(cast_ids[sid], {}))
 
     deferred_dispel_logs: list[str] = []
@@ -5743,6 +5763,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     actor_sid, result, pet_result, log=secondary_logs[actor_sid], pet_label=pet_label
                 )
 
+    for sid in sids:
+        log_landed_dots(sid)
+
     for actor_sid, target_sid, result in ((sids[0], sids[1], result1), (sids[1], sids[0], result2)):
         ability_id = str(result.get("ability_id", "") or "")
         ability = ABILITIES.get(ability_id, {})
@@ -5768,16 +5791,14 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
     # The casts enter the log only now, because their hits show the gains above.
     # Casts with a fixed order are shown in it, so a dodge comes before the
-    # Typhoon or Mindgames that it stopped.
+    # Typhoon or Mindgames that it stopped. What a cast triggered, such as weapon
+    # procs, drains and pets hit, stays right below it. From here on the shared
+    # damage and AoE helpers write directly to the chronological log.
     for sid in (first_sid, second_sid) if fixed_order else sorted(sids, key=display_priority):
         match.log.extend(action_logs[sid])
+        match.log.extend(secondary_logs.pop(sid))
     # Deferred dispels must follow the same-turn effects they can remove.
     match.log.extend(deferred_dispel_logs)
-
-    # Drain in player order. Shared damage and AoE helpers now write directly
-    # to the chronological log for the entire end-of-turn stage.
-    for sid in sids:
-        match.log.extend(secondary_logs.pop(sid))
 
     end_of_turn_result = resolve_end_of_turn_stage(
         match=match,

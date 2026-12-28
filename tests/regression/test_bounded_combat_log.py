@@ -260,6 +260,9 @@ def scenario_control_and_protection_log_priority() -> bool:
         for match, actions, rogue, mage in _both_player_orders(("rogue", "cheap_shot"), ("mage", ability)):
             submit_turn(match, *actions)
             cast, response = match.log[1:3]
+            if ability == "iceblock":
+                # Ice Block stops the stun, so it comes first.
+                cast, response = response, cast
             assert cast.startswith(f"{participant_ref(rogue.sid)} uses their bare hands to cast Cheap Shot.")
             assert rogue.cooldowns == {"cheap_shot": [2]} and mage.res.mp == 80
             if ability == "iceblock":
@@ -293,6 +296,27 @@ def scenario_control_and_protection_log_priority() -> bool:
             assert match.log[2].endswith(outcome)
             assert caster.res.mp == 72 and defender.res.hp == defender.res.hp_max
             assert effects.get_effect(defender, ability)["duration"] == duration
+    return True
+
+
+def scenario_defense_logs_before_the_control_it_stops() -> bool:
+    """A defense that stops a same-turn cast comes first, whoever is player 1."""
+    for opponent, control in ((("death_knight", "asphyxiate"), "Asphyxiate"), (("priest", "mindgames"), "Mindgames")):
+        for match, actions, caster, warlock in _both_player_orders(opponent, ("warlock", "unending_resolve")):
+            submit_turn(match, *actions)
+            defense, stopped = _turn_lines(match, 1)[:2]
+            assert defense.startswith(f"{participant_ref(warlock.sid)} uses their bare hands to cast Unending Resolve.")
+            assert stopped.startswith(f"{participant_ref(caster.sid)} uses their bare hands to cast {control}.")
+            assert "immune" in stopped.lower(), stopped
+
+    # Fear stops Icebound Fortitude, so it stays above the denied attempt.
+    for match, actions, warlock, knight in _both_player_orders(
+        ("warlock", "fear"), ("death_knight", "icebound_fortitude"),
+    ):
+        submit_turn(match, *actions)
+        fear, denied = _turn_lines(match, 1)[:2]
+        assert "cast Fear." in fear
+        assert denied == f"{participant_ref(knight.sid)} tries to use Icebound Fortitude but is feared and cannot act."
     return True
 
 
@@ -410,15 +434,16 @@ def scenario_proc_reminders_before_actions_and_damage() -> bool:
             view = SOCKETS.snapshot_for(match, sid)
             lines = view["log"]
             assert lines == SOCKETS._combat_log_payload(match, sid, after=0)["log"]
+            # The weapon proc stays right below the cast that triggered it.
             if match.players[0] == mage.sid:
-                blast, bomb, burn = lines[3:6]
+                blast, proc, bomb, burn = lines[3:7]
             else:
-                bomb, burn, blast = lines[3:6]
+                bomb, burn, blast, proc = lines[3:7]
             assert "cast Fire Blast." in blast and "cast Wildfire Bomb." in bomb
             assert "Wildfire Bomb applies Wildfire Burn" in burn
-            assert "blasts the target with lightning" in lines[6] and "Nature damage." in lines[6]
+            assert "blasts the target with lightning" in proc and "Nature damage." in proc
             assert "from Wildfire Burn." in lines[7]
-            assert view["log_damage"][6][0][2] == "nature"
+            assert view["log_damage"][lines.index(proc)][0][2] == "nature"
 
     for match, actions, hunter, shaman in _both_player_orders(("hunter", "wildfire_bomb"), ("shaman", "pass_turn")):
         shaman.res.hp = 30
@@ -492,7 +517,7 @@ def scenario_secondary_log_priority_and_pet_ticks() -> bool:
         if match.players[0] == hunter.sid:
             surge, bomb, burn, drain, healing = lines[:5]
         else:
-            surge, drain, bomb, burn, healing = lines[:5]
+            surge, drain, healing, bomb, burn = lines[:5]
         assert "cast Wildfire Bomb." in bomb and "cast Drain Life." in drain
         assert burn == f"Wildfire Bomb applies Wildfire Burn on {participant_ref(warlock.sid)}."
         assert surge == f"{participant_ref(hunter.sid)} has Arcane Surge!"
@@ -666,8 +691,8 @@ def scenario_critical_damage_components() -> bool:
     druid.res.rage = 100
     submit_turn(match, "swipe", "pass_turn")
     payload = SOCKETS.snapshot_for(match, druid.sid)
-    assert "Swipe hits" in payload["log"][6]
-    assert [payload["log_damage"][i][0][3] for i in (4, 6)] == [True, True]
+    assert "Swipe hits" in payload["log"][5]
+    assert [payload["log_damage"][i][0][3] for i in (4, 5)] == [True, True]
     return True
 
 
@@ -931,15 +956,15 @@ def scenario_resource_reveal_healing() -> bool:
         ("cast Penance (Self).", 40), *((" HP", value) for value in hp), ("Physical damage", priest.res.hp),
     ])
 
-    # Lifesteal lands on its own line, after both direct hits.
+    # Lifesteal lands on its own line, right below its cast.
     match = make_match("warlock", "mage")
     warlock, mage = (match.state[sid] for sid in match.players)
     warlock.res.hp = 40
     submit_turn(match, "drain_life", "fireball")
     values = [res["hp"] for _, res, _ in _bar_cues(match, warlock.sid, "you")]
-    assert values[1] < 40 and values[-1] == warlock.res.hp > values[1]
+    assert values[1] > 40 and values[-1] == warlock.res.hp < values[1]
     _check_bars(match, warlock, "hp", [
-        ("cast Drain Life.", 40), ("Fire damage", values[1]), (f"drains {values[-1] - values[1]} HP", values[-1]),
+        ("cast Drain Life.", 40), (f"drains {values[1] - 40} HP", values[1]), ("Fire damage", values[-1]),
     ])
 
     # A DoT tick, its lifesteal and an HoT are separate end-of-turn events.
@@ -1376,7 +1401,7 @@ def scenario_mirror_healing_and_sacrifice_labels() -> bool:
     assert [match.combat_totals[sid]["healing"] for sid in match.players] == [8, 28]
     for sid, a, b in zip(match.players, ("Warlock(you)", "Warlock"), ("Warlock", "Warlock(you)")):
         lines = SOCKETS.snapshot_for(match, sid)["log"]
-        assert lines[3:5] == [f"{a} drains 8 HP.", f"{b} drains 8 HP."]
+        assert [lines[2], lines[4]] == [f"{a} drains 8 HP.", f"{b} drains 8 HP."]
         assert lines[6] == (f"{a} uses their bare hands to cast Dark Pact. "
                             f"{a} sacrifices 16 HP and gains 32 absorb from Dark Pact.")
         assert lines[-2] == f"{b} uses their bare hands to cast Healthstone. Healthstone restores 20 HP."
@@ -1392,7 +1417,9 @@ def scenario_mirror_pet_owner_labels() -> bool:
         player.active_pet_id = "local"
     submit_turn(hunters, "multi_shot", "multi_shot")
     for sid, a, b in zip(hunters.players, ("Hunter(you)", "Hunter"), ("Hunter", "Hunter(you)")):
-        assert SOCKETS.snapshot_for(hunters, sid)["log"][3:] == [
+        lines = SOCKETS.snapshot_for(hunters, sid)["log"]
+        assert "cast Multi-Shot." in lines[1] and "cast Multi-Shot." in lines[3]
+        assert [lines[2], *lines[4:]] == [
             f"Multi-Shot hits {b}'s Frostsaber for 17 Physical damage.",
             f"Multi-Shot hits {a}'s Frostsaber for 17 Physical damage.",
             f"{a}'s Frostsaber bites the target for 11 Physical damage.",
@@ -1433,8 +1460,8 @@ def scenario_combat_log_legendary_proc_and_periodic_labels() -> bool:
     for sid, a, b in ((first, "Warrior(you)", "Warrior"), (second, "Warrior", "Warrior(you)")):
         lines = SOCKETS.snapshot_for(match, sid)["log"]
         assert lines[1] == f"{a} uses {weapon} to cast Basic Attack. Roll d4 = 4. Deals 6 Physical damage."
-        assert lines[2] == f"{b} uses their bare hands to cast Pass Turn. Passes the turn."
-        assert lines[3] == f"{a} blasts the target with lightning from {weapon}. Roll d3 = 2. Deals 10 Nature damage."
+        assert lines[3] == f"{b} uses their bare hands to cast Pass Turn. Passes the turn."
+        assert lines[2] == f"{a} blasts the target with lightning from {weapon}. Roll d3 = 2. Deals 10 Nature damage."
         assert lines[4] == f"{a}'s Scourgelord Chestplate devours 11 HP and empowers their next attack!"
         assert lines[-2:] == [f"Vial of Shadows hits {a} for 8 Shadow damage.",
                               f"Vial of Shadows hits {b} for 9 Shadow damage."]

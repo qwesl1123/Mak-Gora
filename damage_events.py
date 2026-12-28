@@ -67,7 +67,6 @@ class PassiveDamageEvent(TypedDict, total=False):
     log_template: str
     damage_instances: List[int]
     raw_damage_instances: List[int]
-    log_with_cast: bool  # presentation only; see make_passive_damage_event()
 
 
 class QueuedDamageEvent(TypedDict, total=False):
@@ -89,7 +88,6 @@ class QueuedDamageEvent(TypedDict, total=False):
     subschool: Any
     log_template: str
     damage_instances: List[int]
-    log_with_cast: bool
 
 
 def _coerce_non_negative_int(value: Any) -> int:
@@ -132,7 +130,6 @@ def make_passive_damage_event(
     raw_incoming: Any = None,
     damage_instances: Optional[List[int]] = None,
     raw_damage_instances: Optional[List[int]] = None,
-    log_with_cast: bool = False,
 ) -> PassiveDamageEvent:
     """Build a producer-side damage event for ``trigger_on_hit_passives()``.
 
@@ -141,10 +138,6 @@ def make_passive_damage_event(
     events (void_blade, lightning_blast, duplicate_offensive_spell); fully
     resolved events like strike-again must leave it unset so the key is
     absent from the dict.
-
-    ``log_with_cast`` shows the event's line right below the cast that caused
-    it, instead of with the triggered events after both casts. It never changes
-    when the damage is applied.
     """
     event: PassiveDamageEvent = {
         "incoming": _coerce_non_negative_int(incoming),
@@ -163,8 +156,6 @@ def make_passive_damage_event(
         event["damage_instances"] = list(damage_instances)
     if raw_damage_instances is not None:
         event["raw_damage_instances"] = list(raw_damage_instances)
-    if log_with_cast:
-        event["log_with_cast"] = True
     return event
 
 
@@ -178,7 +169,6 @@ def make_queued_damage_event(
     school: Any = "physical",
     subschool: Any = None,
     damage_instances: Any = None,
-    log_with_cast: bool = False,
 ) -> QueuedDamageEvent:
     """Build a resolver-side queued ``"damage_event"`` extra-log entry.
 
@@ -203,6 +193,4 @@ def make_queued_damage_event(
     normalized_instances = normalize_damage_instances(damage_instances)
     if normalized_instances:
         event["damage_instances"] = normalized_instances
-    if log_with_cast:
-        event["log_with_cast"] = True
     return event
