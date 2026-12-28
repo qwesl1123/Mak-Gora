@@ -50,6 +50,13 @@ if __name__ == "__main__":
     warrior.res.rage = 50
     target.res.hp = 10
     execute = SOCKETS.snapshot_for(match, warrior.sid)
+    stolen = {}
+    for name, enemy, ability in (("fireball", "mage", "fireball"), ("hammer", "paladin", "hammer_of_justice")):
+        match = make_match("death_knight", enemy)
+        match.room_id = "death_knight"
+        match.state[match.players[0]].res.runic_power = 100
+        submit_turn(match, "dark_simulacrum", ability)
+        stolen[name] = SOCKETS.snapshot_for(match, match.players[0])
     match = make_match("warlock", "mage")
     match.room_id = "warlock"
     effects.apply_effect_by_id(match.state[match.players[0]], "demonic_circle")
@@ -130,7 +137,7 @@ if __name__ == "__main__":
     data = json.dumps({
         "statusTurns": status_turns, "resourceTurns": resource_turns,
         "snapshots": snapshots, "forms": forms, "prep": SOCKETS.snapshot_for(prep, "p1"),
-        "streak": streak, "short": short, "execute": execute, "circle": circle,
+        "streak": streak, "short": short, "execute": execute, "circle": circle, "stolen": stolen,
         "options": {"classes": options, "items": SOCKETS.ITEMS, "abilities": ABILITIES},
     })
     html = html.replace("<script>", f"<script>const fixture = {data};\n{fixture}</script><script>", 1)

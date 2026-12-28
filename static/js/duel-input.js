@@ -118,24 +118,36 @@
     visible.forEach(a => {
       const tile = make("button", { type: "button", className: "mg-tile" });
       tile.dataset.cmd = a.cmd;
-      tile.classList.toggle("mg-long", needsSmallName(a.name));
       tile.append(
-        make("span", { className: "mg-name" }, a.name),
+        make("span", { className: "mg-name" }),
         make("span", { className: "mg-cost" }),
         make("span", { className: "mg-cd" }),
       );
       tile.addEventListener("click", () => select(a.cmd));
-      tile.addEventListener("mouseenter", event => canHover.matches && showAbilityTip(a.name, "log-ability-" + classKey, event));
+      tile.addEventListener("mouseenter", event => canHover.matches && showAbilityTip(tile.shown, "log-ability-" + tile.shownClass, event));
       tile.addEventListener("mouseleave", () => canHover.matches && hideItemTip());
       tile.a = a;
+      dress(tile);
       tiles.push(tile);
       bar.append(tile);
     });
   }
 
+  // Dark Simulacrum turns into the ability it stole, in the color of its class.
+  function dress(tile, casts) {
+    const name = casts?.name || tile.a.name;
+    if (tile.shown === name) return;
+    tile.shown = name;
+    tile.shownClass = casts ? casts.class_id || "azzinoth" : classKey;
+    tile.firstElementChild.textContent = name;
+    tile.classList.toggle("mg-long", needsSmallName(name));
+    if (casts) tile.style.setProperty("--cls", casts.class_id ? `var(--${casts.class_id}-color)` : "var(--item-orange)");
+    else tile.style.removeProperty("--cls");
+  }
+
   const buttons = () => Boolean(action && mode === "buttons" && tiles.length);
   const busy = () => action?.state === "pending" || action?.state === "accepted";
-  const nameOf = cmd => (cmd === "pass_turn" ? "Pass Turn" : tiles.find(t => t.dataset.cmd === cmd)?.a.name || cmd);
+  const nameOf = cmd => (cmd === "pass_turn" ? "Pass Turn" : tiles.find(t => t.dataset.cmd === cmd)?.shown || cmd);
 
   function select(cmd) {
     if (!buttons() || busy() || cooldowns[cmd] > 0) return;
@@ -190,8 +202,10 @@
     if (data.your_action) {
       action = { ...action, state: "accepted", cmd: data.your_action };
     }
-    cooldowns = data.friendly_cooldowns || {};
+    cooldowns = { ...data.friendly_cooldowns };
     buttonStates = data.ability_buttons || {};
+    // A stolen ability has no cooldown. The button's own one shows again after it.
+    for (const cmd in buttonStates) if (buttonStates[cmd].casts) delete cooldowns[cmd];
     const key = snapshotClassId(data, "you");
     const changed = key !== classKey;
     if (changed) {
@@ -234,6 +248,7 @@
     tiles.forEach(tile => {
       const { cmd } = tile.a;
       const state = buttonStates[cmd];
+      dress(tile, state?.casts);
       const cost = (state || options.abilities?.[cmd])?.cost?.[bar.dataset.resource];
       const turns = Number(cooldowns[cmd]) || 0;
       const unavailable = turns > 0 || state?.usable === false;

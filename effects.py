@@ -783,6 +783,16 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "tags": ["damage_reduction"],
         "resolution_layer": "damage_modification",
     },
+    "dark_simulacrum": {
+        "type": "status",
+        "name": "Dark Simulacrum",
+        # The stolen ability is ready on the four turns after this one.
+        "duration": 5,
+        "stolen_name": "ability",
+        "dispellable": False,
+        "tags": ["proc"],
+        "resolution_layer": "action_selection_modifiers",
+    },
     "ironfur": {
         "type": "stat_mods",
         "name": "Ironfur",
@@ -1126,6 +1136,7 @@ _EFFECT_PANEL_MAGICAL_BUFF_NAMES = {
     "Healing Stream",
     "Ancestral Guidance Shield",
     "Astral Shield",
+    "Dark Simulacrum",
 }
 _EFFECT_PANEL_PHYSICAL_DEBUFF_NAMES = {
     "Dragon Roar",
@@ -1224,6 +1235,7 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Ambush": "Able to cast Ambush (if not on cooldown).",
     "Barkskin": "Reduces all damage taken by 35%.",
     "Icebound Fortitude": "Reduces all damage taken by 20%. Immune to stuns.",
+    "Dark Simulacrum": "Able to cast the stolen {stolen_name} once for free.",
     "Frenzied Regeneration": "Healing over time every turn.",
     "Maim": "Stunned and cannot act.",
     "Sharpened Claws": "Able to cast Rip (if not on cooldown).",

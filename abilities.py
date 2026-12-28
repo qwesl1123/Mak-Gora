@@ -433,6 +433,7 @@ ABILITIES = {
     "frenzied_regeneration": {
         "name": "Frenzied Regeneration",
         "cost": {"rage": 0},
+        "spends_all": "rage",
         "dice": None,
         "tags": ["defense"],
         "cooldown": 30,
@@ -1762,6 +1763,20 @@ ABILITIES = {
             "templates": ["ghoul", "monstrosity"],
             "resource_gain": "runic_power",
             "log": ", sacrificing their {pet}!",
+        },
+    },
+    "dark_simulacrum": {
+        "name": "Dark Simulacrum",
+        "display_color": "#C41E3A",
+        "cost": {"runic_power": 10},
+        "tags": ["spell"],
+        "cooldown": 30,
+        "classes": ["death_knight"],
+        "steals_ability": {
+            "effect_id": "dark_simulacrum",
+            "never": ["basic_attack", "pass_turn", "bear", "cat", "moonkin", "tree", "dark_simulacrum"],
+            "log": ", stealing {ability}!",
+            "nothing_log": ", but there is nothing to steal.",
         },
     },
 }

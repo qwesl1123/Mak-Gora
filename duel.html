@@ -3401,6 +3401,12 @@
             <p><span class="stat">Command: <span class="kbd">sacrificial_pact</span></span></p>
             <p>Sacrifices your Ghoul or Monstrosity to deal [Attack (0.7x) + d4] Shadow damage to the enemy, their pets and totems, and heals you for the HP it had left, even if the attack misses. Generates Runic Power equal to the HP healed.</p>
           </div>
+          <div class="doc-item">
+            <h4>Dark Simulacrum</h4>
+            <p><span class="stat">Cost: 10 Runic Power</span> | <span class="stat">Cooldown: 30</span></p>
+            <p><span class="stat">Command: <span class="kbd">dark_simulacrum</span></span></p>
+            <p>Steals the ability the enemy casts this turn, before anything else happens. You can cast it once within the next 4 turns, for free and without the form, proc, weapon or Demonic Circle it needs. HP limits still apply. Can't steal Basic Attack or Druid forms.</p>
+          </div>
         </div>
 
         <h3>Combat Mechanics</h3>
@@ -3757,7 +3763,7 @@
         "Defensive": ["Die by the Sword", "Ignore Pain", "Ice Barrier", "Vanish", "Cloak of Shadows", "Evasion", "Prowl", "Frenzied Regeneration", "Barkskin", "Dark Pact", "Shield of Vengeance", "Power Word: Shield", "Pain Suppression", "Mindgames", "Aspect of the Turtle", "Ancestral Guidance", "Icebound Fortitude"],
         "Mobility": ["Blink", "Demonic Gateway", "Demonic Circle: Teleport", "Disengage"],
         "Healing": ["Wild Growth", "Regrowth", "Victory Rush", "Healthstone", "Drain Life", "Holy Light", "Lay on Hands", "Vampiric Touch", "Devouring Plague", "Penance", "Flash Heal", "Healing Stream", "Kill Command", "Death Strike", "Sacrificial Pact"],
-        "Utility": ["Thistle Tea", "Innervate", "Demonic Circle", "Mass Dispel", "Flare", "Astral Shift", "Mana Tide Totem", "Kill Command"],
+        "Utility": ["Thistle Tea", "Innervate", "Demonic Circle", "Mass Dispel", "Flare", "Astral Shift", "Mana Tide Totem", "Kill Command", "Dark Simulacrum"],
         "Summon": ["Summon Imp", "Shadowfiend", "Frostsaber", "Emerald Serpent", "Barrens Boar", "Mana Tide Totem", "Capacitor Totem", "Raise Dead", "Dark Transformation", "Summon Gargoyle"],
         "Empowerment": ["Avenging Wrath"],
       };
@@ -4598,13 +4604,14 @@
         ["logLineExecute", "Can Use Execute!", "Shadow Word: Death Damage will be Doubled!"],
         ["logLinePriestGlow", "Has Shadowy Insight!", "Mind Blast is empowered!"],
         ["log-class-druid", "Has Rip!", "Has Starfire!"],
+        ["log-class-death_knight", / stole .+!$/],
       ];
 
       function appendLine(msg, cls = "", ranges, batch = null, cues) {
         const line = document.createElement("div");
         const classes = ["log-line"];
         if (cls) classes.push(cls);
-        const reminder = reminders.find(([, ...labels]) => labels.some(label => msg.endsWith(label)));
+        const reminder = reminders.find(([, ...labels]) => labels.some(label => label.test?.(msg) ?? msg.endsWith(label)));
         if (reminder) classes.push("log-reminder", reminder[0]);
         if (msg.startsWith("Turn ")) {
           classes.push("logLineTurnHeader");

@@ -1,4 +1,4 @@
-"""The Death Knight: twelve abilities, two diseases, three pets and how they meet the rest of the game."""
+"""The Death Knight: thirteen abilities, two diseases, three pets and how they meet the rest of the game."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -42,6 +42,7 @@ TABLE = {
     "death_strike": (23, 4, "physical", None, 0.5, "d6"),
     "summon_gargoyle": (60, 40, None, None, None, None),
     "sacrificial_pact": (0, 15, "magical", "shadow", 0.7, "d4"),
+    "dark_simulacrum": (10, 30, None, None, None, None),
 }
 NEEDS_GHOUL = ("dark_transformation", "sacrificial_pact")
 # With 11 Attack, no Defense and every die showing 2.
@@ -140,7 +141,8 @@ def scenario_death_knight_ability_table() -> None:
                 knight.res.runic_power = cost
                 assert resolver.action_submission_error(knight, enemy, ability_id) is None, ability_id
                 lines = turn(ability_id)
-                end = ", sacrificing their Ghoul!" if ability_id == "sacrificial_pact" else "."
+                end = {"sacrificial_pact": ", sacrificing their Ghoul!",
+                       "dark_simulacrum": ", but there is nothing to steal."}.get(ability_id, ".")
                 assert lines[0].startswith(f"{me} uses their bare hands to cast {name}{end}"), lines
                 if ability_id in HIT:
                     expected = HIT[ability_id]
@@ -552,6 +554,154 @@ def scenario_sacrificial_pact_trades_the_ghoul_for_hp() -> None:
             assert any("tries to use Sacrificial Pact but" in line for line in turn("sacrificial_pact")) and knight.pets
 
 
+def scenario_dark_simulacrum_steals_one_cast() -> None:
+    steal = "dark_simulacrum"
+
+    def button(match, knight):
+        return SOCKETS.snapshot_for(match, knight.sid)["ability_buttons"][steal]
+
+    with _fixed_rolls():
+        for seat in SEATS:
+            match, knight, enemy, turn = _duel(seat, power=30)
+            me, them = _names(knight, enemy)
+            assert button(match, knight) == {"usable": True, "cost": {"runic_power": 10}}
+            # The Fireball still goes off, and the steal is always shown first.
+            lines = turn(steal, "fireball")
+            hit = 500 - knight.res.hp
+            assert lines == [
+                f"{me} uses their bare hands to cast Dark Simulacrum, stealing Fireball!",
+                f"{them} uses their bare hands to cast Fireball. Roll d6 = 2. Deals {hit} Fire damage.",
+                f"{me} stole Fireball!",
+            ] and hit > 0, lines
+            assert knight.res.runic_power == 20
+            # The button is now a free Fireball in the Mage's color, and it lights up.
+            ready = {"usable": True, "casts": {"name": "Fireball", "class_id": "mage"}, "proc": "class"}
+            assert button(match, knight) == ready
+            assert effects.build_effect_panel_payload(knight)["buffs_magical"] == [{
+                "name": "Dark Simulacrum", "duration": 4,
+                "description": "Able to cast the stolen Fireball once for free."}]
+            knight.res.runic_power = 0
+            # It stays ready for four turns, with a reminder for as long as it is.
+            for left in (3, 2, 1):
+                assert turn(PASS) == [f"{me} stole Fireball!"] and button(match, knight) == ready, left
+            # Typing its name works too. 4 Intellect * 0.4 + 2 is 3 damage, and no Hot Streak.
+            assert resolver.submit_action(match, knight.sid, {"ability_id": "fireball"})
+            assert SOCKETS.snapshot_for(match, knight.sid)["your_action"] == steal
+            match.submitted.clear()
+            assert turn(steal) == [f"{me} uses their bare hands to cast Fireball. Roll d6 = 2. Deals 3 Fire damage."]
+            assert button(match, knight) == {"usable": False, "cost": {"runic_power": 10}}
+            assert list(knight.cooldowns) == [steal] and not effects.has_effect(knight, steal)
+            assert resolver.action_submission_error(knight, enemy, "fireball") == "Your class cannot use Fireball."
+
+            # Unused, it is gone after the fourth turn.
+            match, knight, enemy, turn = _duel(seat)
+            turn(steal, "fireball")
+            for _ in range(3):
+                turn(PASS)
+            assert effects.has_effect(knight, steal) and turn(PASS) == [] and not effects.has_effect(knight, steal)
+
+            # It even steals the stun that is cast on it. The stunned Death Knight
+            # gets no reminder, and a stolen cast that is denied is not lost.
+            match, knight, enemy, turn = _duel(seat, "paladin")
+            me, _ = _names(knight, enemy)
+            lines = turn(steal, "hammer_of_justice")
+            assert "stealing Hammer of Justice!" in lines[0] and f"{me} stole Hammer of Justice!" not in lines
+            assert button(match, knight) == {"usable": False, "casts": {"name": "Hammer of Justice", "class_id": "paladin"}}
+            while effects.cannot_act(knight):
+                assert any("tries to use Hammer of Justice but is stunned" in line for line in turn(steal))
+            assert effects.has_effect(knight, steal)
+            turn(steal)
+            assert effects.has_effect(enemy, "stunned") and not effects.has_effect(knight, steal)
+
+            # A stolen cast is used up when it misses.
+            _, knight, enemy, turn = _duel(seat)
+            turn(steal, "fireball")
+            assert "Target blinks away" in turn(steal, "blink")[1] and not effects.has_effect(knight, steal)
+
+            # A Death Knight who starts the turn stunned steals nothing and pays nothing.
+            _, knight, enemy, turn = _duel(seat)
+            effects.apply_effect_by_id(knight, "stunned", overrides={"duration": 2})
+            assert any("tries to use Dark Simulacrum but is stunned" in line for line in turn(steal, "fireball"))
+            assert knight.res.runic_power == 100 and not knight.cooldowns
+
+            # Nothing to steal: no cast at all, a cast that crowd control stops, Druid forms and Dark Simulacrum.
+            for class_id, ability_id, stunned in (
+                ("mage", PASS, False), ("mage", "basic_attack", False), ("mage", "fireball", True),
+                ("druid", "bear", False), ("druid", "tree", False), ("death_knight", steal, False),
+            ):
+                match, knight, enemy, turn = _duel(seat, class_id)
+                enemy.res.runic_power = enemy.res.runic_power_max
+                if stunned:
+                    effects.apply_effect_by_id(enemy, "stunned", overrides={"duration": 2})
+                me, _ = _names(knight, enemy)
+                assert f"{me} uses their bare hands to cast Dark Simulacrum, but there is nothing to steal." in turn(steal, ability_id)
+                assert "casts" not in button(match, knight) and knight.cooldowns[steal] and knight.res.runic_power == 90
+
+            # In a mirror match the stolen Death Coil is free, next to the Death Knight's own.
+            _, knight, enemy, turn = _duel(seat, "death_knight", power=30)
+            enemy.res.runic_power = 20
+            turn(steal, "death_coil")
+            turn("death_coil")
+            assert knight.res.runic_power == 0 and effects.has_effect(knight, steal)
+            assert "Deals 9 Shadow damage." in turn(steal)[0] and not effects.has_effect(knight, steal)
+
+            # Frenzied Regeneration heals by the Rage the Druid spent. Kill Command does nothing, even with a Ghoul.
+            _, knight, enemy, turn = _duel(seat, "druid")
+            effects.apply_form(enemy, "bear_form")
+            enemy.res.rage, knight.res.hp = 40, 100
+            turn(steal, "frenzied_regeneration")
+            turn(steal)
+            assert knight.res.hp == 100 + 500 * 40 // 100 // 4
+            _, knight, enemy, turn = _duel(seat, "hunter")
+            _add_pet(enemy, "pet", "frostsaber")
+            _add_pet(knight, "ghoul", "ghoul")
+            turn(steal, "kill_command")
+            enemy.pets.clear()
+            knight.pets["ghoul"].hp = 5
+            assert turn(steal)[0].endswith("to cast Kill Command. Nothing happens.") and knight.pets["ghoul"].hp == 5
+
+
+def scenario_every_ability_can_be_stolen() -> None:
+    """Steal and cast each ability that isn't ruled out, new ones included, without what only its class has."""
+    steal = "dark_simulacrum"
+    never = ABILITIES[steal]["steals_ability"]["never"]
+    for ability_id, ability in ABILITIES.items():
+        if ability_id in never or "passive" in ability["tags"]:
+            continue
+        class_id = (ability.get("classes") or ["warrior"])[0]
+        for seat in SEATS:
+            match, knight, enemy, turn = _duel(seat, class_id)
+            for key in ("mp", "energy", "rage", "runic_power"):
+                setattr(enemy.res, key, getattr(enemy.res, f"{key}_max"))
+            if "requires_form" in ability:
+                effects.apply_form(enemy, ability["requires_form"])
+            for effect_id in (ability.get("requires_effect"), ability.get("requires_circle") and "demonic_circle"):
+                if effect_id:
+                    effects.apply_effect_by_id(enemy, effect_id)
+            if "requires_weapon" in ability:
+                enemy.build.items["weapon"] = ability["requires_weapon"]
+            if "requires_active_pet" in ability:
+                _add_pet(enemy, "pet", "frostsaber")
+            for caster, target in ((enemy, knight), (knight, enemy)):
+                caster.res.hp, target.res.hp = (100, 500) if "requires_actor_hp_below" in ability else (500, 500)
+                if "requires_target_hp_below" in ability:
+                    target.res.hp = 60
+                if "transform_pet" in ability or "sacrifice_pet" in ability:
+                    _add_pet(caster, "ghoul", "ghoul")
+                if caster is enemy:
+                    assert f"stealing {ability['name']}!" in "".join(turn(steal, ability_id)), ability_id
+                    held = effects.get_effect(knight, steal)
+                    knight.effects, enemy.effects = [held], []
+                    enemy.pets.clear()
+                    power = knight.res.runic_power
+            assert resolver.action_submission_error(knight, enemy, steal) is None, ability_id
+            lines = turn(steal)
+            assert any(f"to cast {ability['name']}" in line for line in lines), (ability_id, lines)
+            assert not effects.has_effect(knight, steal) and list(knight.cooldowns) == [steal], ability_id
+            assert knight.res.runic_power >= power, ability_id
+            assert not any("proc" in (effects.effect_template(fx["id"]).get("tags") or ()) for fx in knight.effects), ability_id
+
+
 def scenario_death_knight_opening_brings_the_gargoyle() -> None:
     """Howling Blast, Blood Boil, Apocalypse, Summon Gargoyle, then its four attacks."""
     with _fixed_rolls():
@@ -831,6 +981,7 @@ def scenario_death_knight_codex() -> None:
     texts = {name: rows[0] for name, rows in texts.items()}
     assert texts["Asphyxiate"] == "Stuns the enemy for 2 turns with Shadow magic."
     assert "heals you for 40% of the HP you lost in the last 2 turns. The current turn does not count." in texts["Death Strike"]
+    assert "You can cast it once within the next 4 turns, for free" in texts["Dark Simulacrum"]
     assert texts["Icebound Fortitude"] == "Take 20% less damage and be immune to stuns for 3 turns."
 
     icons = {
@@ -838,6 +989,7 @@ def scenario_death_knight_codex() -> None:
         "Magical": {"Howling Blast", "Blood Boil", "Asphyxiate", "Apocalypse", "Death Coil", "Sacrificial Pact"},
         "Single Target": {"Howling Blast", "Runic Strike", "Asphyxiate", "Apocalypse", "Death Coil", "Death Strike"},
         "AoE": {"Blood Boil", "Sacrificial Pact"}, "Crowd Control": {"Asphyxiate"}, "Defensive": {"Icebound Fortitude"},
+        "Utility": {"Dark Simulacrum"},
         "Healing": {"Death Strike", "Sacrificial Pact"}, "Summon": {"Raise Dead", "Dark Transformation", "Summon Gargoyle"},
     }
     table = html.split("const abilityIconCategories = {")[1].split("};")[0]

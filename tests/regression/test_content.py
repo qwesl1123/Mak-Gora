@@ -173,6 +173,13 @@ def _check_ability(path, data):
         assert pact["templates"] and pact["log"].strip(), f"{path}.sacrifice_pet: needs templates and a text"
         _refs(f"{path}.sacrifice_pet.templates", pact["templates"], PETS)
         _ref(f"{path}.sacrifice_pet.resource_gain", pact["resource_gain"], _RESOURCES)
+    if "steals_ability" in data:
+        steal = data["steals_ability"]
+        assert steal["log"].strip() and steal["nothing_log"].strip(), f"{path}.steals_ability: needs both texts"
+        _ref(f"{path}.steals_ability.effect_id", steal["effect_id"], EFFECT_TEMPLATES)
+        _refs(f"{path}.steals_ability.never", steal["never"], ABILITIES)
+    if "spends_all" in data:
+        _ref(f"{path}.spends_all", data["spends_all"], _RESOURCES)
     _refs(f"{path}.blocked_by_living_pets", data.get("blocked_by_living_pets", []), PETS)
     _refs(f"{path}.burst_dots", data.get("burst_dots", []), EFFECT_TEMPLATES)
     if "burst_log" in data:

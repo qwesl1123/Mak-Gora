@@ -243,6 +243,36 @@ function testButtonStates() {
     overlay.textContent === "5" && overlay.offsetWidth === execute.clientWidth &&
     overlay.offsetHeight === execute.clientHeight && getComputedStyle(overlay).fontSize === (desktopTiles.matches ? "20px" : "18px"),
     "cooldown overrides proc");
+  // Dark Simulacrum turns into the ability it stole, in the color of its class.
+  start("death_knight");
+  const steal = tile("dark_simulacrum");
+  const label = steal.firstElementChild;
+  const strip = () => getComputedStyle(steal, "::before").backgroundColor;
+  const red = strip();
+  receive("duel_snapshot", fixture.stolen.fireball);
+  checkTiles(fixture.stolen.fireball);
+  check(label.textContent === "Fireball" && steal.dataset.proc === "class" && strip() === "rgb(63, 199, 235)" &&
+    getComputedStyle(steal).animationName === "ready" && !steal.disabled && !steal.querySelector(".mg-cd").textContent &&
+    steal.querySelector(".mg-cost").textContent === "0" && !steal.classList.contains("mg-long"), "stolen button");
+  check(tile("death_coil") && strip() !== red && getComputedStyle(tile("death_coil"), "::before").backgroundColor === red,
+    "only the stolen button changes color");
+  playback.finish();
+  const said = [...logDiv.querySelectorAll(".log-reminder")].at(-1);
+  check(said.textContent.endsWith("stole Fireball!") && said.classList.contains("log-class-death_knight"), "stolen reminder");
+  steal.click();
+  check(document.querySelector(".mg-status").textContent === "Fireball selected. Press Execute.", "stolen name in the status");
+  sendBtn.click();
+  check(sent.at(-1).data.ability_id === "dark_simulacrum", "stolen cast");
+  receive("duel_snapshot", { ...fixture.snapshots.death_knight, turn: 9, friendly_cooldowns: { dark_simulacrum: 25 } });
+  check(label.textContent === "Dark Simulacrum" && strip() === red && steal.classList.contains("mg-long") &&
+    steal.disabled && steal.querySelector(".mg-cd").textContent === "25" && !steal.dataset.proc, "own cooldown after the stolen cast");
+  sent.length = 0;
+  start("death_knight");
+  receive("duel_snapshot", fixture.stolen.hammer);
+  checkTiles(fixture.stolen.hammer);
+  const held = tile("dark_simulacrum");
+  check(held.firstElementChild.textContent === "Hammer of Justice" && !held.dataset.proc &&
+    held.classList.contains("is-unavailable") && !held.disabled, "stolen while stunned");
   start("warlock");
   receive("duel_snapshot", fixture.circle);
   check(getComputedStyle(tile("teleport").firstElementChild).fontSize === (desktopTiles.matches ? "9.25px" : "8.5px") &&

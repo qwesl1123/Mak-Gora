@@ -1343,6 +1343,7 @@ def submit_action(match: MatchState, sid: str, action: Dict[str, Any]) -> bool:
         return False
     canonical = normalize_player_action(action)
     actor = match.state[sid]
+    canonical["ability_id"] = button_for_command(actor, canonical["ability_id"])
     p1, p2 = match.players
     target = match.state[p2 if sid == p1 else p1]
     error = action_submission_error(actor, target, canonical["ability_id"])
@@ -1350,6 +1351,16 @@ def submit_action(match: MatchState, sid: str, action: Dict[str, Any]) -> bool:
         raise IneligibleAction(error)
     match.submitted[sid] = canonical
     return True
+
+
+def button_for_command(actor: PlayerState, ability_id: str) -> str:
+    """Let a player type the name of the ability they stole. Their own ability comes first."""
+    if actor.build.class_id in (ABILITIES.get(ability_id, {}).get("classes") or ()):
+        return ability_id
+    for effect in actor.effects:
+        if effect.get("stolen_ability") == ability_id:
+            return effect["stolen_with"]
+    return ability_id
 
 
 def action_submission_error(actor: PlayerState, target: PlayerState, ability_id: str) -> str | None:
@@ -1360,7 +1371,7 @@ def action_submission_error(actor: PlayerState, target: PlayerState, ability_id:
 
     # These restrictions are checked later during combat. Keep that ordering
     # and leave crowd control, targeting and hit outcomes to resolution alone.
-    ability = ABILITIES[ability_id]
+    _, ability = castable_ability(actor, ability_id)
     if attack_disabled(actor, ability):
         return f"You cannot attack while {flag_source_name(actor, 'disable_attacks')} is active."
     summon_id = ability.get("summon_pet_id")
@@ -1443,6 +1454,10 @@ def _apply_cooldown_resets_on_cast(
 
 
 def _handle_kill_command_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, Any]:
+    if "pet_heal" not in ctx.ability:
+        # Stolen from a Hunter, it commands no pet.
+        ctx.log_parts.append("Nothing happens.")
+        return {"damage": 0, "healing": 0, "log": " ".join(ctx.log_parts), "ability_id": ctx.ability_id}
     pet = _active_live_pet(ctx.actor)
     if pet is None:
         ctx.log_parts.append("No active pet.")
@@ -1672,12 +1687,17 @@ def _handle_mass_dispel_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, 
 
 
 def _handle_frenzied_regeneration_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, Any]:
-    if ctx.actor.res.rage <= 0:
+    free_amount = ctx.ability.get("amount_spent")
+    if free_amount is None and ctx.actor.res.rage <= 0:
         return {"damage": 0, "healing": 0, "log": resource_failure_log(ctx.actor_sid, ctx.ability["name"], "rage")}
-    spent_rage = int(ctx.actor.res.rage)
-    ctx.actor.res.rage = 0
-    # This handler spends its variable cost outside consume_costs().
-    ctx.log_parts[0] += resource_cue(ctx.actor, rage=-spent_rage)
+    if free_amount is not None:
+        # A stolen cast is free and heals as if it spent what the Druid did.
+        spent_rage = int(free_amount)
+    else:
+        spent_rage = int(ctx.actor.res.rage)
+        ctx.actor.res.rage = 0
+        # This handler spends its variable cost outside consume_costs().
+        ctx.log_parts[0] += resource_cue(ctx.actor, rage=-spent_rage)
     apply_effect_by_id(
         ctx.actor,
         "frenzied_regeneration",
@@ -2588,6 +2608,40 @@ def fallen_pet_error(actor: PlayerState, template_id: str) -> str | None:
     return None
 
 
+# What a stolen ability leaves behind: everything only its own class can have.
+_STOLEN_ABILITY_DROPS = frozenset({
+    "classes", "cost", "cooldown", "charges", "shared_cooldown_with", "cooldown_resets_on_cast",
+    "on_hit_cooldown_resets", "requires_form", "requires_effect", "consume_effect", "requires_weapon",
+    "requires_circle", "requires_active_pet", "pet_command", "pet_heal",
+})
+_CASTER_EFFECT_LISTS = ("self_effects", "self_effects_on_hit", "on_hit_effects", "stealth_on_hit_effects")
+
+
+def castable_ability(actor: PlayerState, ability_id: str | None) -> tuple[str | None, Dict[str, Any] | None]:
+    """Return what an ability button casts right now: itself, or the ability it stole.
+
+    The stolen copy is free and has no cooldown. ``spends_effect`` names the
+    effect that holds it, which the cast uses up in place of a cost.
+    """
+    ability = ABILITIES.get(ability_id)
+    steal = (ability or {}).get("steals_ability")
+    held = get_effect(actor, steal["effect_id"]) if steal else None
+    if not (held or {}).get("stolen_ability"):
+        return ability_id, ability
+    stolen_id = held["stolen_ability"]
+    stolen = {key: value for key, value in ABILITIES[stolen_id].items() if key not in _STOLEN_ABILITY_DROPS}
+    # A proc only readies another ability of the class it came from.
+    for key in _CASTER_EFFECT_LISTS:
+        if stolen.get(key):
+            stolen[key] = [
+                entry for entry in stolen[key]
+                if "proc" not in (effect_template(entry.get("id") or "").get("tags") or [])
+            ]
+    if stolen.get("spends_all"):
+        stolen["amount_spent"] = held["stolen_amount"]
+    return stolen_id, {**stolen, "cost": {}, "spends_effect": steal["effect_id"]}
+
+
 def ability_selection_error(
     actor: PlayerState,
     target: PlayerState,
@@ -2598,7 +2652,7 @@ def ability_selection_error(
     hp_pct_by_sid: Mapping[str, float] | None = None,
 ) -> str | None:
     """Read only combat state. Private feedback and historical logs share the same gates."""
-    ability = ABILITIES.get(ability_id)
+    ability_id, ability = castable_ability(actor, ability_id)
     if not ability:
         return "Unknown ability." if private else f"{participant_ref(actor.sid)} fumbles (unknown ability)."
 
@@ -2607,7 +2661,7 @@ def ability_selection_error(
     if allowed_classes and actor.build.class_id not in allowed_classes:
         return f"Your class cannot use {name}." if private else f"{participant_ref(actor.sid)} cannot use {name}."
 
-    if is_on_cooldown(actor, ability_id, ability):
+    if not ability.get("spends_effect") and is_on_cooldown(actor, ability_id, ability):
         if private:
             remaining = cooldown_remaining(actor, ability_id, ability)
             unit = "turn" if remaining == 1 else "turns"
@@ -2695,7 +2749,7 @@ def resolve_action_selection_modifiers(
     if error:
         return {"resolved": True, "damage": 0, "healing": 0, "log": error}
 
-    ability = ABILITIES[ability_id]
+    ability_id, ability = castable_ability(actor, ability_id)
     weapon_id = (actor.build.items or {}).get("weapon")
     return {
         "resolved": False,
@@ -2744,6 +2798,10 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         sids=(sids[0], sids[1]),
         submitted_actions={sids[0]: a1, sids[1]: a2},
     )
+    # Read this now. A stolen ability is gone from its button once it is cast.
+    cast_ids = {
+        sid: castable_ability(match.state[sid], action.get("ability_id"))[0] for sid, action in zip(sids, (a1, a2))
+    }
     match.log.append(f"Turn {match.turn + 1}")
     reminder_logs: list[str] = []
     pre_action_logs: list[str] = []
@@ -2768,6 +2826,15 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             changes[key] = new_value - getattr(res, key)
             setattr(res, key, new_value)
         return resource_cue(ps, **changes)
+
+    def pay_for_cast(ps: PlayerState, ability: Dict[str, Any], challenger_mode: str | None) -> str:
+        """Take the price of a committed cast. A stolen one costs the effect that held it."""
+        cue = consume_costs(ps, ability.get("cost", {}), challenger_mode=challenger_mode)
+        effect_id = ability.get("spends_effect")
+        if effect_id:
+            remove_effect(ps, effect_id)
+            cue += status_cue(ps, effect_id)
+        return cue
 
     def set_cooldown(ps: PlayerState, ability_id: str, ability: Dict[str, Any]) -> None:
         cooldown = int(ability.get("cooldown", 0) or 0)
@@ -3401,7 +3468,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         # generic ActionResult path, so capture the producer state once here.
         mindgames_flip_damage = bool(has_effect(actor, "mindgames"))
 
-        log_parts[0] += consume_costs(actor, ability.get("cost", {}), challenger_mode=action_challenger_mode)
+        log_parts[0] += pay_for_cast(actor, ability, action_challenger_mode)
         clarity_consumed = _consume_clarity_of_mind_on_cast(actor, ability_id)
         # The stack is already spent by the committed cast, so the log belongs
         # here — it must survive an ordinary miss or an immune target too.
@@ -4293,8 +4360,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         }
 
     def build_immediate_resolution(actor_sid: str, target_sid: str, action: Dict[str, Any]) -> Dict[str, Any]:
-        ability_id = action.get("ability_id")
-        ability = ABILITIES.get(ability_id)
+        ability_id, ability = castable_ability(turn_ctx.match.state[actor_sid], action.get("ability_id"))
         if not ability:
             return {"damage": 0, "log": f"{participant_ref(actor_sid)} fumbles (unknown ability).", "resolved": True}
 
@@ -4333,7 +4399,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         has_target_effects = bool(ability.get("target_effects"))
         has_self_effects = bool(ability.get("self_effects"))
         is_defensive = bool(ability.get("effect"))
-        immediate_effects_only = bool(ability.get("priority_control")) or is_defensive or (not has_damage and (has_self_effects or has_target_effects))
+        immediate_effects_only = bool(ability.get("priority_control") or ability.get("steals_ability")) or is_defensive or (not has_damage and (has_self_effects or has_target_effects))
 
         return {
             "damage": 0,
@@ -4509,6 +4575,26 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         for sid in sids
     }
 
+    def steal_ability(actor: PlayerState, target: PlayerState, ability_id: str, ability: Dict[str, Any], line: str) -> str:
+        """Hold a copy of what the target casts this turn, and return the finished cast line.
+
+        This goes before the target's action, so an unresolved context is a cast
+        that really goes off. A denied or refused one is resolved by now.
+        """
+        steal = ability["steals_ability"]
+        cast = turn_ctx.immediate_contexts[target.sid]
+        stolen = cast.get("ability") or {}
+        spends = stolen.get("spends_all")
+        amount = stolen.get("amount_spent", getattr(target.res, spends)) if spends else None
+        if cast.get("resolved") or cast["ability_id"] in steal["never"] or amount == 0:
+            return continue_cast_line(line, ability, steal["nothing_log"])
+        effect_id, name = steal["effect_id"], stolen["name"]
+        apply_effect_by_id(actor, effect_id, overrides={
+            "stolen_ability": cast["ability_id"], "stolen_name": name, "stolen_with": ability_id,
+            "stolen_amount": amount,
+        })
+        return continue_cast_line(line, ability, steal["log"].replace("{ability}", name)) + status_cue(actor, effect_id)
+
     def resolve_immediate_effects(actor_sid: str, target_sid: str, ctx: Dict[str, Any]) -> None:
         if ctx.get("resolved") or not ctx.get("immediate_only"):
             return
@@ -4526,7 +4612,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         log_parts = [f"{participant_ref(actor_sid)} uses {weapon_name} to cast {ability['name']}."]
         extra_logs: list[Any] = []
 
-        incoming_cc_reason = None if outgoing_immediate_cc[actor_sid] else incoming_immediate_cc[actor_sid]
+        # A steal goes first, so it even takes the crowd control aimed at its caster.
+        beats_incoming_cc = outgoing_immediate_cc[actor_sid] or ability.get("steals_ability")
+        incoming_cc_reason = None if beats_incoming_cc else incoming_immediate_cc[actor_sid]
         denial = resolve_action_denial_stage(
             actor_sid,
             actor,
@@ -4540,7 +4628,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return
 
         action_challenger_mode = turn_ctx.challenger_mode_by_sid.get(actor_sid)
-        log_parts[0] += consume_costs(actor, ability.get("cost", {}), challenger_mode=action_challenger_mode)
+        log_parts[0] += pay_for_cast(actor, ability, action_challenger_mode)
+        if ability.get("steals_ability"):
+            log_parts[0] = steal_ability(actor, target, ability_id, ability, log_parts[0])
 
         if ability.get("target_effects"):
             protection_log = resolve_immediate_target_protection(
@@ -4677,6 +4767,11 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
     def resolves_before(ctx: Dict[str, Any], other: Dict[str, Any]) -> bool:
         """True when ``ctx`` goes before ``other``, whoever is player 1."""
+        steals, other_steals = (
+            not each.get("resolved") and "steals_ability" in each["ability"] for each in (ctx, other)
+        )
+        if steals or other_steals:
+            return steals and not other_steals
         if immediate_context_applies_crowd_control(ctx):
             # Immediate crowd control is denied (or allowed) by the phase-start
             # prediction above, so it must also resolve against that state
@@ -4705,7 +4800,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     def finalize_action(actor_sid: str, target_sid: str, action: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
         if ctx.get("resolved"):
             return ctx
-        if action.get("ability_id") == "mass_dispel":
+        if cast_ids[actor_sid] == "mass_dispel":
             return {
                 "damage": 0,
                 "healing": 0,
@@ -5038,14 +5133,14 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     #
     # An action on the caster's own pets can end a boar's guard or start one, so
     # it goes before the enemy's attack, whoever is player 1.
-    def acts_on_own_pets(action: Dict[str, Any]) -> bool:
-        ability = ABILITIES.get(action.get("ability_id"), {})
+    def acts_on_own_pets(actor_sid: str) -> bool:
+        ability = ABILITIES.get(cast_ids[actor_sid], {})
         return any(key in ability for key in ("summon_pet_id", "pet_heal", "transform_pet", "sacrifice_pet"))
 
     casts = [(sids[0], sids[1], a1), (sids[1], sids[0], a2)]
     results = {
         actor_sid: finalize_action(actor_sid, target_sid, action, turn_ctx.immediate_contexts[actor_sid])
-        for actor_sid, target_sid, action in sorted(casts, key=lambda cast: not acts_on_own_pets(cast[2]))
+        for actor_sid, target_sid, action in sorted(casts, key=lambda cast: not acts_on_own_pets(cast[0]))
     }
     result1, result2 = results[sids[0]], results[sids[1]]
 
@@ -5519,8 +5614,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     finalize_actor_result(sids[1], sids[0], result2, dealt2_data)
 
     def display_priority(sid: str) -> int:
-        ability_id = turn_ctx.submitted_actions[sid].get("ability_id")
-        return _action_log_priority(ABILITIES.get(ability_id, {}))
+        return _action_log_priority(ABILITIES.get(cast_ids[sid], {}))
 
     deferred_dispel_logs: list[str] = []
     if result1.get("deferred"):
@@ -5670,6 +5764,16 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             ok, _ = can_pay_costs(ps, death_ability.get("cost", {}))
             if ok:
                 match.log.append(f"{participant_ref(sid)} Shadow Word: Death Damage will be Doubled!")
+
+    # A stolen ability is announced on every turn that ends with it ready to cast.
+    if both_alive:
+        for sid, opponent_sid in ((sids[0], sids[1]), (sids[1], sids[0])):
+            ps = match.state[sid]
+            stolen = next((effect for effect in ps.effects if effect.get("stolen_ability")), None)
+            if stolen and not cannot_act(ps) and action_submission_error(
+                ps, match.state[opponent_sid], stolen["stolen_with"]
+            ) is None:
+                match.log.append(f"{participant_ref(sid)} stole {stolen['stolen_name']}!")
 
     # Astral Shift closes the turn, after any other next-turn reminders.
     if both_alive:

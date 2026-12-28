@@ -782,6 +782,16 @@ Attached DoTs can supply `dot.log` on application and refresh. Use `{actor}` for
 * `skip_first_tick` starts the ticks on the next turn without losing one, and `log` replaces the "applies" text. `reject_if_active` on the ability refuses a recast while the DoT runs.
 * On the effect template, `tick_ramp` (`step`, `max`) raises every tick, `ignore_mitigation` skips all mitigation and `lifesteal_pct` heals the caster.
 
+## Stolen abilities
+
+An ability with `steals_ability` holds a copy of what the enemy casts this turn in the effect `effect_id`, except what is listed in `never`. `log` or `nothing_log` replaces the full stop after the ability name.
+
+* It resolves first, so crowd control cast on its user this turn doesn't stop it and can itself be stolen. A cast that is denied or refused can't be stolen, but the enemy's cast otherwise goes on as usual.
+* While the effect runs, the button and command cast the stolen ability. Submissions keep the button's ID. Ask `castable_ability()` for the ability behind it and never look the submitted ID up in `ABILITIES`.
+* `_STOLEN_ABILITY_DROPS` lists what only the original class can have, such as costs, forms and required procs. HP limits stay. Damage and healing use the thief's own stats.
+* `spends_effect` is the price of a stolen cast. It is used up when the cast is committed, also when it misses, and never when it is denied.
+* An ability that spends a whole resource sets `spends_all`, and the stolen one counts as if it spent what the enemy did.
+
 ## Pets, totems, redirects, and AoE
 
 A `transform_pet` action names the source template (`from`), destination (`to`) and `duration`, with `log` for the cast line and `end_log` for the line when the pet turns back. `end_log` fills `{actor}` with the owner. It resolves with other actions on owned pets. Preserve pet ID, effects and missing HP, with a minimum of one HP when a living pet changes form. Revert after the last turn's attack. `requires_pet_template` and `blocked_by_living_pets` test living forms at selection and resolution.
