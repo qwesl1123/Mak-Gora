@@ -1043,6 +1043,8 @@ EFFECT_PANEL_BUCKET_ORDER: tuple[str, ...] = (
     "buffs_magical",
     "debuffs_physical",
     "debuffs_magical",
+    "debuffs_disease",
+    "debuffs_poison",
 )
 
 _EFFECT_PANEL_PHYSICAL_BUFF_NAMES = {
@@ -1262,7 +1264,7 @@ def _fill_panel_text(text: str, data: Mapping[str, Any]) -> str:
     def shown(field: re.Match) -> str:
         value = data[field[1]]
         if isinstance(value, str):
-            return "mana" if value == "mp" else value
+            return {"mp": "mana", "runic_power": "runic power"}.get(value, value)
         return f"{round(abs(value - 1) * 100, 1):g}"
 
     return re.sub(r"\{(\w+)\}", shown, text)
@@ -1320,9 +1322,14 @@ def _effect_panel_visible_name(effect: Dict[str, Any]) -> str:
     return str(effect.get("name") or "").strip()
 
 
-def _effect_panel_fallback_bucket(effect: Dict[str, Any], visible_name: str) -> Optional[str]:
+def _effect_panel_bucket(effect: Dict[str, Any], visible_name: str) -> Optional[str]:
     if not visible_name:
         return None
+    if effect.get("dispel_kind") in ("disease", "poison"):
+        return "debuffs_" + effect["dispel_kind"]
+    named = _EFFECT_PANEL_BUCKET_BY_NAME_KEY.get(_effect_panel_name_key(visible_name))
+    if named:
+        return named
     if not str(effect.get("source_ability_name") or "").strip():
         return None
     if not is_harmful_effect(effect):
@@ -1342,7 +1349,7 @@ def _effect_panel_fallback_bucket(effect: Dict[str, Any], visible_name: str) -> 
 def _effect_panel_description(display_name: str, effect: Dict[str, Any]) -> str:
     if "bonus_per_stack" in effect:
         effect = {**effect, "mult": _stat_multiplier(effect)}
-    return _fill_panel_text(_EFFECT_PANEL_DESCRIPTION_BY_NAME.get(display_name, ""), effect)
+    return _fill_panel_text(_EFFECT_PANEL_DESCRIPTION_BY_NAME.get(display_name, effect.get("description", "")), effect)
 
 
 def build_effect_panel_payload(ps: PlayerState) -> Dict[str, List[Dict[str, Any]]]:
@@ -1372,9 +1379,7 @@ def build_effect_panel_payload(ps: PlayerState) -> Dict[str, List[Dict[str, Any]
         visible_name = _effect_panel_visible_name(effect)
         if not visible_name:
             continue
-        bucket = _EFFECT_PANEL_BUCKET_BY_NAME_KEY.get(_effect_panel_name_key(visible_name))
-        if not bucket:
-            bucket = _effect_panel_fallback_bucket(effect, visible_name)
+        bucket = _effect_panel_bucket(effect, visible_name)
         if not bucket:
             continue
         display_name = _EFFECT_PANEL_DISPLAY_NAMES.get(
@@ -1453,7 +1458,7 @@ class _StatusPlayback:
                        for sid, player in players.items()}
         self.values = {
             sid: {"hp": player.res.hp, "mp": player.res.mp, "energy": player.res.energy,
-                  "rage": player.res.rage, "absorb": absorb_total(player)}
+                  "rage": player.res.rage, "runic_power": player.res.runic_power, "absorb": absorb_total(player)}
             for sid, player in players.items()
         }
         self.class_ids = {sid: player.build.class_id for sid, player in players.items()}
@@ -1498,7 +1503,7 @@ class _StatusPlayback:
         values, res = self.values[sid], self.players[sid].res
         payload = {"hp": min(values["hp"], res.hp_max), "hp_max": res.hp_max,
                    "absorb": max(0, values["absorb"])}
-        for key in ("mp", "energy", "rage"):
+        for key in ("mp", "energy", "rage", "runic_power"):
             cap = getattr(res, f"{key}_max")
             payload.update({key: max(0, min(values[key], cap)), f"{key}_max": cap})
         return {"form": current_form_id(self.views[sid]), "res": payload}
@@ -1574,7 +1579,7 @@ def resource_cue(target, *layer_ids, event=None, **changes):
 GainCues = List[Tuple[int, Dict[str, int]]]
 
 
-def reserve_gain_cues(player: PlayerState, instances: Sequence[Dict[str, Any]]) -> GainCues:
+def reserve_gain_cues(player: PlayerState, instances: Sequence[Dict[str, Any]], *, include_absorbed=False) -> GainCues:
     """Reserve a cue for ``player`` beside each landed hit, for a resource gain from its damage.
 
     Such a gain is one grant, often made when the text of the hits is already
@@ -1584,10 +1589,11 @@ def reserve_gain_cues(player: PlayerState, instances: Sequence[Dict[str, Any]]) 
     playback = status_changes.get()
     gain_cues: GainCues = []
     for instance in instances if playback is not None else ():
-        if instance["hp_damage"] > 0:
+        weight = instance["hp_damage"] + (instance["absorbed"] if include_absorbed else 0)
+        if weight > 0:
             changes: Dict[str, int] = {}
             instance["resource_cue"] += playback.mark(player.sid, (), [], {}, changes, None)
-            gain_cues.append((instance["hp_damage"], changes))
+            gain_cues.append((weight, changes))
     return gain_cues
 
 
@@ -2003,13 +2009,15 @@ def cannot_act(target) -> bool:
     return get_cant_act_reason(target) is not None
 
 
-def get_cant_act_reason(target) -> Optional[str]:
+def get_cant_act_reason(target, *, ignore_stuns=False) -> Optional[str]:
     priority = {"stunned": 0, "frozen": 1, "feared": 2, "terrified": 3}
     best_reason: Optional[str] = None
     best_rank = len(priority)
 
     for effect in target.effects:
         reason = effect.get("cant_act_reason")
+        if ignore_stuns and reason == "stunned":
+            continue
         if not reason and effect.get("flags", {}).get("stunned"):
             reason = "stunned"
         if reason not in priority:
@@ -2081,6 +2089,8 @@ def harmful_effect_block(
     who would receive the effect after a redirect and owns the immunities.
     """
     recipient = target if recipient is None else recipient
+    if effect.get("cant_act_reason") == "stunned" and has_flag(recipient, "immune_stun"):
+        return "Immune!"
     if ignores_crowd_control(recipient, effect):
         return "Immune!"
     if has_flag(target, "incoming_cc_miss") and is_crowd_control_effect(effect):
@@ -2248,7 +2258,8 @@ def apply_burn(
     )
 
 
-def dispel_effects(ps: PlayerState, *, category: Optional[str] = None, school: Optional[str] = None) -> int:
+def dispel_effects(ps: PlayerState, *, category: Optional[str] = None, school: Optional[str] = None,
+                  also_dispel_kind: Optional[str] = None) -> int:
     to_remove: List[str] = []
     for effect in ps.effects:
         effect_category = effect.get("category")
@@ -2256,7 +2267,8 @@ def dispel_effects(ps: PlayerState, *, category: Optional[str] = None, school: O
         matches_category = category is None or effect_category == category
         matches_school = school is None or effect_school == school
         is_dispellable = bool(effect.get("dispellable", False))
-        if matches_category and matches_school and is_dispellable:
+        matches_kind = also_dispel_kind is not None and effect.get("dispel_kind") == also_dispel_kind
+        if (matches_category or matches_kind) and matches_school and is_dispellable:
             effect_id = effect.get("id")
             if effect_id:
                 to_remove.append(effect_id)
@@ -2265,9 +2277,11 @@ def dispel_effects(ps: PlayerState, *, category: Optional[str] = None, school: O
     return len(to_remove)
 
 
-def remove_crowd_control(target) -> List[Dict[str, Any]]:
-    """Remove and return all crowd control on ``target``. Ice Block's own lock is not crowd control."""
+def remove_crowd_control(target, reason: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Remove and return matching crowd control on ``target``. Ice Block's own lock is not crowd control."""
     removed = target_effects_with_tag(target, "incapacitating_cc")
+    if reason is not None:
+        removed = [effect for effect in removed if effect.get("cant_act_reason") == reason]
     for effect in removed:
         remove_effect(target, effect["id"])
     return removed
@@ -2868,7 +2882,7 @@ def trigger_on_hit_passives(
 
 
 def active_resource_id(player: PlayerState) -> Optional[str]:
-    """Return the player's class/form active non-HP combat resource: mp, rage, or energy."""
+    """Return the player's class/form active non-HP combat resource: mp, rage, energy, or runic_power."""
     if not player or not getattr(player, "res", None):
         return None
     class_id = str(getattr(getattr(player, "build", None), "class_id", "") or "").strip().lower()
@@ -2882,7 +2896,7 @@ def active_resource_id(player: PlayerState) -> Optional[str]:
 
     class_resource = ((CLASSES.get(class_id, {}) or {}).get("resource_display", {}) or {}).get("primary", {})
     resource = str(class_resource.get("id") or "").strip().lower()
-    if resource in ("mp", "rage", "energy") and getattr(player.res, f"{resource}_max", 0) > 0:
+    if resource in ("mp", "rage", "energy", "runic_power") and getattr(player.res, f"{resource}_max", 0) > 0:
         return resource
     return None
 
@@ -3018,12 +3032,11 @@ def grant_player_resource(
     challenger_mode: Optional[str] | object = _LIVE_CHALLENGER_MODE,
     gain_cues: GainCues | None = None,
 ) -> int:
-    """Grant a PLAYER a gameplay resource (mp/energy/rage) — the single entry point
+    """Grant a PLAYER a gameplay resource (Mana, Energy, Rage or Runic Power) — the single entry point
     for player resource gains.
 
-    Any mechanic that grants a player mana, energy, or rage MUST route through this
-    helper instead of mutating ``player.res.mp`` / ``player.res.energy`` /
-    ``player.res.rage`` directly. It guarantees that:
+    Any mechanic that grants a player a combat resource MUST route through this
+    helper. It guarantees that:
 
     * ``resource_gain_multiplier_from_passives`` is applied (so Challenger Wrath's
       low-resource bonus and item passives such as Rage Crystal are honoured),
@@ -3039,12 +3052,12 @@ def grant_player_resource(
 
     Pet-owned resources are deliberately out of scope: pet mp/energy/rage are
     handled by pet resource logic in ``pet_ai`` and must NOT be passed here. Only
-    mp/energy/rage are supported; HP and any other attribute are ignored.
+    mp/energy/rage/runic_power are supported; HP and any other attribute are ignored.
     """
     if not player.res:
         return 0
     normalized_resource = str(resource or "").strip().lower()
-    if normalized_resource not in ("mp", "energy", "rage"):
+    if normalized_resource not in ("mp", "energy", "rage", "runic_power"):
         return 0
     if not hasattr(player.res, normalized_resource):
         return 0
@@ -3160,6 +3173,18 @@ def advance_dot_tick(effect: Dict[str, Any]) -> int:
     if ramp:
         effect["tick_damage"] = min(int(ramp["max"]), raw_damage + int(ramp["step"]))
     return raw_damage
+
+
+def remaining_dot_damage(target, effect):
+    """Price each remaining tick at the recipient's current mitigation before combining them."""
+    schedule = dict(effect)
+    damage = 0
+    for _ in range(effect["duration"]):
+        raw = advance_dot_tick(schedule)
+        if raw:
+            damage += raw if effect.get("ignore_mitigation") else mitigate_damage(
+                raw, target, effect["school"], subschool=effect.get("subschool"))
+    return damage
 
 
 def tick_dots(ps: PlayerState, log: List[str], label: str) -> list[dict[str, Any]]:

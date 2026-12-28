@@ -209,7 +209,7 @@ ABILITIES = {
                 "log": "encases themselves in ice.",
             },
             {"type": "remove_crowd_control"},
-            {"type": "dispel", "category": "dot", "school": "magical"},
+            {"type": "dispel", "category": "dot", "school": "magical", "also_dispel_kind": "disease"},
         ],
     },
     "blink": {
@@ -310,7 +310,7 @@ ABILITIES = {
         "classes": ["rogue"],
         "self_effects": [
             {"id": "cloak_of_shadows", "duration": 2, "log": "Becomes shrouded from magic."},
-            {"type": "dispel", "category": "dot", "school": "magical"},
+            {"type": "dispel", "category": "dot", "school": "magical", "also_dispel_kind": "disease"},
         ],
     },
     "eviscerate": {
@@ -936,7 +936,7 @@ ABILITIES = {
         "self_effects": [
             {"id": "divine_shield", "duration": 3, "log": "is protected by Divine Shield."},
             {"type": "remove_crowd_control"},
-            {"type": "dispel", "category": "dot", "school": "magical"},
+            {"type": "dispel", "category": "dot", "school": "magical", "also_dispel_kind": "disease"},
         ],
     },
     "shield_of_vengeance": {

@@ -36,7 +36,19 @@ from . import (
     test_ui_docs_metadata,
     test_classes_abilities,
     test_content,
+    test_combat_metadata,
     test_combat_smoke,
+)
+from .test_combat_metadata import (
+    scenario_runic_power_pool_and_playback,
+    scenario_shield_inclusive_resource_gains,
+    scenario_extra_strike_credits_absorbed_damage,
+    scenario_typed_debuff_panels_and_cleanses,
+    scenario_stun_only_cast_immunity_and_removal,
+    scenario_heal_from_two_finished_turns,
+    scenario_pet_and_dot_damage_close_with_the_turn,
+    scenario_pet_form_duration_and_special_attack,
+    scenario_attached_dot_text_and_burst,
 )
 from .test_content import (
     scenario_content_declarations,
@@ -617,6 +629,7 @@ _DOMAIN_MODULES = (
     test_ui_docs_metadata,
     test_classes_abilities,
     test_content,
+    test_combat_metadata,
     test_combat_smoke,
 )
 
@@ -1140,6 +1153,15 @@ SCENARIOS = [
     scenario_content_declarations,
     scenario_runtime_content,
     scenario_malformed_content_diagnostics,
+    scenario_runic_power_pool_and_playback,
+    scenario_shield_inclusive_resource_gains,
+    scenario_extra_strike_credits_absorbed_damage,
+    scenario_typed_debuff_panels_and_cleanses,
+    scenario_stun_only_cast_immunity_and_removal,
+    scenario_heal_from_two_finished_turns,
+    scenario_pet_and_dot_damage_close_with_the_turn,
+    scenario_pet_form_duration_and_special_attack,
+    scenario_attached_dot_text_and_burst,
     scenario_all_playable_matchups_smoke,
 ]
 

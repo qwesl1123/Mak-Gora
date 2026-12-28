@@ -94,7 +94,7 @@ def is_entity_type(target: PlayerState | PetState | None, entity_type: str) -> b
         return False
     return entity_type_of(target) == expected
 
-from .pet_ai import run_pet_phase, cleanup_pets, living_pet_labels, prepare_pet_pre_action_effects, trigger_pre_action_special, apply_pet_resource_regen
+from .pet_ai import change_pet_template, run_pet_phase, cleanup_pets, living_pet_labels, prepare_pet_pre_action_effects, trigger_pre_action_special, apply_pet_resource_regen
 
 # Centralized mechanics (passives/DoTs/mitigation/regen) live here.
 from .effects import (
@@ -147,6 +147,7 @@ from .effects import (
     dispel_effects,
     remove_crowd_control,
     apply_ability_dot,
+    remaining_dot_damage,
     tick_player_effects,
     FORM_EFFECT_IDS,
     current_form_id,
@@ -191,6 +192,7 @@ class ActionResult(TypedDict, total=False):
     ability_id: str
     damage_instances: List[int]
     critical_instances: set[int]
+    landed_recipient: PlayerState | PetState | None
     aoe_critical: bool
     # AoE-mode abilities report champion damage via these keys; aoe_raw_damage
     # is pre-pet-mitigation and is re-resolved per pet target at apply time.
@@ -574,6 +576,7 @@ def _apply_damage_application_stage(
     if total_remaining > 0:
         if is_player_entity:
             target_entity.res.hp -= total_remaining
+            target_entity.damage_taken_this_turn += total_remaining
         else:
             target_entity.hp -= total_remaining
 
@@ -671,6 +674,8 @@ def _resolve_actor_post_damage_reactions_stage(
     combat_totals: Dict[str, Dict[str, int]],
     log: list[str],
     gain_cues: GainCues,
+    absorbed: int,
+    shield_gain_cues: GainCues,
     resource_challenger_mode: str | None = None,
 ) -> None:
     if dealt > 0 and ability.get("heal_from_dealt_damage") and actor.res:
@@ -742,9 +747,15 @@ def _resolve_actor_post_damage_reactions_stage(
     # action-start Challenger snapshot (``resource_challenger_mode``).
     # ``gain_cues`` holds the reserved cue of each of those hits.
     dealt_resource_gain = ability.get("resource_gain_on_dealt", {})
-    if dealt > 0 and dealt_resource_gain and actor.res:
+    if dealt_resource_gain and actor.res:
         for resource, gain in dealt_resource_gain.items():
-            if gain == "damage":
+            cues = gain_cues
+            if gain == "damage_with_absorbed":
+                gain_value = dealt + absorbed
+                cues = shield_gain_cues
+            elif dealt <= 0:
+                continue
+            elif gain == "damage":
                 gain_value = dealt
             elif gain == "damage_x3":
                 gain_value = dealt * 3
@@ -754,7 +765,7 @@ def _resolve_actor_post_damage_reactions_stage(
                 # A flat amount is one gain, so all of it lands with the first hit.
                 grant_resource(
                     actor, resource, gain_value, challenger_mode=resource_challenger_mode,
-                    gain_cues=gain_cues if isinstance(gain, str) else gain_cues[:1],
+                    gain_cues=cues if isinstance(gain, str) else cues[:1],
                 )
 
     # Deferred damage-based ``resource_gain`` entries. Flat entries were already
@@ -818,6 +829,7 @@ def _apply_effect_entries_stage(
             removed = dispel_effects(
                 actor,
                 category=entry.get("category"),
+                also_dispel_kind=entry.get("also_dispel_kind"),
                 school=entry.get("school"),
             )
             if removed > 0:
@@ -828,7 +840,7 @@ def _apply_effect_entries_stage(
                                  + status_cue(actor, *cleared))
             continue
         if entry.get("type") == "remove_crowd_control":
-            ended = remove_crowd_control(actor)
+            ended = remove_crowd_control(actor, reason=entry.get("reason"))
             if ended:
                 names = dict.fromkeys(str(fx.get("source_ability_name") or fx.get("name")) for fx in ended)
                 log_parts.append(f"{', '.join(names)} removed by {ability['name']}!"
@@ -1001,6 +1013,16 @@ def _resolve_effect_application_stage(
                 is_harmful_target_effect_entry=is_harmful_target_effect_entry,
                 ability_target_mode=ability_target_mode,
             )
+
+    form = ability.get("transform_pet")
+    if form:
+        pet = living_pet_of_template(actor, form["from"])
+        if pet:
+            previous_name = pet.name
+            pet.original_template_id = pet.original_template_id or pet.template_id
+            pet.form_turns = form["duration"]
+            change_pet_template(pet, form["to"])
+            log_parts.append(f"{previous_name} changes into {pet.name}.")
 
     summon_pet_id = ability.get("summon_pet_id")
     allow_summon = (
@@ -1274,6 +1296,8 @@ def apply_prep_build(match: MatchState) -> None:
             energy_max=energy_max,
             rage=res_data.get("rage", DEFAULTS["rage"]),
             rage_max=rage_max,
+            runic_power=res_data.get("runic_power", DEFAULTS["runic_power"]),
+            runic_power_max=res_data.get("runic_power_max", DEFAULTS["runic_power_max"]),
             absorbs={},
         )
         
@@ -1874,6 +1898,11 @@ def consume_next_offense_empowerments(
         remove_effect(actor, snapshot.effect_id)
 
 
+def dot_log_target(text: str, recipient: PlayerState | PetState) -> str:
+    label = _entity_log_label(recipient) if isinstance(recipient, PetState) else "the enemy"
+    return text.replace("{target}", label)
+
+
 def dot_tick_damage(actor: PlayerState, formula: Mapping[str, Any], rng: Any, multiplier: float) -> int:
     """Return a DoT's tick: a flat ``tick_damage``, or dice plus Attack or Intellect scaling."""
     raw = int(formula.get("tick_damage", 0))
@@ -2293,6 +2322,8 @@ def resolve_end_of_turn_stage(
         ps = match.state[sid]
         tick_player_effects(ps)
         tick_cooldowns(ps)
+        ps.last_two_turns_damage = (ps.last_two_turns_damage[1], ps.damage_taken_this_turn)
+        ps.damage_taken_this_turn = 0
 
     # end_of_turn: pet_cleanup
     cleanup_pets(match)
@@ -2385,6 +2416,8 @@ def can_cast_while_crowd_control(
     incoming_cc: bool = False,
 ) -> bool:
     is_crowd_control_locked = bool(reason or has_flag(actor, "cycloned") or incoming_cc)
+    if ability.get("cast_through_stuns"):
+        return get_cant_act_reason(actor, ignore_stuns=True) is None and (not incoming_cc or reason == "stunned")
     if ability.get("allow_while_crowd_control"):
         return is_crowd_control_locked
     if ability.get("allow_while_stunned"):
@@ -2406,7 +2439,9 @@ def resolve_action_denial_stage(
     actor_cannot_act = start_locked or (include_runtime_cant_act and cannot_act(actor))
     if not actor_cannot_act:
         return None
-    reason = get_cant_act_reason(actor)
+    reason = get_cant_act_reason(actor, ignore_stuns=bool(ability.get("cast_through_stuns")))
+    if ability.get("cast_through_stuns") and incoming_cc_reason:
+        reason = reason or incoming_cc_reason
     # Crowd control cast this turn may not have landed yet, so the actor's own
     # effects cannot always tell a stun from a fear.
     if can_cast_while_crowd_control(
@@ -2522,6 +2557,10 @@ def attack_disabled(actor: PlayerState, ability: Dict[str, Any]) -> bool:
     return has_flag(actor, "disable_attacks") and "attack" in (ability.get("tags") or [])
 
 
+def living_pet_of_template(owner: PlayerState, template_id: str) -> PetState | None:
+    return next((pet for pet in owner.pets.values() if pet.hp > 0 and pet.template_id == template_id), None)
+
+
 def fallen_pet_error(actor: PlayerState, template_id: str) -> str | None:
     template = PETS.get(template_id, {})
     if template.get("permanent_death") and actor.dead_hunter_pets.get(template_id):
@@ -2588,6 +2627,13 @@ def ability_selection_error(
     if ability.get("reject_if_active") and has_effect(target, ability["dot"]["id"]):
         return f"{name} is not stackable."
 
+    required_pet = ability.get("requires_pet_template") or (ability.get("transform_pet") or {}).get("from")
+    if required_pet and not living_pet_of_template(actor, required_pet):
+        return f"{name} requires a living {PETS[required_pet]['name']}."
+    for template_id in ability.get("blocked_by_living_pets", ()):
+        if living_pet_of_template(actor, template_id):
+            return f"{name} cannot be used while {PETS[template_id]['name']} is alive."
+
     if ability.get("requires_active_pet") and _active_live_pet(actor) is None:
         if private:
             return f"{name} requires an active pet."
@@ -2604,7 +2650,7 @@ def ability_selection_error(
     ok, resource = can_pay_costs(actor, ability.get("cost", {}), challenger_mode=challenger_mode)
     if not ok:
         if private:
-            label = "Mana" if resource == "mp" else resource.title()
+            label = "Mana" if resource == "mp" else resource.replace("_", " ").title()
             return f"Not enough {label} to use {name}."
         return resource_failure_log(actor.sid, name, resource)
     return None
@@ -2999,7 +3045,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 return True
         return False
 
-    def cant_act_reason_ignoring_committed_on_hit_riders(target_sid: str, target: PlayerState | PetState) -> str | None:
+    def cant_act_reason_ignoring_committed_on_hit_riders(target_sid: str, target: PlayerState | PetState, *, ignore_stuns=False) -> str | None:
         protected_ids = turn_ctx.committed_action_protected_effect_ids.get(target_sid, set())
         reason_priority = {"stunned": 0, "frozen": 1, "feared": 2, "terrified": 3}
         best: tuple[int, str] | None = None
@@ -3009,6 +3055,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 continue
             flags = effect.get("flags", {}) or {}
             reason = effect.get("cant_act_reason")
+            if ignore_stuns and reason == "stunned":
+                continue
             if not reason and flags.get("stunned"):
                 reason = "stunned"
             if not reason:
@@ -3057,10 +3105,11 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         *,
         log: list[str] | None,
     ) -> None:
-        template = PETS.get(pet.template_id, {})
+        original_id = pet.original_template_id or pet.template_id
+        template = PETS.get(original_id, {})
         if template.get("permanent_death"):
-            owner.dead_hunter_pets[pet.template_id] = True
-            owner.hunter_pet_memory[pet.template_id] = {"hp": 0, "mp": 0, "energy": 0, "rage": 0}
+            owner.dead_hunter_pets[original_id] = True
+            owner.hunter_pet_memory[original_id] = {"hp": 0, "mp": 0, "energy": 0, "rage": 0}
         if owner.active_pet_id == pet.id:
             owner.active_pet_id = None
         if pet.id in owner.pets:
@@ -3256,8 +3305,10 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
         actor_runtime_locked = cannot_act_ignoring_committed_on_hit_riders(actor_sid, actor)
         if actor_runtime_locked:
-            reason = cant_act_reason_ignoring_committed_on_hit_riders(actor_sid, actor)
-            if not can_cast_while_crowd_control(ability, actor, reason=reason, incoming_cc=False):
+            through_stuns = ability.get("cast_through_stuns", False)
+            reason = cant_act_reason_ignoring_committed_on_hit_riders(actor_sid, actor, ignore_stuns=through_stuns)
+            denied = bool(reason) if through_stuns else not can_cast_while_crowd_control(ability, actor, reason=reason)
+            if denied:
                 if has_flag(actor, "cycloned"):
                     reason_text = "is cycloned and cannot act"
                 elif reason:
@@ -3554,7 +3605,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             tick_damage = dot_tick_damage(actor, formula, r, action_passive_damage_multiplier)
             refreshed = apply_ability_dot(hit_recipient, ability, tick_damage=tick_damage, source_sid=actor.sid)
             verb = "refreshes" if refreshed else "applies"
-            log_parts.append((dot_data.get("log") or f"{verb} {effect_name(dot_id)}.") + status_cue(hit_recipient, dot_id))
+            text = dot_data.get("log") or f"{verb} {effect_name(dot_id)}."
+            log_parts.append(dot_log_target(text, hit_recipient) + status_cue(hit_recipient, dot_id))
             if ability.get("consume_effect"):
                 remove_effect(actor, ability["consume_effect"])
                 log_parts[0] += status_cue(actor, ability["consume_effect"])
@@ -3952,12 +4004,16 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                             "mp": f"restores {gained} mana.",
                             "energy": f"restores {gained} energy.",
                             "rage": f"generates {gained} rage.",
+                            "runic_power": f"generates {gained} runic power.",
                         }.get(resource, str(gain["log"]))
                         log_parts.append(f"{prefix}{resource_log}" + resource_cue(actor, **{resource: gained}))
             heal_on_hit = int(ability.get("heal_on_hit", 0) or 0)
             heal_scaling = ability.get("heal_scaling", {}) or {}
             heal_dice = ability.get("heal_dice")
-            if heal_scaling or heal_dice:
+            history_pct = ability.get("heal_recent_damage_pct")
+            if history_pct is not None:
+                heal_on_hit = (sum(actor.last_two_turns_damage) * history_pct + 50) // 100
+            elif heal_scaling or heal_dice:
                 roll_power = 0
                 if heal_dice:
                     roll_power = roll(heal_dice.get("type", "d0"), r)
@@ -3973,8 +4029,11 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                         heal_scaling["int"],
                         roll_power,
                     )
-            if reduced > 0 and heal_on_hit > 0:
-                heal_on_hit, heal_critical = roll_critical_heal(actor, heal_on_hit, ability, r)
+            heal_landed = on_hit_effects_allowed if history_pct is not None else reduced > 0
+            if heal_landed and heal_on_hit > 0:
+                heal_critical = False
+                if history_pct is None:
+                    heal_on_hit, heal_critical = roll_critical_heal(actor, heal_on_hit, ability, r)
                 healing_result = resolve_current_player_produced_healing(
                     actor,
                     actor,
@@ -3994,7 +4053,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     total_overhealing += int(
                         healing_result.get("overhealing", 0) or 0
                     )
-                    log_parts.append(f"{heal_prefix}Heals {healed} HP{healing_result.get('resource_cue', '')}.")
+                    if history_pct is None or healed:
+                        log_parts.append(f"{heal_prefix}Heals {healed} HP{healing_result.get('resource_cue', '')}.")
 
             total_damage += reduced
 
@@ -4158,6 +4218,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             "aoe_raw_damage": aoe_raw_damage,
             "aoe_raw_damage_instances": aoe_raw_damage_instances,
             "requires_mitigation": guarded,
+            "landed_recipient": hit_recipient if ability_hit_landed else None,
             "damage_type": ability_school,
             "school": ability_school,
             "subschool": ability_subschool,
@@ -4376,6 +4437,11 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 continue
             flags = effect.get("flags", {}) or {}
             if flags.get("stunned") or effect.get("cant_act_reason"):
+                if turn_ctx.immediate_contexts[target_sid].get("ability", {}).get("cast_through_stuns"):
+                    if effect.get("cant_act_reason") == "stunned":
+                        continue
+                    if flags.get("cycloned"):
+                        return "cycloned"
                 return effect.get("cant_act_reason") or "stunned"
         return None
 
@@ -4920,7 +4986,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     # it goes before the enemy's attack, whoever is player 1.
     def acts_on_own_pets(action: Dict[str, Any]) -> bool:
         ability = ABILITIES.get(action.get("ability_id"), {})
-        return "summon_pet_id" in ability or "pet_heal" in ability
+        return "summon_pet_id" in ability or "pet_heal" in ability or "transform_pet" in ability
 
     casts = [(sids[0], sids[1], a1), (sids[1], sids[0], a2)]
     results = {
@@ -4960,7 +5026,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         max_targets: int | None = None,
         resolve_non_player_mitigation: bool = True,
         source_kind: str | None = None,
-        gain_cues: GainCues | None = None,
+        reserve_cast_gain: bool = False,
     ) -> Dict[str, Any]:
         actor = match.state[actor_sid]
         target = match.state[target_sid]
@@ -5034,8 +5100,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             total_incoming = remaining + absorbed + flipped_heal
             if total_incoming > 0:
                 phrase = damage_phrase(total_incoming, pet_result, critical=critical)
-                if remaining > 0 and gain_cues is not None:
-                    gain_cues += reserve_gain_cues(actor, pet_result["instances"])
+                if reserve_cast_gain and remaining + absorbed > 0:
+                    record_gain_hit(actor_sid, pet_result)
                     phrase += "".join(instance["resource_cue"] for instance in pet_result["instances"])
                 pet_log = f"{source_name} hits {pet_label} for {phrase}."
                 if absorbed > 0:
@@ -5208,10 +5274,23 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     total_dealt_by_actor = {sids[0]: dealt1, sids[1]: dealt2}
     # A resource gain from damage is one grant, made once every hit of the cast
     # has landed. Each hit keeps a place for its part next to its own number.
-    gain_cues_by_actor: Dict[str, GainCues] = {
-        sid: reserve_gain_cues(match.state[sid], data["instances"]) if data["hp_damage"] > 0 else []
-        for sid, data in ((sids[0], dealt1_data), (sids[1], dealt2_data))
-    }
+    gain_cues_by_actor: Dict[str, GainCues] = {sid: [] for sid in sids}
+    shield_gain_cues: Dict[str, GainCues] = {sid: [] for sid in sids}
+    absorbed_by_actor = dict.fromkeys(sids, 0)
+
+    def record_gain_hit(sid: str, packet: DamageApplicationResult) -> None:
+        if packet.get("mindgames_healing"):
+            return
+        actor = match.state[sid]
+        if packet["hp_damage"]:
+            gain_cues_by_actor[sid].extend(reserve_gain_cues(actor, packet["instances"]))
+        ability = ABILITIES.get(results[sid].get("ability_id"), {})
+        if "damage_with_absorbed" in ability.get("resource_gain_on_dealt", {}).values():
+            absorbed_by_actor[sid] += packet["absorbed"]
+            shield_gain_cues[sid].extend(reserve_gain_cues(actor, packet["instances"], include_absorbed=True))
+
+    record_gain_hit(sids[0], dealt1_data)
+    record_gain_hit(sids[1], dealt2_data)
 
     # Direct-action damage totals credit actual post-application HP damage
     # only: absorbed, immune, redirect-adjusted, and Mindgames-converted
@@ -5222,6 +5301,32 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         if dealt_amount > 0:
             totals = combat_totals_entry(match.combat_totals, sid)
             totals["damage"] += dealt_amount
+
+    def burst_dots(actor_sid: str, cast: ActionResult, hit: DamageApplicationResult, log: list[str]) -> None:
+        listed = ABILITIES.get(cast.get("ability_id"), {}).get("burst_dots", ())
+        if not listed:
+            return
+        recipient = hit.get("recipient") or cast.get("landed_recipient")
+        if recipient is None or is_damage_immune(recipient, "physical" if cast["school"] == "physical" else "magic"):
+            return
+        label = _entity_log_label(recipient)
+        for effect_id in listed:
+            effect = get_effect(recipient, effect_id)
+            if not effect or is_damage_immune(recipient, "physical" if effect["school"] == "physical" else "magic"):
+                continue
+            incoming = remaining_dot_damage(recipient, effect)
+            remove_effect(recipient, effect_id)
+            packet = apply_damage(
+                match.state[actor_sid], recipient, incoming, label, effect["name"],
+                cast.get("mindgames_flip_damage", False), school=effect["school"], subschool=effect.get("subschool"),
+                allow_redirect=False, resolve_non_player_mitigation=False,
+                source_kind=DAMAGE_SOURCE_DOT_TICK, source_id=effect_id,
+            )
+            record_gain_hit(actor_sid, packet)
+            total_dealt_by_actor[actor_sid] += packet["hp_damage"]
+            combat_totals_entry(match.combat_totals, actor_sid)["damage"] += packet["hp_damage"]
+            line = format_damage_log(f"{label} suffers __DMG_0__ damage from {effect['name']}.", packet)
+            log.append(line + mindgames_flip_suffix(packet) + status_cue(recipient, effect_id))
 
     def apply_direct_damage_dot(
         actor_sid: str,
@@ -5255,7 +5360,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         applied_dot = get_effect(target, dot_id)
         cue = status_cue(target, dot_id)
         resolved_target_label = _entity_log_label(target)
-        if dot_id == "dragon_roar_bleed":
+        if dot_data.get("log"):
+            log.append(dot_log_target(dot_data["log"], target) + cue)
+        elif dot_id == "dragon_roar_bleed":
             log.append(f"Dragon Roar applies bleed on {resolved_target_label}." + cue)
         elif dot_id == "wildfire_burn":
             verb = "refreshes" if refreshed else "applies"
@@ -5302,7 +5409,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 totals = combat_totals_entry(match.combat_totals, actor_sid)
                 totals["damage"] += dealt_amount
                 total_dealt_by_actor[actor_sid] = int(total_dealt_by_actor.get(actor_sid, 0) or 0) + dealt_amount
-                gain_cues_by_actor[actor_sid] += reserve_gain_cues(match.state[actor_sid], dealt_data["instances"])
+            record_gain_hit(actor_sid, dealt_data)
             formatted = format_damage_log(str(entry.get("log_template") or ""), dealt_data)
             formatted = f"{formatted}{mindgames_flip_suffix(dealt_data)}"
             if formatted:
@@ -5323,6 +5430,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         redirect_log = dealt_data.get("redirect_log") or result.get("redirect_log")
         if redirect_log:
             action_logs[actor_sid].append(str(redirect_log))
+        burst_dots(actor_sid, result, dealt_data, action_logs[actor_sid])
         append_extra_logs(actor_sid, target_sid, result)
         apply_direct_damage_dot(
             actor_sid,
@@ -5373,15 +5481,16 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             source_kind=normalize_damage_source_kind(
                 result.get("source_kind"), default=DAMAGE_SOURCE_DIRECT_ABILITY
             ),
-            gain_cues=gain_cues_by_actor[actor_sid],
+            reserve_cast_gain=True,
         )
         pet_damage = int(aoe_result.get("pet_total_damage", 0) or 0)
         if pet_damage > 0:
             totals = combat_totals_entry(match.combat_totals, actor_sid)
             totals["damage"] += pet_damage
             total_dealt_by_actor[actor_sid] = int(total_dealt_by_actor.get(actor_sid, 0) or 0) + pet_damage
-        if ability.get("dot"):
+        if ability.get("dot") or ability.get("burst_dots"):
             for pet_result in aoe_result.get("pet_hits", []):
+                burst_dots(actor_sid, result, pet_result, secondary_logs[actor_sid])
                 apply_direct_damage_dot(actor_sid, result, pet_result, log=secondary_logs[actor_sid])
 
     for actor_sid, target_sid, result in ((sids[0], sids[1], result1), (sids[1], sids[0], result2)):
@@ -5402,6 +5511,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             combat_totals=match.combat_totals,
             log=secondary_logs[actor_sid],
             gain_cues=gain_cues_by_actor[actor_sid],
+            absorbed=absorbed_by_actor[actor_sid],
+            shield_gain_cues=shield_gain_cues[actor_sid],
             resource_challenger_mode=result.get("resource_challenger_mode"),
         )
 

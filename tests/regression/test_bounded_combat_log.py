@@ -1026,7 +1026,7 @@ def scenario_resource_reveal_costs_gains_and_forms() -> bool:
 
 def scenario_every_ability_shows_its_resource_changes() -> bool:
     """Cast every ability once, new ones included. A change that no log text shows moves its bar too late."""
-    resources = ("mp", "energy", "rage")
+    resources = ("mp", "energy", "rage", "runic_power")
     declared, shown = set(), set()
 
     def cast(ability_id, ability, gains, *, dodged):
@@ -1061,7 +1061,7 @@ def scenario_every_ability_shows_its_resource_changes() -> bool:
                 last = started[player.sid]
                 for text, res, _ in _bar_cues(match, actor.sid, side):
                     if player is actor and gains and any(res[key] > last[key] for key in resources):
-                        assert re.search(r" damage\.?$| \d+ (?:mana|energy|rage)\.$", text), (ability_id, text)
+                        assert re.search(r" damage\.?$| \d+ (?:mana|energy|rage|runic power)\.$", text), (ability_id, text)
                         shown.add(ability_id)
                     last = {key: res[key] for key in resources}
                 assert last == {key: getattr(player.res, key) for key in resources}, (
@@ -1262,7 +1262,7 @@ def scenario_resource_cues_reconcile_with_snapshots() -> bool:
                     hp = res["hp"]
                 assert all(res["hp"] <= res["hp_max"] and res["absorb"] >= 0 and
                            0 <= res[key] <= res[key + "_max"]
-                           for _, res, _ in cues for key in ("mp", "energy", "rage"))
+                           for _, res, _ in cues for key in ("mp", "energy", "rage", "runic_power"))
             history = SOCKETS._combat_log_payload(match, viewer, after=0)
             assert "log_resources" not in history and "log_status" not in history
             assert all(sid not in str(after.get("log_resources", {})) for sid in match.players)

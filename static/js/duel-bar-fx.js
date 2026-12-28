@@ -54,7 +54,7 @@
   const RED = [];
   const redden = colors => [0, 0.55, 1].forEach((at, i) => (RED[i] = [at, colors[i]]));
   redden(PLAIN);
-  // The colors of the looks that bars wear now, by "health", "mana", "rage" or "energy".
+  // The colors of the looks that bars wear now, by "health", "mana", "rage", "energy" or "runic".
   const worn = {};
   // A red that was mixed for the plain health bar, as deep as the health looks now.
   const blood = hex => {
@@ -783,7 +783,7 @@
       cut: -1,
       fade: 1,
       memo: {},
-      res, // "mana", "rage" or "energy", nothing for HP
+      res, // "mana", "rage", "energy" or "runic", nothing for HP
       cw: Math.abs(x0 - x1),
       mid: (x0 + x1) / 2,
       // Small changes stay small: 0.35 for 1 HP, 1 for a quarter of the bar.
@@ -894,7 +894,7 @@
       s.glides.push({ start, a, b, end, size, over, heals, stays: broken });
     }
     if (to !== from) {
-      const res = ["mana", "rage", "energy"].find(name => s.bar.classList.contains(name));
+      const res = ["mana", "rage", "energy", "runic"].find(name => s.bar.classList.contains(name));
       const x0 = effect ? old.end : reached(s);
       const run = makeRun(effect || slide, { w: s.w, h: s.h, from: x0 / s.w, to: goal.end / s.w, res, start });
       run.hits = effect && falls;
