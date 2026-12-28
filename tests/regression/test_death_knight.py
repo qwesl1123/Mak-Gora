@@ -645,20 +645,51 @@ def scenario_dark_simulacrum_steals_one_cast() -> None:
             assert knight.res.runic_power == 0 and effects.has_effect(knight, steal)
             assert "Deals 9 Shadow damage." in turn(steal)[0] and not effects.has_effect(knight, steal)
 
-            # Frenzied Regeneration heals by the Rage the Druid spent. Kill Command does nothing, even with a Ghoul.
+            # Frenzied Regeneration heals by the Rage the Druid spent.
             _, knight, enemy, turn = _duel(seat, "druid")
             effects.apply_form(enemy, "bear_form")
             enemy.res.rage, knight.res.hp = 40, 100
             turn(steal, "frenzied_regeneration")
             turn(steal)
             assert knight.res.hp == 100 + 500 * 40 // 100 // 4
-            _, knight, enemy, turn = _duel(seat, "hunter")
-            _add_pet(enemy, "pet", "frostsaber")
-            _add_pet(knight, "ghoul", "ghoul")
-            turn(steal, "kill_command")
-            enemy.pets.clear()
-            knight.pets["ghoul"].hp = 5
-            assert turn(steal)[0].endswith("to cast Kill Command. Nothing happens.") and knight.pets["ghoul"].hp == 5
+
+
+def scenario_stolen_kill_command_works_as_for_a_hunter() -> None:
+    """It heals the Ghoul or Monstrosity, never the Gargoyle, and forces Monstrous Blow."""
+    steal = "dark_simulacrum"
+    with _fixed_rolls():  # The Monstrosity never picks Monstrous Blow by itself here.
+        for seat in SEATS:
+            for transformed in (False, True):
+                for stolen, proc in (("kill_command", None), ("raptor_strike", "raptor_strike_proc")):
+                    _, knight, enemy, turn = _duel(seat, "hunter")
+                    _add_pet(enemy, "pet", "frostsaber")
+                    if proc:
+                        effects.apply_effect_by_id(enemy, proc)
+                    assert "stealing" in "".join(turn(steal, stolen))
+                    enemy.pets.clear()
+                    if stolen == "kill_command":
+                        # Like a Hunter without a companion, it waits for a pet and is not lost.
+                        assert resolver.action_submission_error(knight, enemy, steal) == "Kill Command requires an active pet."
+                    turn("raise_dead")
+                    knight.res.runic_power = 100
+                    turn("summon_gargoyle")
+                    if transformed:
+                        knight.cooldowns.pop("dark_transformation", None)
+                        turn("dark_transformation")
+                    pet = next(p for p in knight.pets.values() if p.template_id != "gargoyle")
+                    gargoyle = next(p for p in knight.pets.values() if p.template_id == "gargoyle")
+                    pet.hp = gargoyle.hp = 5
+                    lines = turn(steal)
+                    # 11 Attack * 0.4 + 2
+                    healed = 6 if stolen == "kill_command" else 0
+                    assert (pet.hp, gargoyle.hp) == (5 + healed, 5), lines
+                    if healed:
+                        assert f"Heals {pet.name} for 6 HP." in lines[0], lines
+                    assert any("uses Monstrous Blow" in line for line in lines) == transformed, lines
+                    if not transformed:
+                        assert any("Ghoul melees the target" in line for line in lines), lines
+                    # The command counts for one turn only.
+                    assert not any("uses Monstrous Blow" in line for line in turn(PASS))
 
 
 def scenario_every_ability_can_be_stolen() -> None:
@@ -682,6 +713,7 @@ def scenario_every_ability_can_be_stolen() -> None:
                 enemy.build.items["weapon"] = ability["requires_weapon"]
             if "requires_active_pet" in ability:
                 _add_pet(enemy, "pet", "frostsaber")
+                _add_pet(knight, "pet", "ghoul")
             for caster, target in ((enemy, knight), (knight, enemy)):
                 caster.res.hp, target.res.hp = (100, 500) if "requires_actor_hp_below" in ability else (500, 500)
                 if "requires_target_hp_below" in ability:

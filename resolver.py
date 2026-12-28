@@ -520,11 +520,12 @@ def _active_live_pet(owner: PlayerState) -> PetState | None:
         pet = (getattr(owner, "pets", {}) or {}).get(active_pet_id)
         if pet is not None and int(getattr(pet, "hp", 0) or 0) > 0:
             return pet
-    for pet_id in sorted((getattr(owner, "pets", {}) or {}).keys()):
-        pet = owner.pets.get(pet_id)
-        if pet is not None and int(getattr(pet, "hp", 0) or 0) > 0:
-            return pet
-    return None
+    # Otherwise the pet that stays, such as a Ghoul, comes before a summon that
+    # leaves by itself. A Ghoul's time as a Monstrosity doesn't make it leave.
+    living = [pet for pet in owner.pets.values() if pet.hp > 0]
+    return min(
+        living, key=lambda pet: (pet.duration is not None and not pet.original_template_id, pet.id), default=None
+    )
 
 def _can_reapply_effect(target: PlayerState | PetState, effect_id: str) -> bool:
     template = effect_template(effect_id)
@@ -1454,10 +1455,6 @@ def _apply_cooldown_resets_on_cast(
 
 
 def _handle_kill_command_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, Any]:
-    if "pet_heal" not in ctx.ability:
-        # Stolen from a Hunter, it commands no pet.
-        ctx.log_parts.append("Nothing happens.")
-        return {"damage": 0, "healing": 0, "log": " ".join(ctx.log_parts), "ability_id": ctx.ability_id}
     pet = _active_live_pet(ctx.actor)
     if pet is None:
         ctx.log_parts.append("No active pet.")
@@ -2609,10 +2606,11 @@ def fallen_pet_error(actor: PlayerState, template_id: str) -> str | None:
 
 
 # What a stolen ability leaves behind: everything only its own class can have.
+# Pet requirements and commands stay, because the thief can have a pet too.
 _STOLEN_ABILITY_DROPS = frozenset({
     "classes", "cost", "cooldown", "charges", "shared_cooldown_with", "cooldown_resets_on_cast",
     "on_hit_cooldown_resets", "requires_form", "requires_effect", "consume_effect", "requires_weapon",
-    "requires_circle", "requires_active_pet", "pet_command", "pet_heal",
+    "requires_circle",
 })
 _CASTER_EFFECT_LISTS = ("self_effects", "self_effects_on_hit", "on_hit_effects", "stealth_on_hit_effects")
 

@@ -788,7 +788,7 @@ An ability with `steals_ability` holds a copy of what the enemy casts this turn 
 
 * It resolves first, so crowd control cast on its user this turn doesn't stop it and can itself be stolen. A cast that is denied or refused can't be stolen, but the enemy's cast otherwise goes on as usual.
 * While the effect runs, the button and command cast the stolen ability. Submissions keep the button's ID. Ask `castable_ability()` for the ability behind it and never look the submitted ID up in `ABILITIES`.
-* `_STOLEN_ABILITY_DROPS` lists what only the original class can have, such as costs, forms and required procs. HP limits stay. Damage and healing use the thief's own stats.
+* `_STOLEN_ABILITY_DROPS` lists what only the original class can have, such as costs, forms and required procs. HP limits, pet requirements and pet commands stay, so a stolen Kill Command heals the thief's own pet and forces its special. Damage and healing use the thief's own stats.
 * `spends_effect` is the price of a stolen cast. It is used up when the cast is committed, also when it misses, and never when it is denied.
 * An ability that spends a whole resource sets `spends_all`, and the stolen one counts as if it spent what the enemy did.
 
