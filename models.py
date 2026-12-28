@@ -149,6 +149,7 @@ class PetState:
     special_charge: int = 0  # Turns spent charging a special with ``charge_turns``.
     original_template_id: Optional[str] = None
     form_turns: int = 0
+    form_end_log: Optional[str] = None  # Logged when a transformed pet turns back.
 
 @dataclass
 class PlayerState:

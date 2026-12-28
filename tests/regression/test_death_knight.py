@@ -1,0 +1,748 @@
+"""The Death Knight: eleven abilities, two diseases, three pets and how they meet the rest of the game."""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from html import unescape
+import re
+from unittest.mock import patch
+
+from harness import (
+    ABILITIES,
+    CLASSES,
+    PETS,
+    PET_AI,
+    SOCKETS,
+    _detect_duel_html_path,
+    _player_states,
+    _turn_lines,
+    effects,
+    make_match,
+    resolver,
+    submit_turn,
+)
+from games.duel.engine.combat_log import participant_ref
+from .helpers import _add_pet, _guard_with_boar
+from .test_bounded_combat_log import _bar_cues
+
+
+PASS = "pass_turn"
+SEATS = (1, -1)
+DISEASES = ("frost_fever", "blood_plague")
+# cost, cooldown, school, subschool, Attack multiplier, die
+TABLE = {
+    "howling_blast": (0, 3, "magical", "frost", 0.5, "d4"),
+    "blood_boil": (0, 5, "magical", "shadow", 0.4, "d4"),
+    "runic_strike": (15, 0, "physical", None, 0.8, "d6"),
+    "asphyxiate": (0, 10, "magical", "shadow", None, None),
+    "icebound_fortitude": (0, 18, None, None, None, None),
+    "raise_dead": (0, 10, None, None, None, None),
+    "dark_transformation": (10, 15, None, None, None, None),
+    "apocalypse": (0, 15, "magical", "shadow", 0.7, "d6"),
+    "death_coil": (20, 0, "magical", "shadow", 0.7, "d4"),
+    "death_strike": (23, 4, "physical", None, 0.5, "d6"),
+    "summon_gargoyle": (60, 40, None, None, None, None),
+}
+# With 11 Attack, no Defense and every die showing 2.
+HIT = {"howling_blast": 7, "blood_boil": 6, "runic_strike": 10, "apocalypse": 9, "death_coil": 9, "death_strike": 7}
+TICK = {"frost_fever": 5, "blood_plague": 4}
+
+
+@contextmanager
+def _fixed_rolls(*, chance: int = 100):
+    """Every die shows 2, and every attack hits, or misses with ``chance=0``."""
+    with (
+        patch.object(resolver, "roll", lambda _die, _rng: 2),
+        patch.object(PET_AI, "roll", lambda _die, _rng: 2),
+        patch.object(resolver, "hit_chance", lambda *_: chance),
+        patch.object(PET_AI, "hit_chance", lambda *_: chance),
+        patch.dict(PETS["monstrosity"], special_chance=-1),
+    ):
+        yield
+
+
+def _duel(seat: int, opponent: str = "mage", items=None, *, power: int = 100):
+    """A duel with the Death Knight as player 1 (seat 1) or player 2 (seat -1)."""
+    match = make_match(*("death_knight", opponent)[::seat], *(items, None)[::seat])
+    knight, enemy = _player_states(match)[::seat]
+    for player in (knight, enemy):
+        player.stats.update(crit=0, **{"def": 0})
+        player.res.hp = player.res.hp_max = 500
+    knight.res.runic_power = power
+    effects.remove_stealth(enemy)
+
+    def turn(action: str, other: str = PASS) -> list[str]:
+        submit_turn(match, *(action, other)[::seat])
+        # A pass says nothing, and in the first seat it would come before the cast.
+        return [line for line in _turn_lines(match, match.turn) if "Passes the turn." not in line]
+
+    return match, knight, enemy, turn
+
+
+def _names(knight, enemy) -> tuple[str, str]:
+    return participant_ref(knight.sid), participant_ref(enemy.sid)
+
+
+def _ready(knight, *ability_ids: str) -> None:
+    for ability_id in ability_ids:
+        knight.cooldowns.pop(ability_id, None)
+
+
+def _infect(knight, target, *, frost: int = 4, blood: int = 5) -> None:
+    for effect_id, turns in zip(DISEASES, (frost, blood)):
+        effects.apply_effect_by_id(target, effect_id, overrides={
+            "duration": turns, "tick_damage": TICK[effect_id], "source_sid": knight.sid})
+
+
+def scenario_death_knight_class_data_and_runic_power() -> None:
+    data = CLASSES["death_knight"]
+    assert data["name"] == "Death Knight" and data["color"] == "#C41E3A"
+    assert data["base_stats"] == {"atk": 11, "int": 4, "def": 8, "crit": 5, "acc": 92, "eva": 3, "spirit": 0}
+    assert max(CLASSES, key=lambda key: CLASSES[key]["doc_order"]) == "death_knight" == list(CLASSES)[-1]
+    match = make_match("death_knight", "mage")
+    knight, _ = _player_states(match)
+    assert (knight.res.hp, knight.res.hp_max, knight.res.mp_max, knight.res.energy_max, knight.res.rage_max) == (110, 110, 0, 0, 0)
+    knight.res.runic_power = 40
+    for _ in range(3):
+        submit_turn(match, PASS, PASS)
+    assert knight.res.runic_power == 40, "Runic Power never fills or drains by itself"
+    snap = SOCKETS.snapshot_for(match, knight.sid)
+    assert snap["you_class"] == "Death Knight (YOU)" and snap["you_class_id"] == "death_knight"
+    assert snap["you_resource"] == {"id": "runic_power", "label": "Runic Power", "color": "var(--runic-cyan)"}
+    assert (snap["you"]["runic_power"], snap["you"]["runic_power_max"]) == (40, 100)
+    # The maximum holds.
+    knight.res.runic_power = 95
+    submit_turn(match, "howling_blast", PASS)
+    assert knight.res.runic_power <= 100
+
+
+def scenario_death_knight_ability_table() -> None:
+    """Cost, cooldown, school and formula of every ability, and its refusals, in both seats."""
+    assert [key for key, ability in ABILITIES.items() if "death_knight" in ability.get("classes", ())] == list(TABLE)
+    for ability_id, (cost, cooldown, school, subschool, scale, die) in TABLE.items():
+        ability = ABILITIES[ability_id]
+        name = ability["name"]
+        assert (ability.get("cost"), ability["cooldown"]) == ({"runic_power": cost}, cooldown), ability_id
+        real_school = ability.get("school") or ability.get("damage_type")
+        assert (real_school and effects.normalize_school(real_school)) == school, ability_id
+        assert ability.get("subschool") == subschool, ability_id
+        assert ability.get("scaling") == (scale and {"atk": scale}), ability_id
+        assert (ability.get("dice") or {}).get("type") == die, ability_id
+        with _fixed_rolls():
+            for seat in SEATS:
+                match, knight, enemy, turn = _duel(seat)
+                me, _ = _names(knight, enemy)
+                if ability_id == "dark_transformation":
+                    _add_pet(knight, "ghoul", "ghoul")
+                hp = enemy.res.hp
+                knight.res.runic_power = cost
+                assert resolver.action_submission_error(knight, enemy, ability_id) is None, ability_id
+                lines = turn(ability_id)
+                assert lines[0].startswith(f"{me} uses their bare hands to cast {name}."), lines
+                if ability_id in HIT:
+                    expected = HIT[ability_id]
+                    assert f"Deals {expected} {(subschool or school).title()} damage." in lines[0], lines
+                    ticks = {"howling_blast": 5, "blood_boil": 4}.get(ability_id, 0)
+                    assert hp - enemy.res.hp == expected + ticks, (ability_id, lines)
+                gain = {"howling_blast": 15, "blood_boil": 6, "apocalypse": 9}.get(ability_id, 0)
+                assert knight.res.runic_power == gain, (ability_id, knight.res.runic_power)
+
+                # The cooldown counts the way every other class's does.
+                knight.res.runic_power = 100
+                knight.pets.clear()
+                if ability_id == "dark_transformation":
+                    _add_pet(knight, "ghoul", "ghoul")
+                for _ in range(cooldown - 1):
+                    assert "cooldown" in resolver.action_submission_error(knight, enemy, ability_id), ability_id
+                    turn(PASS)
+                assert resolver.action_submission_error(knight, enemy, ability_id) is None, ability_id
+
+                if cost:
+                    match, knight, enemy, turn = _duel(seat, power=cost - 1)
+                    _add_pet(knight, "ghoul", "ghoul")
+                    assert resolver.action_submission_error(knight, enemy, ability_id) == f"Not enough Runic Power to use {name}."
+                    lines = turn(ability_id)
+                    assert lines[0] == f"{me} tried to use {name} but didn't have enough runic power", lines
+                    assert knight.res.runic_power == cost - 1 and not knight.cooldowns.get(ability_id)
+        # Nobody else can cast it.
+        match = make_match("warrior", "mage")
+        assert resolver.action_submission_error(*_player_states(match), ability_id) == f"Your class cannot use {name}."
+
+
+def scenario_death_knight_critical_hits_and_misses() -> None:
+    for seat in SEATS:
+        for ability_id, damage in HIT.items():
+            with _fixed_rolls():
+                _, knight, enemy, turn = _duel(seat)
+                knight.stats["crit"] = 100
+                line = turn(ability_id)[0]
+                assert "Critical" in line and f"Deals {int(damage * 1.5)} " in line, line
+            with _fixed_rolls(chance=0):
+                _, knight, enemy, turn = _duel(seat, power=30)
+                _infect(knight, enemy, frost=4, blood=5)
+                knight.res.hp, knight.last_two_turns_damage = 100, (50, 50)
+                lines = turn(ability_id)
+                assert "Miss!" in lines[0], lines
+                assert knight.res.hp == 100 and knight.res.runic_power == 30 - TABLE[ability_id][0]
+                assert [effects.get_effect(enemy, key)["duration"] for key in DISEASES] == [3, 4], lines
+                assert not any("infects" in line or "bursts" in line for line in lines), lines
+
+
+def scenario_diseases_tick_refresh_and_never_stack() -> None:
+    for seat in SEATS:
+        for ability_id, effect_id in (("howling_blast", "frost_fever"), ("blood_boil", "blood_plague")):
+            with _fixed_rolls():
+                match, knight, enemy, turn = _duel(seat, power=0)
+                me, them = _names(knight, enemy)
+                name = effects.EFFECT_TEMPLATES[effect_id]["name"]
+                school = effects.EFFECT_TEMPLATES[effect_id]["subschool"].title()
+                tick = f"{them} suffers {TICK[effect_id]} {school} damage from {name}."
+                infects = f"{me} infects the enemy with {name}."
+                lines = turn(ability_id)
+                assert lines.index(infects) == 1 and lines.count(tick) == 1, lines
+                power = knight.res.runic_power
+                for _ in range(2):
+                    assert turn(PASS).count(tick) == 1
+                assert effects.get_effect(enemy, effect_id)["duration"] == 3
+                # A recast starts again at 6 turns with a new roll, and says the same.
+                _ready(knight, ability_id)
+                with patch.object(resolver, "roll", lambda _die, _rng: 1):
+                    lines = turn(ability_id)
+                assert infects in lines and sum(effect["id"] == effect_id for effect in enemy.effects) == 1
+                fresh = effects.get_effect(enemy, effect_id)
+                assert (fresh["duration"], fresh["tick_damage"]) == (5, TICK[effect_id] - 1)
+                ticks = sum(any(f"from {name}." in line for line in turn(PASS)) for _ in range(8))
+                assert ticks == 5 and not effects.has_effect(enemy, effect_id)
+                hit = 15 if ability_id == "howling_blast" else 5
+                assert knight.res.runic_power == power + hit, "ticks give no Runic Power"
+
+
+def scenario_diseases_have_their_own_type() -> None:
+    for seat in SEATS:
+        for class_id, spell, cleansed in (
+            ("mage", "iceblock", True), ("rogue", "cloak", True),
+            ("paladin", "divine_shield", True), ("priest", "mass_dispel", False),
+        ):
+            with _fixed_rolls():
+                _, knight, enemy, turn = _duel(seat, class_id)
+                _infect(knight, enemy)
+                panel = effects.build_effect_panel_payload(enemy)
+                assert [(row["name"], row["duration"], row["description"]) for row in panel["debuffs_disease"]] == [
+                    ("Blood Plague", 5, "Deals Shadow damage each turn. Can't be removed by Mass Dispel."),
+                    ("Frost Fever", 4, "Deals Frost damage each turn. Can't be removed by Mass Dispel."),
+                ]
+                assert not panel["debuffs_magical"]
+                turn(PASS, spell)
+                assert [effects.has_effect(enemy, key) for key in DISEASES] == [not cleansed] * 2, spell
+
+
+def scenario_blood_boil_infects_everyone_it_hits() -> None:
+    with _fixed_rolls():
+        for seat in SEATS:
+            match, knight, enemy, turn = _duel(seat, "warlock", power=0)
+            me, them = _names(knight, enemy)
+            for key, template in (("a", "frostsaber"), ("b", "mana_tide_totem"), ("c", "imp"), ("d", "imp")):
+                _add_pet(enemy, key, template)
+                pet = enemy.pets[key]
+                pet.hp = pet.hp_max = 60
+                pet.stats["def"] = 0
+                pet.action_consumed = True
+            enemy.pets["d"].hp = 3  # Dies from the hit, so there is nothing left to infect.
+            effects.add_absorb(enemy, 4, source_name="Test shield")
+            lines = turn("blood_boil")
+            named = ("the enemy", f"{them}'s Frostsaber", f"{them}'s Mana Tide Totem", f"{them}'s Imp (imp1)")
+            assert [line for line in lines if " infects " in line] == [
+                f"{me} infects {name} with Blood Plague." for name in named], lines
+            # 6 on the champion, shield included, and 6 on each of the four pets, as the log says.
+            dealt = 6 * 5
+            assert knight.res.runic_power == dealt, (knight.res.runic_power, lines)
+            assert _bar_cues(match, knight.sid, "you")[-1][1]["runic_power"] == dealt
+            for pet in enemy.pets.values():
+                assert effects.has_effect(pet, "blood_plague")
+            turn(PASS)
+            assert knight.res.runic_power == dealt, "the disease's ticks give nothing"
+
+
+def scenario_asphyxiate_is_a_shadow_stun() -> None:
+    with _fixed_rolls():
+        for seat in SEATS:
+            match, knight, enemy, turn = _duel(seat, "warrior")
+            me, them = _names(knight, enemy)
+            lines = turn("asphyxiate", "overpower")
+            assert lines[0] == f"{me} uses their bare hands to cast Asphyxiate. chokes the enemy with shadow.", lines
+            assert f"{them} tries to use Overpower but is stunned and cannot act." in lines
+            row, = effects.build_effect_panel_payload(enemy)["debuffs_magical"]
+            assert (row["name"], row["description"]) == ("Asphyxiate", "Stunned and cannot act.")
+            status, = [effect for effect in SOCKETS.snapshot_for(match, knight.sid)["enemy_effects"] if effect["id"] == "stunned"]
+            assert status["display"]["label"] == "Stunned"
+            assert any("Overpower but is stunned" in line for line in turn(PASS, "overpower"))
+            assert any("cast Overpower." in line for line in turn(PASS, "overpower")), "it holds for 2 turns"
+
+            _, knight, enemy, turn = _duel(seat, "rogue")
+            lines = turn("asphyxiate", "cloak")
+            assert any("cast Asphyxiate. Immune!" in line for line in lines) and not effects.has_effect(enemy, "stunned"), lines
+
+
+def scenario_icebound_fortitude_beats_stuns_only() -> None:
+    with _fixed_rolls():
+        for seat in SEATS:
+            # Out of a running stun, and against one cast on the same turn.
+            for stunned, class_id, spell in ((True, "mage", PASS), (False, "paladin", "hammer_of_justice"),
+                                             (False, "rogue", "kidney_shot"), (True, "paladin", "hammer_of_justice")):
+                match, knight, enemy, turn = _duel(seat, class_id)
+                me, _ = _names(knight, enemy)
+                if stunned:
+                    effects.apply_effect_by_id(knight, "stunned", overrides={"duration": 3})
+                lines = turn("icebound_fortitude", spell)
+                assert any(line.startswith(f"{me} uses their bare hands to cast Icebound Fortitude. freezes their blood.")
+                           for line in lines), lines
+                assert not effects.has_effect(knight, "stunned"), lines
+                row, = effects.build_effect_panel_payload(knight)["buffs_physical"]
+                assert (row["name"], row["duration"], row["description"]) == (
+                    "Icebound Fortitude", 2, "Reduces all damage taken by 20%. Immune to stuns.")
+                assert not SOCKETS.snapshot_for(match, knight.sid)["you_effects"]
+            for class_id, spell, form in (("warlock", "fear", None), ("mage", "ring_of_ice", None), ("druid", "cyclone", "moonkin_form")):
+                for running in (False, True):
+                    _, knight, enemy, turn = _duel(seat, class_id)
+                    if form:
+                        effects.apply_form(enemy, form)
+                    lines = turn(*((PASS, spell) if running else ("icebound_fortitude", spell)))
+                    if running:
+                        lines = turn("icebound_fortitude")
+                    assert not effects.has_effect(knight, "icebound_fortitude"), (spell, lines)
+                    assert any("tries to use Icebound Fortitude but" in line for line in lines), lines
+
+            # Mass Dispel leaves it. It covers physical and magical hits and ticks for 3 turns.
+            _, knight, enemy, turn = _duel(seat, "priest")
+            effects.apply_effect_by_id(knight, "corruption", overrides={"duration": 9, "tick_damage": 50, "source_sid": enemy.sid})
+            turn("icebound_fortitude", "mass_dispel")
+            assert effects.has_effect(knight, "icebound_fortitude")
+            taken = []
+            for _ in range(4):
+                hp = knight.res.hp
+                turn(PASS)
+                taken.append(hp - knight.res.hp)
+            assert taken == [40, 40, 50, 50], taken
+            for spell, full in (("basic_attack", None), ("mind_blast", None)):
+                hits = []
+                for shielded in (False, True):
+                    _, knight, enemy, turn = _duel(seat, "priest")
+                    enemy.stats.update(atk=100, int=100)
+                    if shielded:
+                        effects.apply_effect_by_id(knight, "icebound_fortitude")
+                    turn(PASS, spell)
+                    hits.append(500 - knight.res.hp)
+                assert hits[1] == int(hits[0] * 0.8) > 0, (spell, hits)
+
+
+def scenario_raise_dead_and_the_ghoul() -> None:
+    with _fixed_rolls():
+        for seat in SEATS:
+            match, knight, enemy, turn = _duel(seat)
+            me, them = _names(knight, enemy)
+            lines = turn("raise_dead")
+            assert lines[0] == f"{me} uses their bare hands to cast Raise Dead. raises a Ghoul from the grave.", lines
+            assert f"{me}'s Ghoul melees the target for 6 Physical damage." in lines, lines
+            ghoul, = knight.pets.values()
+            assert (ghoul.hp, ghoul.hp_max, ghoul.entity_type, ghoul.duration) == (25, 25, "undead", None)
+            assert ghoul.stats == {"atk": 4, "int": 0, "def": 4, "magic_resist": 0, "spirit": 0, "crit": 5, "acc": 98, "eva": 0}
+            for _ in range(11):
+                turn(PASS)
+            assert list(knight.pets.values()) == [ghoul], "it stays until it dies"
+            for form in ("ghoul", "monstrosity"):
+                PET_AI.change_pet_template(ghoul, form)
+                name = PETS[form]["name"]
+                refusal = resolver.action_submission_error(knight, enemy, "raise_dead")
+                assert refusal == f"Raise Dead cannot be used while {name} is alive.", refusal
+                assert any(f"Raise Dead cannot be used while {name} is alive." in line for line in turn("raise_dead"))
+            PET_AI.change_pet_template(ghoul, "ghoul")
+            ghoul.hp = 0
+            assert f"{me}'s Ghoul dies." in turn(PASS)
+            turn("raise_dead")
+            assert [pet.template_id for pet in knight.pets.values()] == ["ghoul"]
+
+
+def scenario_dark_transformation_and_monstrous_blow() -> None:
+    with _fixed_rolls():
+        for seat in SEATS:
+            match, knight, enemy, turn = _duel(seat)
+            me, _ = _names(knight, enemy)
+            assert resolver.action_submission_error(knight, enemy, "dark_transformation"), "it needs a Ghoul"
+            turn("raise_dead")
+            ghoul, = knight.pets.values()
+            ghoul.hp = 5
+            for number in range(1, 5):
+                lines = turn("dark_transformation" if number == 1 else PASS)
+                if number == 1:
+                    assert lines[0] == (
+                        f"{me} uses their bare hands to cast Dark Transformation. twists their Ghoul into a Monstrosity."), lines
+                assert f"{me}'s Monstrosity melees the target for 10 Physical damage." in lines, lines
+                if number < 4:
+                    assert (ghoul.name, ghoul.hp, ghoul.hp_max, ghoul.stats["def"]) == ("Monstrosity", 20, 40, 8)
+                    row, = SOCKETS.snapshot_for(match, knight.sid)["you_pets"]
+                    assert row["entity_type"] == "undead" and [tag["label"] for tag in row["statuses"]] == [
+                        "Monstrosity", f"{4 - number}T"]
+                    if number == 3:
+                        ghoul.hp = 2  # 38 lost, more than a Ghoul has.
+            assert lines[-1] == f"{me}'s Monstrosity withers back into a Ghoul.", lines
+            assert (ghoul.name, ghoul.hp, ghoul.hp_max) == ("Ghoul", 1, 25)
+            assert f"{me}'s Ghoul melees the target for 6 Physical damage." in turn(PASS)
+
+            _, knight, enemy, turn = _duel(seat)
+            _add_pet(knight, "ghoul", "ghoul")
+            with patch.dict(PETS["monstrosity"], special_chance=1):
+                lines = turn("dark_transformation")
+            assert f"{me}'s Monstrosity uses Monstrous Blow for 14 Physical damage." in lines, lines
+            assert not enemy.effects, "it doesn't stun"
+    assert PETS["monstrosity"]["special_chance"] == 0.30
+    assert (PETS["monstrosity"]["stats"]["acc"], PETS["monstrosity"]["stats"]["crit"]) == (98, 5)
+
+
+def scenario_apocalypse_bursts_exactly_the_ticks_left() -> None:
+    with _fixed_rolls():
+        for seat in SEATS:
+            for frost, blood in ((4, 5), (4, 0), (0, 5), (0, 0)):
+                match, knight, enemy, turn = _duel(seat, power=0)
+                me, them = _names(knight, enemy)
+                _infect(knight, enemy, frost=frost, blood=blood)
+                enemy.effects = [effect for effect in enemy.effects if effect["duration"] > 0]
+                hp, total = enemy.res.hp, 9 + 5 * frost + 4 * blood
+                lines = turn("apocalypse")
+                expected = [f"{me} uses their bare hands to cast Apocalypse. Roll d6 = 2. Deals 9 Shadow damage."]
+                if frost or blood:
+                    expected.append(f"{me} bursts the diseases on the enemy.")
+                if frost:
+                    expected.append(f"{them} suffers 20 Frost damage from Frost Fever.")
+                if blood:
+                    expected.append(f"{them} suffers 20 Shadow damage from Blood Plague.")
+                assert lines == expected, lines
+                assert knight.res.runic_power == total == hp - enemy.res.hp, (total, knight.res.runic_power)
+                assert match.combat_totals[knight.sid]["damage"] == total
+                assert not any(effects.has_effect(enemy, key) for key in DISEASES)
+                # Each part of the gain moves the bar with its own number.
+                values = [res["runic_power"] for _, res, _ in _bar_cues(match, knight.sid, "you")]
+                assert values == sorted({9, 9 + 5 * frost, total}), values
+                hp = enemy.res.hp
+                turn(PASS)
+                assert enemy.res.hp == hp
+
+
+def scenario_death_strike_heals_from_the_last_two_turns() -> None:
+    blow = {"name": "Test Blow", "classes": ["mage"], "tags": ["attack"], "school": "physical",
+            "flat_damage": 20, "cannot_miss": True}
+    with _fixed_rolls(), patch.dict(ABILITIES, test_blow=blow):
+        for seat in SEATS:
+            for third in (PASS, "test_blow"):
+                match, knight, enemy, turn = _duel(seat)
+                knight.stats["crit"] = 100  # The hit crits, the heal never does.
+                turn(PASS, "test_blow")
+                turn(PASS, "test_blow")
+                hp = knight.res.hp
+                assert hp == 460
+                lines = turn("death_strike", third)
+                line, = [line for line in lines if "Heals" in line]
+                assert "Heals 16 HP" in line and "Critical heal" not in line, lines
+                assert knight.res.hp == hp + 16 - (20 if third != PASS else 0), lines
+                assert match.combat_totals[knight.sid]["healing"] == 16
+                events = [event for *_, event in _bar_cues(match, knight.sid, "you", events=True) if event]
+                heal, = [event for event in events if event.get("source") == "death_strike"]
+                assert not heal.get("critical"), heal
+
+            # Also into a shield, but not when it misses or hits an immune target.
+            for case in ("shield", "immune", "miss", "unhurt"):
+                _, knight, enemy, turn = _duel(seat)
+                if case != "unhurt":
+                    knight.res.hp, knight.last_two_turns_damage = 400, (30, 20)
+                if case == "shield":
+                    effects.add_absorb(enemy, 100, source_name="Test shield")
+                elif case == "immune":
+                    effects.apply_effect_by_id(enemy, "divine_shield")
+                elif case == "miss":
+                    effects.apply_effect_by_id(enemy, "blink")
+                hp = knight.res.hp
+                lines = turn("death_strike")
+                assert knight.res.hp - hp == (20 if case == "shield" else 0), (case, lines)
+                assert not knight.cooldowns.get("runic_strike") and knight.res.runic_power == 77
+
+            # It heals from wherever the HP stands, so it can lift a fallen Death Knight.
+            for dealt, left in ((20, 11), (30, 1)):
+                match, knight, enemy, turn = _duel(seat)
+                knight.res.hp, knight.last_two_turns_damage = 15, (20, 20)
+                with patch.dict(blow, flat_damage=dealt):
+                    turn("death_strike", "test_blow")
+                assert (knight.res.hp, match.phase) == (left, "combat"), (dealt, knight.res.hp)
+
+
+def scenario_death_knight_opening_brings_the_gargoyle() -> None:
+    """Howling Blast, Blood Boil, Apocalypse, Summon Gargoyle, then its four attacks."""
+    with _fixed_rolls():
+        for seat in SEATS:
+            match, knight, enemy, turn = _duel(seat, power=0)
+            me, them = _names(knight, enemy)
+            turn("howling_blast")
+            assert knight.res.runic_power == 15
+            turn("blood_boil")
+            assert knight.res.runic_power == 21
+            assert [effects.get_effect(enemy, key)["duration"] for key in DISEASES] == [4, 5]
+            assert resolver.action_submission_error(knight, enemy, "summon_gargoyle") == "Not enough Runic Power to use Summon Gargoyle."
+            lines = turn("apocalypse")
+            assert knight.res.runic_power == 21 + 9 + 20 + 20
+            assert sum(" from " in line for line in lines) == 2, lines
+            strike = f"{me}'s Gargoyle casts Gargoyle Strike for 12 Nature damage."
+            for number in range(1, 5):
+                hp = enemy.res.hp
+                lines = turn("summon_gargoyle" if number == 1 else PASS)
+                if number == 1:
+                    assert lines[0] == (
+                        f"{me} uses their bare hands to cast Summon Gargoyle. calls a Gargoyle down from the sky."), lines
+                    gargoyle, = knight.pets.values()
+                    assert (gargoyle.hp, gargoyle.hp_max, gargoyle.entity_type) == (50, 50, "undead")
+                    assert gargoyle.stats == {"atk": 8, "int": 2, "def": 8, "magic_resist": 0, "spirit": 0,
+                                              "crit": 7, "acc": 97, "eva": 0}
+                    assert knight.res.runic_power == 10
+                assert lines.count(strike) == 1 and hp - enemy.res.hp == 12, lines
+                assert (f"{me}'s Gargoyle dies." in lines) == (number == 4), lines
+                tags = [tag["label"] for row in SOCKETS.snapshot_for(match, knight.sid)["you_pets"] for tag in row["statuses"]]
+                assert tags == ([] if number == 4 else ["Gargoyle", f"{4 - number}T"])
+            assert not knight.pets
+            assert not any("Gargoyle Strike" in line for line in turn(PASS))
+
+            # It fights beside the Ghoul, and beside the Monstrosity.
+            _, knight, _, turn = _duel(seat)
+            turn("raise_dead")
+            lines = turn("summon_gargoyle")
+            assert strike in lines and f"{me}'s Ghoul melees the target for 6 Physical damage." in lines, lines
+            lines = turn("dark_transformation")
+            assert strike in lines and f"{me}'s Monstrosity melees the target for 10 Physical damage." in lines, lines
+
+
+def scenario_death_knight_under_mindgames() -> None:
+    with _fixed_rolls():
+        for seat in SEATS:
+            match, knight, enemy, turn = _duel(seat, "priest", power=0)
+            me, them = _names(knight, enemy)
+
+            def flip():
+                effects.remove_effect(knight, "mindgames")
+                effects.apply_effect_by_id(knight, "mindgames", overrides={"duration": 1, "source_sid": enemy.sid})
+
+            for ability_id, power, effect_id in (("howling_blast", 15, "frost_fever"), ("blood_boil", 15, "blood_plague")):
+                enemy.res.hp = 300
+                flip()
+                lines = turn(ability_id)
+                assert effects.has_effect(enemy, effect_id) and knight.res.runic_power == power, (ability_id, lines)
+                assert any(" infects the enemy with " in line for line in lines), lines
+                assert enemy.res.hp > 300, lines
+            for key in DISEASES:
+                effects.remove_effect(enemy, key)
+            _infect(knight, enemy)
+            enemy.res.hp = 300
+            flip()
+            lines = turn("apocalypse")
+            assert enemy.res.hp == 300 + 9 + 20 + 20 and knight.res.runic_power == 15, lines
+            assert f"{me} bursts the diseases on the enemy." in lines
+            assert not any(effects.has_effect(enemy, key) for key in DISEASES)
+
+            # The hit heals the enemy, and the whole heal hurts the Death Knight, also at full health.
+            knight.res.hp, knight.res.runic_power, knight.last_two_turns_damage = 500, 23, (20, 20)
+            enemy.res.hp = 300
+            flip()
+            lines = turn("death_strike")
+            assert (enemy.res.hp, knight.res.hp) == (307, 484), lines
+            assert any("16 Shadow damage" in line for line in lines), lines
+            assert match.combat_totals[knight.sid]["healing"] == 0
+
+
+def scenario_death_knight_against_immunity() -> None:
+    damaging = ("howling_blast", "blood_boil", "runic_strike", "apocalypse", "death_coil", "death_strike")
+    with _fixed_rolls():
+        for seat in SEATS:
+            for shield, class_id in (("divine_shield", "paladin"), ("cloak_of_shadows", "rogue")):
+                for ability_id in (*damaging, "asphyxiate"):
+                    _, knight, enemy, turn = _duel(seat, class_id)
+                    effects.apply_effect_by_id(enemy, "blood_plague", overrides={"duration": 5, "source_sid": knight.sid})
+                    effects.apply_effect_by_id(enemy, shield, overrides={"duration": 3})
+                    physical = TABLE[ability_id][2] == "physical"
+                    lands = physical and shield == "cloak_of_shadows"
+                    hp = enemy.res.hp
+                    lines = turn(ability_id)
+                    assert (enemy.res.hp < hp) == lands, (shield, ability_id, lines)
+                    assert knight.res.runic_power == 100 - TABLE[ability_id][0], (shield, ability_id, lines)
+                    assert not effects.has_effect(enemy, "stunned") and not effects.has_effect(enemy, "frost_fever")
+                    assert effects.get_effect(enemy, "blood_plague")["duration"] == 4, "a disease already there stays on"
+                    assert not any("infects" in line or "bursts" in line for line in lines), lines
+
+                # The Ghoul and the Monstrosity get through a Cloak, Gargoyle Strike doesn't.
+                _, knight, enemy, turn = _duel(seat, class_id)
+                me, _ = _names(knight, enemy)
+                turn("raise_dead")
+                turn("summon_gargoyle")
+                effects.apply_effect_by_id(enemy, shield, overrides={"duration": 5})
+                hp = enemy.res.hp
+                turn(PASS)
+                turn("dark_transformation")
+                assert hp - enemy.res.hp == (16 if shield == "cloak_of_shadows" else 0)
+
+            # Nature Resistance takes its share of Gargoyle Strike.
+            hits = []
+            for resistance in (0, 40):
+                _, knight, enemy, turn = _duel(seat)
+                enemy.stats["nature_resist"] = resistance
+                turn("summon_gargoyle")
+                hits.append(500 - enemy.res.hp)
+            assert hits == [12, 6], hits
+
+
+def scenario_death_knight_hits_into_shields() -> None:
+    with _fixed_rolls():
+        for seat in SEATS:
+            match, knight, enemy, turn = _duel(seat, power=0)
+            me, _ = _names(knight, enemy)
+            effects.add_absorb(enemy, 500, source_name="Test shield")
+            for ability_id, power in (("howling_blast", 15), ("blood_boil", 21), ("apocalypse", 21 + 9 + 20 + 20)):
+                turn(ability_id)
+                assert knight.res.runic_power == power, ability_id
+                assert enemy.res.hp == 500
+            assert not any(effects.has_effect(enemy, key) for key in DISEASES)
+            assert match.combat_totals[knight.sid]["damage"] == 0
+
+
+def scenario_death_knight_against_a_guarding_boar() -> None:
+    with _fixed_rolls():
+        for seat in SEATS:
+            for ability_id in ("howling_blast", "blood_boil", "apocalypse", "runic_strike", "death_coil", "death_strike"):
+                _, knight, enemy, turn = _duel(seat, "hunter")
+                me, them = _names(knight, enemy)
+                boar = _guard_with_boar(enemy)
+                boar.stats["def"] = 0
+                boar.action_consumed = True
+                if ability_id == "apocalypse":
+                    _infect(knight, boar)
+                    _infect(knight, enemy, frost=1, blood=1)
+                knight.res.runic_power = 50
+                lines = turn(ability_id)
+                area = ability_id == "blood_boil"
+                assert 500 - boar.hp == HIT[ability_id] + {"howling_blast": 5, "blood_boil": 4, "apocalypse": 40}.get(ability_id, 0), lines
+                assert 500 - enemy.res.hp == {"blood_boil": 10, "apocalypse": 9}.get(ability_id, 0), lines
+                if ability_id == "howling_blast":
+                    assert f"{me} infects {them}'s Barrens Boar with Frost Fever." in lines, lines
+                    assert effects.has_effect(boar, "frost_fever") and not effects.has_effect(enemy, "frost_fever")
+                elif area:
+                    assert f"{me} infects the enemy with Blood Plague." in lines
+                    assert f"{me} infects {them}'s Barrens Boar with Blood Plague." in lines, lines
+                    assert knight.res.runic_power == 50 + 12
+                elif ability_id == "apocalypse":
+                    assert f"{me} bursts the diseases on {them}'s Barrens Boar." in lines, lines
+                    assert f"{them}'s Barrens Boar suffers 20 Frost damage from Frost Fever." in lines, lines
+                    assert knight.res.runic_power == min(100, 50 + 49), lines
+
+
+def scenario_death_knight_against_dodges_stealth_and_cyclone() -> None:
+    with _fixed_rolls():
+        for seat in SEATS:
+            for guard, class_id in (("blink", "mage"), ("stealth", "rogue"), ("cyclone", "mage")):
+                for ability_id in ("howling_blast", "blood_boil", "apocalypse", "asphyxiate", "death_strike"):
+                    _, knight, enemy, turn = _duel(seat, class_id)
+                    effects.apply_effect_by_id(enemy, guard, overrides={"duration": 3})
+                    knight.res.hp, knight.last_two_turns_damage = 400, (50, 0)
+                    turn(ability_id)
+                    # An area attack finds a stealthed champion, like every other one.
+                    lands = guard == "stealth" and ability_id == "blood_boil"
+                    assert (enemy.res.hp < 500) == lands, (guard, ability_id)
+                    assert effects.has_effect(enemy, "blood_plague") == lands, (guard, ability_id)
+                    assert not effects.has_effect(enemy, "stunned") and not effects.has_effect(enemy, "frost_fever")
+                    assert knight.res.runic_power == (77 if ability_id == "death_strike" else 100)
+                    assert knight.res.hp == 400
+            # A Blood Boil that misses a blinked champion still hits their pet.
+            _, knight, enemy, turn = _duel(seat, "hunter", power=0)
+            _add_pet(enemy, "pet", "frostsaber")
+            pet = enemy.pets["pet"]
+            pet.stats["def"], pet.action_consumed = 0, True
+            effects.apply_effect_by_id(enemy, "blink", overrides={"duration": 2})
+            turn("blood_boil")
+            assert effects.has_effect(pet, "blood_plague") and not effects.has_effect(enemy, "blood_plague")
+            assert knight.res.runic_power == 6
+            # A Cycloned Death Knight can't act.
+            _, knight, enemy, turn = _duel(seat)
+            effects.apply_effect_by_id(knight, "cyclone", overrides={"duration": 2})
+            assert any("tries to use Runic Strike but" in line for line in turn("runic_strike"))
+
+
+def scenario_death_knight_items_and_double_ko() -> None:
+    with _fixed_rolls():
+        for seat in SEATS:
+            # Challenger's Chestplate reads Runic Power for its mode, its costs and its gains.
+            _, knight, enemy, turn = _duel(seat, items={"armor": "challengers_chestplate"}, power=60)
+            assert effects.challenger_resource_stance_mode(knight) == "might"
+            turn("runic_strike")
+            assert knight.res.runic_power == 60 - 18
+            assert effects.challenger_resource_stance_mode(knight) == "wrath"
+            turn("howling_blast")
+            assert knight.res.runic_power == 42 + 19
+            # Rage Crystal adds no Runic Power, and there is no Rage to gain.
+            _, knight, enemy, turn = _duel(seat, "warrior", items={"trinket": "rage_crystal"}, power=0)
+            turn("howling_blast", "overpower")
+            assert (knight.res.rage, knight.res.runic_power, knight.res.runic_power_max) == (0, 15, 100)
+            # Both can fall on one turn.
+            match, knight, enemy, _ = _duel(seat, "warrior")
+            knight.res.hp = enemy.res.hp = 1
+            for player, ability_id in ((knight, "runic_strike"), (enemy, "basic_attack")):
+                match.submitted[player.sid] = {"ability_id": ability_id}
+            resolver.resolve_turn(match)
+            assert match.phase == "ended" and match.winner is None and any("Double KO" in line for line in match.log)
+
+
+def scenario_death_knight_codex() -> None:
+    html = _detect_duel_html_path().read_text(encoding="utf-8")
+    section = html.split('{{ class_heading("death_knight") }}')[1].split("<h3>")[0]
+    cards = {}
+    for block in section.split('<div class="doc-item">')[1:]:
+        name, body = re.search(r"<h4>(.*?)</h4>(.*?)</div>", block, re.S).groups()
+        cards[name] = [unescape(re.sub(r"<[^>]+>", "", row)) for row in re.findall(r"<p>(.*?)</p>", body)]
+    assert list(cards) == [ABILITIES[key]["name"] for key in TABLE]
+    pets = {
+        "Raise Dead": ("ghoul", "HP: 25 | Attack: 4 | Intellect: 0 | Defence: 4"),
+        "Dark Transformation": ("monstrosity", "HP: 40 | Attack: 8 | Intellect: 0 | Defence: 8"),
+        "Summon Gargoyle": ("gargoyle", "HP: 50 | Attack: 8 | Intellect: 2 | Defence: 8"),
+    }
+    for ability_id, (cost, cooldown, school, subschool, scale, _) in TABLE.items():
+        name = ABILITIES[ability_id]["name"]
+        kind = f" | Type: {(subschool or school).title()}" if scale else ""
+        rows = [f"Cost: {f'{cost} Runic Power' if cost else 'Free'}{kind} | Cooldown: {cooldown}", f"Command: {ability_id}"]
+        if name in pets:
+            template, row = pets[name]
+            rows.append(row)
+            stats = PETS[template]["stats"]
+            assert row == f"HP: {PETS[template]['hp']} | Attack: {stats['atk']} | Intellect: {stats['int']} | Defence: {stats['def']}"
+            # The log, the pet box and the tooltip all know the pet.
+            pet = PETS[template]["name"]
+            assert re.search(rf'names: \[[^\]]*"{pet}"[^\]]*\], className: "log-class-death_knight"', html)
+            assert re.search(rf'"{pet.lower()}": +"var\(--death_knight-color\)"', html)
+            assert f'"{name}": "{pet}"' in html
+            assert PETS[template]["display"]["color"] == CLASSES["death_knight"]["color"]
+        assert cards[name][:-1] == rows, (name, cards[name])
+    texts = {name: rows[-1] for name, rows in cards.items()}
+    assert texts["Asphyxiate"] == "Stuns the enemy for 2 turns with Shadow magic, so Cloak of Shadows blocks it."
+    assert "heals you for 40% of the HP you lost in the last 2 turns. The current turn does not count." in texts["Death Strike"]
+    assert "Take 20% less damage and be immune to stuns for 3 turns." in texts["Icebound Fortitude"]
+
+    icons = {
+        "Physical": {"Runic Strike", "Death Strike"},
+        "Magical": {"Howling Blast", "Blood Boil", "Asphyxiate", "Apocalypse", "Death Coil"},
+        "Single Target": {"Howling Blast", "Runic Strike", "Asphyxiate", "Apocalypse", "Death Coil", "Death Strike"},
+        "AoE": {"Blood Boil"}, "Crowd Control": {"Asphyxiate"}, "Defensive": {"Icebound Fortitude"},
+        "Healing": {"Death Strike"}, "Summon": {"Raise Dead", "Dark Transformation", "Summon Gargoyle"},
+    }
+    table = html.split("const abilityIconCategories = {")[1].split("};")[0]
+    for category, names in re.findall(r'"([^"]+)": \[([^\]]*)\]', table):
+        assert set(re.findall(r'"([^"]+)"', names)) & set(cards) == icons.get(category, set()), category
+    for disease in ("Frost Fever", "Blood Plague"):
+        assert f'["{disease}", "death_knight"]' in html
+    for text in (
+        "Also dispels your magical DoTs and diseases (does not remove physical bleeds/poisons).",
+        "dispel all magical DoTs and diseases (physical bleeds/poisons remain).",
+        "dispels magical DoTs and diseases on cast.",
+        "dispels all beneficial magical effects on the enemy. Diseases are not removed.",
+        "Diseases deal magical damage but are a type of their own: Ice Block, Cloak of Shadows and Divine Shield "
+        "remove them, Mass Dispel does not.",
+    ):
+        assert html.count(text) == 1, text

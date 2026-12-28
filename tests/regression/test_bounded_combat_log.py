@@ -1041,6 +1041,8 @@ def scenario_every_ability_shows_its_resource_changes() -> bool:
                 for key in ("hp", *resources):
                     setattr(player.res, key, getattr(player.res, f"{key}_max") // 2)
             actor.res.hp -= 1
+            for key, cost in ability.get("cost", {}).items():
+                setattr(actor.res, key, max(cost, getattr(actor.res, key)))
             effects.apply_form(target, "bear_form")
             _add_pet(target, "imp")
             if dodged:
@@ -1055,8 +1057,12 @@ def scenario_every_ability_shows_its_resource_changes() -> bool:
                 effects.apply_effect_by_id(actor, "demonic_circle")
             if ability.get("requires_active_pet"):
                 _add_pet(actor, "pet", "emerald_serpent")
+            if "transform_pet" in ability:
+                _add_pet(actor, "pet", ability["transform_pet"]["from"])
             started = {player.sid: {key: getattr(player.res, key) for key in resources} for player in (actor, target)}
             submit_turn(match, *actions)
+            if "transform_pet" in ability:
+                assert ability["transform_pet"]["log"] in "\n".join(match.log), ability_id
             for player, side in ((actor, "you"), (target, "enemy")):
                 last = started[player.sid]
                 for text, res, _ in _bar_cues(match, actor.sid, side):

@@ -88,7 +88,7 @@ When in doubt about whether something is a design decision or an implementation 
 
 ## Adding a New Class
 
-The remaining classes (Death Knight, Monk, Demon Hunter, Evoker) are added one at a time under the rules below. These requirements are mandatory; a class that skips any of them is not ready to merge.
+The remaining classes (Monk, Demon Hunter, Evoker) are added one at a time under the rules below. These requirements are mandatory; a class that skips any of them is not ready to merge.
 
 ### Design gate
 
@@ -773,7 +773,7 @@ Disease and poison use `dispel_kind` for the panel and typed dispels. Damage and
 
 ## Damage-over-time data
 
-Attached DoTs can supply `dot.log` on application and refresh. Use `{target}` for the actual recipient. A landed cast with `burst_dots` consumes the listed effects on that recipient, reducing each remaining scheduled tick before applying one packet per effect. Use the cast's Mindgames state and credit the packet to its damage and resource gains.
+Attached DoTs can supply `dot.log` on application and refresh. Use `{actor}` for the caster and `{target}` for the actual recipient. A landed cast with `burst_dots` consumes the listed effects on that recipient, reducing each remaining scheduled tick before applying one packet per effect. `burst_log` beside it fills the same two names and appears once, before the damage lines, only when at least one listed effect bursts. Use the cast's Mindgames state and credit the packet to its damage and resource gains.
 
 `ability["dot"]` describes a DoT, so never branch on a DoT's ID. `effects.apply_ability_dot()` puts it on a champion or pet and `effects.advance_dot_tick()` moves it by one turn:
 
@@ -784,7 +784,7 @@ Attached DoTs can supply `dot.log` on application and refresh. Use `{target}` fo
 
 ## Pets, totems, redirects, and AoE
 
-A `transform_pet` action names the source template (`from`), destination (`to`) and `duration`. It resolves with other actions on owned pets. Preserve pet ID, effects and missing HP, with a minimum of one HP when a living pet changes form. Revert after the last turn's attack. `requires_pet_template` and `blocked_by_living_pets` test living forms at selection and resolution.
+A `transform_pet` action names the source template (`from`), destination (`to`) and `duration`, with `log` for the cast line and `end_log` for the line when the pet turns back. `end_log` fills `{actor}` with the owner. It resolves with other actions on owned pets. Preserve pet ID, effects and missing HP, with a minimum of one HP when a living pet changes form. Revert after the last turn's attack. `requires_pet_template` and `blocked_by_living_pets` test living forms at selection and resolution.
 A pet special with an `attack` profile supplies stat, scaling, die and school to the normal attack path. Its `action_text` belongs on the special.
 
 Pets and totems are gameplay entities, but they do not automatically inherit all player item passives.

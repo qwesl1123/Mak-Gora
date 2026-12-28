@@ -166,6 +166,8 @@ def _check_ability(path, data):
         for key in ("from", "to"):
             _ref(f"{path}.transform_pet.{key}", form[key], PETS)
         _integer(f"{path}.transform_pet.duration", form["duration"], 1)
+        for key in ("log", "end_log"):
+            assert isinstance(form.get(key), str) and form[key].strip(), f"{path}.transform_pet.{key}: required"
     _refs(f"{path}.blocked_by_living_pets", data.get("blocked_by_living_pets", []), PETS)
     _refs(f"{path}.burst_dots", data.get("burst_dots", []), EFFECT_TEMPLATES)
     _formula(path, data)

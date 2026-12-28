@@ -1018,11 +1018,11 @@ def _resolve_effect_application_stage(
     if form:
         pet = living_pet_of_template(actor, form["from"])
         if pet:
-            previous_name = pet.name
             pet.original_template_id = pet.original_template_id or pet.template_id
             pet.form_turns = form["duration"]
+            pet.form_end_log = form["end_log"].replace("{actor}", participant_ref(actor_sid))
             change_pet_template(pet, form["to"])
-            log_parts.append(f"{previous_name} changes into {pet.name}.")
+            log_parts.append(form["log"])
 
     summon_pet_id = ability.get("summon_pet_id")
     allow_summon = (
@@ -1898,9 +1898,16 @@ def consume_next_offense_empowerments(
         remove_effect(actor, snapshot.effect_id)
 
 
-def dot_log_target(text: str, recipient: PlayerState | PetState) -> str:
-    label = _entity_log_label(recipient) if isinstance(recipient, PetState) else "the enemy"
-    return text.replace("{target}", label)
+def dot_log_text(
+    text: str, actor_sid: str, recipient: PlayerState | PetState, pet_label: str | None = None
+) -> str:
+    """Fill the names into a DoT's ``log`` or a ``burst_log``.
+
+    An area attack passes the ``pet_label`` its own hit line used, so numbered
+    pets such as Imps keep their number.
+    """
+    label = pet_label or _entity_log_label(recipient) if isinstance(recipient, PetState) else "the enemy"
+    return text.replace("{actor}", participant_ref(actor_sid)).replace("{target}", label)
 
 
 def dot_tick_damage(actor: PlayerState, formula: Mapping[str, Any], rng: Any, multiplier: float) -> int:
@@ -3606,7 +3613,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             refreshed = apply_ability_dot(hit_recipient, ability, tick_damage=tick_damage, source_sid=actor.sid)
             verb = "refreshes" if refreshed else "applies"
             text = dot_data.get("log") or f"{verb} {effect_name(dot_id)}."
-            log_parts.append(dot_log_target(text, hit_recipient) + status_cue(hit_recipient, dot_id))
+            log_parts.append(dot_log_text(text, actor.sid, hit_recipient) + status_cue(hit_recipient, dot_id))
             if ability.get("consume_effect"):
                 remove_effect(actor, ability["consume_effect"])
                 log_parts[0] += status_cue(actor, ability["consume_effect"])
@@ -5036,7 +5043,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
         champion_dealt_data = {"hp_damage": 0, "mindgames_healing": 0}
         pet_total_damage = 0
-        pet_hits: list[DamageApplicationResult] = []
+        pet_hits: list[tuple[str, DamageApplicationResult]] = []
         aoe_targets = build_aoe_enemy_target_list(target)
         if max_targets is not None:
             target_cap = max(0, int(max_targets or 0))
@@ -5112,7 +5119,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 pet_total_damage += remaining
             resolved_hit_total = remaining + flipped_heal
             if resolved_hit_total > 0 and pet.hp > 0:
-                pet_hits.append(pet_result)
+                pet_hits.append((pet_label, pet_result))
             if pet.hp <= 0:
                 handle_pet_defeat(target, pet, log=log)
 
@@ -5302,18 +5309,30 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             totals = combat_totals_entry(match.combat_totals, sid)
             totals["damage"] += dealt_amount
 
-    def burst_dots(actor_sid: str, cast: ActionResult, hit: DamageApplicationResult, log: list[str]) -> None:
-        listed = ABILITIES.get(cast.get("ability_id"), {}).get("burst_dots", ())
+    def burst_dots(
+        actor_sid: str,
+        cast: ActionResult,
+        hit: DamageApplicationResult,
+        log: list[str],
+        pet_label: str | None = None,
+    ) -> None:
+        ability = ABILITIES.get(cast.get("ability_id"), {})
+        listed = ability.get("burst_dots", ())
         if not listed:
             return
         recipient = hit.get("recipient") or cast.get("landed_recipient")
         if recipient is None or is_damage_immune(recipient, "physical" if cast["school"] == "physical" else "magic"):
             return
-        label = _entity_log_label(recipient)
+        label = pet_label or _entity_log_label(recipient)
+        burst_log = ability.get("burst_log")
         for effect_id in listed:
             effect = get_effect(recipient, effect_id)
             if not effect or is_damage_immune(recipient, "physical" if effect["school"] == "physical" else "magic"):
                 continue
+            if burst_log:
+                # One line for the whole burst, and only when something bursts.
+                log.append(dot_log_text(burst_log, actor_sid, recipient, pet_label))
+                burst_log = None
             incoming = remaining_dot_damage(recipient, effect)
             remove_effect(recipient, effect_id)
             packet = apply_damage(
@@ -5334,6 +5353,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         damage_data: Dict[str, Any],
         *,
         log: list[str],
+        pet_label: str | None = None,
     ) -> None:
         ability = ABILITIES.get(result.get("ability_id", ""), {})
         dot_data = ability.get("dot") or {}
@@ -5361,7 +5381,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         cue = status_cue(target, dot_id)
         resolved_target_label = _entity_log_label(target)
         if dot_data.get("log"):
-            log.append(dot_log_target(dot_data["log"], target) + cue)
+            log.append(dot_log_text(dot_data["log"], actor_sid, target, pet_label) + cue)
         elif dot_id == "dragon_roar_bleed":
             log.append(f"Dragon Roar applies bleed on {resolved_target_label}." + cue)
         elif dot_id == "wildfire_burn":
@@ -5489,9 +5509,11 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             totals["damage"] += pet_damage
             total_dealt_by_actor[actor_sid] = int(total_dealt_by_actor.get(actor_sid, 0) or 0) + pet_damage
         if ability.get("dot") or ability.get("burst_dots"):
-            for pet_result in aoe_result.get("pet_hits", []):
-                burst_dots(actor_sid, result, pet_result, secondary_logs[actor_sid])
-                apply_direct_damage_dot(actor_sid, result, pet_result, log=secondary_logs[actor_sid])
+            for pet_label, pet_result in aoe_result.get("pet_hits", []):
+                burst_dots(actor_sid, result, pet_result, secondary_logs[actor_sid], pet_label)
+                apply_direct_damage_dot(
+                    actor_sid, result, pet_result, log=secondary_logs[actor_sid], pet_label=pet_label
+                )
 
     for actor_sid, target_sid, result in ((sids[0], sids[1], result1), (sids[1], sids[0], result2)):
         ability_id = str(result.get("ability_id", "") or "")

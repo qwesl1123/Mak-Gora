@@ -14,9 +14,9 @@ if __name__ == "__main__":
     template = detect_duel_html_path()
     static = next(root / "static" for root in template.parents if (root / "static/js/duel-input.js").is_file())
     # Presentation only. No extra combat class or abilities enter the snapshots.
-    multiword = {**CLASSES["mage"], "name": "Death Knight", "color": "#123456", "description": "Fixture description."}
+    multiword = {**CLASSES["mage"], "name": "Demon Hunter", "color": "#123456", "description": "Fixture description."}
     multiword.pop("doc_order")
-    with patch.dict(CLASSES, death_knight=multiword):
+    with patch.dict(CLASSES, demon_hunter=multiword):
         page_html = render_duel()
         options = {key: {"name": data["name"]} for key, data in CLASSES.items()}
     html = re.sub(r'<link\b[^>]*>|<script src=[^>]*></script>', "", page_html)

@@ -37,6 +37,7 @@ from . import (
     test_classes_abilities,
     test_content,
     test_combat_metadata,
+    test_death_knight,
     test_combat_smoke,
 )
 from .test_combat_metadata import (
@@ -49,6 +50,28 @@ from .test_combat_metadata import (
     scenario_pet_and_dot_damage_close_with_the_turn,
     scenario_pet_form_duration_and_special_attack,
     scenario_attached_dot_text_and_burst,
+)
+from .test_death_knight import (
+    scenario_death_knight_class_data_and_runic_power,
+    scenario_death_knight_ability_table,
+    scenario_death_knight_critical_hits_and_misses,
+    scenario_diseases_tick_refresh_and_never_stack,
+    scenario_diseases_have_their_own_type,
+    scenario_blood_boil_infects_everyone_it_hits,
+    scenario_asphyxiate_is_a_shadow_stun,
+    scenario_icebound_fortitude_beats_stuns_only,
+    scenario_raise_dead_and_the_ghoul,
+    scenario_dark_transformation_and_monstrous_blow,
+    scenario_apocalypse_bursts_exactly_the_ticks_left,
+    scenario_death_strike_heals_from_the_last_two_turns,
+    scenario_death_knight_opening_brings_the_gargoyle,
+    scenario_death_knight_under_mindgames,
+    scenario_death_knight_against_immunity,
+    scenario_death_knight_hits_into_shields,
+    scenario_death_knight_against_a_guarding_boar,
+    scenario_death_knight_against_dodges_stealth_and_cyclone,
+    scenario_death_knight_items_and_double_ko,
+    scenario_death_knight_codex,
 )
 from .test_content import (
     scenario_content_declarations,
@@ -630,6 +653,7 @@ _DOMAIN_MODULES = (
     test_classes_abilities,
     test_content,
     test_combat_metadata,
+    test_death_knight,
     test_combat_smoke,
 )
 
@@ -1162,6 +1186,26 @@ SCENARIOS = [
     scenario_pet_and_dot_damage_close_with_the_turn,
     scenario_pet_form_duration_and_special_attack,
     scenario_attached_dot_text_and_burst,
+    scenario_death_knight_class_data_and_runic_power,
+    scenario_death_knight_ability_table,
+    scenario_death_knight_critical_hits_and_misses,
+    scenario_diseases_tick_refresh_and_never_stack,
+    scenario_diseases_have_their_own_type,
+    scenario_blood_boil_infects_everyone_it_hits,
+    scenario_asphyxiate_is_a_shadow_stun,
+    scenario_icebound_fortitude_beats_stuns_only,
+    scenario_raise_dead_and_the_ghoul,
+    scenario_dark_transformation_and_monstrous_blow,
+    scenario_apocalypse_bursts_exactly_the_ticks_left,
+    scenario_death_strike_heals_from_the_last_two_turns,
+    scenario_death_knight_opening_brings_the_gargoyle,
+    scenario_death_knight_under_mindgames,
+    scenario_death_knight_against_immunity,
+    scenario_death_knight_hits_into_shields,
+    scenario_death_knight_against_a_guarding_boar,
+    scenario_death_knight_against_dodges_stealth_and_cyclone,
+    scenario_death_knight_items_and_double_ko,
+    scenario_death_knight_codex,
     scenario_all_playable_matchups_smoke,
 ]
 

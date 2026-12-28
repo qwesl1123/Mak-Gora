@@ -32,6 +32,7 @@
     priest: ["vigil", "rosewindow"],
     hunter: ["rawhide", "fulldraw"],
     shaman: ["clearwater", "hightide"],
+    death_knight: ["corruptedground", "deathanddecay"],
     item: ["mending", "elixir"],
   };
   // Single spells and items with an effect of their own, by source. One without a critical

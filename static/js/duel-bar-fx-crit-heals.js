@@ -5,6 +5,7 @@
   const {
     back,
     behind,
+    blade,
     blend,
     bloomed,
     both,
@@ -15,6 +16,7 @@
     dist,
     ease,
     field,
+    FUME,
     gleam,
     gloss,
     glow,
@@ -36,6 +38,8 @@
     rgba,
     ridge,
     rim,
+    ROT,
+    rot,
     seam,
     seg,
     settle,
@@ -2386,6 +2390,137 @@
         rim(c, e, "#7fe6e0", 1 - ease(seg(s, 0, 1)), 1.9 * u);
         rim(c, e, "#dcfff8", 1 - seg(s, 0, 0.5), 1.6 * u, 12 * u * out(seg(s, 0, 0.5)) + 0.01);
       }
+    },
+  });
+
+  // Death and Decay. The ground around the bar turns black and starts to turn, and all it takes flows
+  // into the wound at once.
+  add("deathanddecay", {
+    secs: 1.95,
+    room: [0.16, 0.48],
+    beat: 0.42,
+    edge(t, e) {
+      return t < 0.55 ? e.x0 : e.x1;
+    },
+    move(t, e) {
+      const v = t - this.beat;
+      if (v < 0) return {};
+      const k = Math.exp(-6 * v) * Math.min(1, v * 26);
+      return { y: -3.4 * k * e.u, size: 1 + 0.03 * k, number: 1 + 0.42 * k };
+    },
+    draw(c, t, e) {
+      const at = place(e),
+        { u, x0, x1, W, S, mid } = at,
+        s = t - this.beat,
+        flare = s < 0 ? 0 : Math.exp(-4.2 * s) * Math.min(1, s * 30),
+        // The champion card cuts off what leaves it, on a phone sooner.
+        A = W / 2 + (e.h < 17 ? 5 : 11),
+        B = 31,
+        Y = 10,
+        X = W / 2,
+        grow = out(seg(t, 0, 0.3)),
+        fades = ease(seg(t, 1.05, 1.85)),
+        turn = 70 * t + 60 * ease(seg(t, 0.1, 0.5)),
+        gather = ease(seg(t, 0.12, 0.42)),
+        heat = 0.3 + 0.35 * gather + 0.9 * flare;
+      c.save();
+      behind(c, e);
+      field(
+        c,
+        e,
+        [(X - A - 4) * u, -37 * u, (X + A + 4) * u, 47 * u],
+        (x, y) => {
+          const dx = (x - X) / A,
+            dy = (y - Y) / B,
+            r = Math.sqrt(dx * dx + dy * dy),
+            n = noise(x * 2.2 + S, y * 4 + 40);
+          let col = 0;
+          const d = grow * (0.94 + 0.08 * n) - r;
+          if (d > 0) {
+            // A whirl: smoke in arms that run into the middle.
+            const a = (Math.atan2(dy, dx) / TAU) * 256,
+              arm = soft(a * 2 + (1 - r) * 210 + turn, r * 74 + S),
+              thin = ridge(soft(a * 3 + (1 - r) * 260 + turn * 1.5, r * 40 + 90), 8),
+              left = fades > 0 ? (n + 0.1 + (1 - r) * 0.25 - fades * 1.4) * 5 : 1;
+            if (left > 0) {
+              // Its border is marked, as every ground of this kind.
+              const border = Math.exp(-Math.pow((d - 0.03) / 0.03, 2)),
+                v =
+                  0.03 +
+                  arm * arm * (0.3 + 0.26 * heat) +
+                  thin * arm * (0.12 + 0.44 * heat) +
+                  border * (0.42 + 0.2 * n + 0.2 * flare) +
+                  (fades > 0 && left < 1.2 ? (1 - left / 1.2) * 0.4 : 0);
+              col = veil(ROT(v), Math.min(1, left) * Math.min(1, d * 34) * 0.96);
+            }
+          }
+          // Smoke stands up from its border, behind the bar and before it.
+          const wide = 1 - dx * dx;
+          if (wide > 0) {
+            const half = B * Math.sqrt(wide) * grow * 0.96,
+              sway = (soft(y * 2.4 + t * 40, S + 60) - 0.5) * 9;
+            let fume = 0;
+            for (const [foot, tall] of [
+              [Y - half, 26],
+              [Y + half, 21],
+            ]) {
+              const h = (foot + 2 - y) / tall;
+              if (h > 0 && h < 1) fume = Math.max(fume, (1 - h) * Math.min(1, h * 7));
+            }
+            if (fume > 0) {
+              const f =
+                soft((x + sway) * 3.6 + S, y * 1.9 + t * 78) * 0.6 + noise((x + sway) * 6, y * 3.8 + t * 104) * 0.4;
+              col = kit.over(
+                col,
+                FUME((f - 0.3) * 1.35 * (0.4 + fume) + 0.1 * flare),
+                fume ** 0.6 * (1 - fades) * Math.min(1, wide * 5) * grow,
+              );
+            }
+          }
+          return col;
+        },
+        { px: 24000, feather: 3, bloom: 0.2 + 0.4 * flare, key: 40, spread: 7 },
+      );
+      c.restore();
+      // What the ground takes is drawn into the wound.
+      for (let i = 0; i < 34; i++) {
+        const born = 0.04 + 0.2 * e.r(i),
+          q = seg(t, born, born + 0.2);
+        if (q <= 0 || q >= 1) continue;
+        const spot = p => {
+            const a = e.r(i + 40) * TAU - p * 1.5,
+              k = 1 - p * p;
+            return [mix(mid, X + Math.cos(a) * A * 0.96, k), mix(9, Y + Math.sin(a) * B * 0.95, k)];
+          },
+          [ax, ay] = spot(Math.max(0, q - 0.16)),
+          [bx, by] = spot(q),
+          wide = (0.7 + 0.8 * e.r(i + 80)) * u;
+        e.a(c, Math.min(1, q * 5) * 0.95);
+        c.fillStyle = "#0a0305";
+        blade(c, [ax * u, ay * u], [bx * u, by * u], wide * 1.5);
+        c.fillStyle = i % 4 ? "#c4122a" : "#ff6a58";
+        blade(c, [ax * u, ay * u], [bx * u, by * u], wide * 0.8);
+      }
+      c.save();
+      inside(c, e);
+      // Before that the bar itself goes dark.
+      e.a(c, 0.62 * gather * (1 - ease(seg(s, 0, 0.14))));
+      c.fillStyle = "#080204";
+      c.fillRect(0, 0, e.w, e.h);
+      const up = ease(seg(t, 0.24, 0.52)),
+        off = seg(t, 0.56, 1.3);
+      field(c, e, [0, 0, Math.min(W, x1 + 1) * u, e.h], (x, y) => rot(e, at, x, y, t, up, off, clamp(heat)), {
+        px: 16000,
+        bloom: (0.3 + 0.5 * flare) * (1 - off),
+        key: 34,
+        spread: 5,
+      });
+      e.a(c, 0.5 * (1 - seg(s, 0, 0.16)) * (s > 0));
+      c.fillStyle = "#c8102a";
+      c.fillRect(0, 0, e.w, e.h);
+      c.restore();
+      glow(c, e, mid * u, 9 * u, 60 * u, 34 * u, "#d0142a", 0.7 * flare);
+      if (s > 0) rim(c, e, "#d81c30", 1 - ease(seg(s, 0, 0.8)), 1.5 * u);
     },
   });
 

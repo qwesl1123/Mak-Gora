@@ -24,34 +24,34 @@ function testClassPresentation() {
   check(friendlyLabel.textContent === "Adventurer(you)" && enemyLabel.textContent === "Adventurer" &&
     !enemyLabel.querySelector(".champion-name-class"), "unselected and hidden classes");
   friendlyLabel.click();
-  const choice = document.querySelector('[data-pick="death_knight"]');
-  check(choice.textContent === "Death Knight", "multiword option");
+  const choice = document.querySelector('[data-pick="demon_hunter"]');
+  check(choice.textContent === "Demon Hunter", "multiword option");
   const color = getComputedStyle(choice).color;
   choice.click();
-  cmdInput.value = "/class Death Knight";
+  cmdInput.value = "/class Demon Hunter";
   sendBtn.click();
-  check(sent.length === 2 && sent.every(r => r.data.class_id === "death_knight"), "class submission by ID");
+  check(sent.length === 2 && sent.every(r => r.data.class_id === "demon_hunter"), "class submission by ID");
   sent.length = 0;
 
   // Reuse an existing ability grid under a multiword heading for this fixture.
   const heading = document.querySelector('.doc-subtitle[data-class-id="mage"]');
-  heading.dataset.classId = "death_knight";
-  heading.textContent = "Death Knight";
+  heading.dataset.classId = "demon_hunter";
+  heading.textContent = "Demon Hunter";
   const snap = extra => receive("duel_snapshot", { ...fixture.snapshots.mage, ...extra });
   receive("duel_role", "P1", "mage");
   receive("duel_prep_options", fixture.options);
-  snap({ you_class_id: "death_knight", you_class: "Death Knight (YOU)" });
-  const label = friendlyLabel.querySelector(".champion-name-class.death_knight");
-  check(label.textContent === "Death Knight" && getComputedStyle(label).color === color &&
+  snap({ you_class_id: "demon_hunter", you_class: "Demon Hunter (YOU)" });
+  const label = friendlyLabel.querySelector(".champion-name-class.demon_hunter");
+  check(label.textContent === "Demon Hunter" && getComputedStyle(label).color === color &&
     getComputedStyle(tile("fireball"), "::before").backgroundColor === color, "multiword class styling");
   if (matchMedia("(max-width: 600px)").matches) label.click();
   else label.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-  check(cmpTipName.textContent === "Death Knight" && cmpTipDesc.textContent === "Fixture description." &&
+  check(cmpTipName.textContent === "Demon Hunter" && cmpTipDesc.textContent === "Fixture description." &&
     getComputedStyle(cmpTipName).color === color, "multiword tooltip");
   championTips.hide();
-  appendLine("Death Knight(you) Demonic Circle: Teleport Divine Storm Wrath Avenging Wrath");
+  appendLine("Demon Hunter(you) Demonic Circle: Teleport Divine Storm Wrath Avenging Wrath");
   const line = logDiv.lastElementChild;
-  check(line.querySelector(".log-class-death_knight").textContent === "Death Knight" &&
+  check(line.querySelector(".log-class-demon_hunter").textContent === "Demon Hunter" &&
     line.querySelector(".log-ability-warlock").dataset.tipAbility === "Demonic Circle: Teleport" &&
     line.querySelector(".log-ability-paladin").dataset.tipAbility === "Divine Storm" &&
     line.querySelectorAll(".log-ability-druid").length === 1 &&
@@ -152,9 +152,11 @@ function checkTiles(snapshot) {
   const bar = document.getElementById("mgActionbar");
   const desktop = desktopTiles.matches;
   const resource = snapshot.you_resource.id;
-  check(friendlyPrimaryLabel.textContent === snapshot.you_resource.label &&
-    friendlyPrimaryBar.classList.contains(resource === "mp" ? "mana" : resource), "resource " + resource);
-  const color = { mp: "rgb(85, 170, 255)", rage: "rgb(204, 34, 34)", energy: "rgb(255, 244, 104)" };
+  const runic = resource === "runic_power";
+  // The bar has room for "Runic" alone.
+  check(friendlyPrimaryLabel.textContent === (runic ? "Runic" : snapshot.you_resource.label) &&
+    friendlyPrimaryBar.classList.contains(runic ? "runic" : resource === "mp" ? "mana" : resource), "resource " + resource);
+  const color = { mp: "rgb(85, 170, 255)", rage: "rgb(204, 34, 34)", energy: "rgb(255, 244, 104)", runic_power: "rgb(0, 209, 255)" };
   check(bar.scrollWidth === bar.clientWidth, "horizontal bar overflow");
   const strip = getComputedStyle(bar.firstElementChild, "::before");
   check(strip.height === "2px" && strip.backgroundColor === getComputedStyle(friendlyLabel.querySelector(".champion-name-class")).color,
