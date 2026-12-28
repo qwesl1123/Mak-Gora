@@ -3229,6 +3229,17 @@ def advance_dot_tick(effect: Dict[str, Any]) -> int:
     return raw_damage
 
 
+def mitigate_dot_tick(raw_damage: int, target: PlayerState | PetState, effect: Mapping[str, Any]) -> int:
+    """Reduce one tick for whoever carries the DoT. It never rounds down to nothing.
+
+    Immunity is the caller's check, because it does stop a tick completely.
+    """
+    if effect.get("ignore_mitigation"):
+        return raw_damage
+    school = normalize_school(effect.get("school") or "physical") or "physical"
+    return max(1, mitigate_damage(raw_damage, target, school, subschool=effect.get("subschool")))
+
+
 def remaining_dot_damage(target, effect):
     """Price each remaining tick at the recipient's current mitigation before combining them."""
     schedule = dict(effect)
@@ -3236,8 +3247,7 @@ def remaining_dot_damage(target, effect):
     for _ in range(effect["duration"]):
         raw = advance_dot_tick(schedule)
         if raw:
-            damage += raw if effect.get("ignore_mitigation") else mitigate_damage(
-                raw, target, effect["school"], subschool=effect.get("subschool"))
+            damage += mitigate_dot_tick(raw, target, effect)
     return damage
 
 
@@ -3257,15 +3267,7 @@ def tick_dots(ps: PlayerState, log: List[str], label: str) -> list[dict[str, Any
             continue
 
         school = normalize_school(effect.get("school") or "physical") or "physical"
-        if effect.get("ignore_mitigation"):
-            reduced = raw_damage
-        else:
-            reduced = mitigate_damage(
-                raw_damage,
-                ps,
-                school,
-                subschool=effect.get("subschool"),
-            )
+        reduced = mitigate_dot_tick(raw_damage, ps, effect)
         if school == "physical" and is_damage_immune(ps, "physical"):
             reduced = 0
         if school == "magical" and is_damage_immune(ps, "magic"):
@@ -3464,7 +3466,7 @@ def end_of_turn_pet(pet, log: List[str], label: str) -> dict[str, Any]:
             if raw_damage > 0:
                 damage_source = {
                     "source_sid": effect.get("source_sid"),
-                    "incoming": raw_damage,
+                    "incoming": mitigate_dot_tick(raw_damage, pet, effect),
                     "source_kind": (
                         effect.get("source_kind") or DAMAGE_SOURCE_DOT_TICK
                     ),
@@ -3473,8 +3475,6 @@ def end_of_turn_pet(pet, log: List[str], label: str) -> dict[str, Any]:
                     "school": effect.get("school", "magical"),
                     "subschool": effect.get("subschool"),
                     "lifesteal_pct": float(effect.get("lifesteal_pct", 0) or 0),
-                    # Pet packets are mitigated once, when the resolver applies them.
-                    "ignore_mitigation": bool(effect.get("ignore_mitigation")),
                 }
                 if effect.get("mindgames_player_produced"):
                     damage_source["mindgames_player_produced"] = True

@@ -375,6 +375,7 @@ from .test_dots_hots import (
     scenario_agony_absorbed_ticks,
     scenario_agony_immune_ticks_have_no_damage_reactions,
     scenario_dot_balance_per_turn_values_and_durations,
+    scenario_dot_ticks_deal_at_least_one,
     scenario_shaman_healing_stream_hot,
 )
 from .test_healing import (
@@ -1063,6 +1064,7 @@ SCENARIOS = [
     scenario_direct_damage_dot_inherits_ability_subschool,
     scenario_true_aoe_school_subschool_propagation,
     scenario_dot_balance_per_turn_values_and_durations,
+    scenario_dot_ticks_deal_at_least_one,
     scenario_cleave_hits_all_targets_and_grants_rage_from_total_dealt,
     scenario_stealth_breaks_on_total_turn_damage_threshold,
     scenario_mind_blast_empowered_log_wording,

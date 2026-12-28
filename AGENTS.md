@@ -781,6 +781,7 @@ Attached DoTs can supply `dot.log` on application and refresh. Use `{actor}` for
 * A DoT attached to a hit applies whenever that hit lands, also when a shield absorbs all of it or Mindgames turns it into healing. A miss or an immune hit applies nothing. `from_dealt_damage` still needs damage past the shield.
 * `skip_first_tick` starts the ticks on the next turn without losing one, and `log` replaces the "applies" text. `reject_if_active` on the ability refuses a recast while the DoT runs.
 * On the effect template, `tick_ramp` (`step`, `max`) raises every tick, `ignore_mitigation` skips all mitigation and `lifesteal_pct` heals the caster.
+* `mitigate_dot_tick()` reduces every tick, on champions, on pets and in a burst. A tick never drops below 1 there. Only immunity stops it completely.
 
 ## Stolen abilities
 

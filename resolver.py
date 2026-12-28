@@ -2207,7 +2207,8 @@ def resolve_end_of_turn_stage(
                     school=source.get("school") or "magical",
                     subschool=source.get("subschool"),
                     allow_redirect=False,
-                    resolve_non_player_mitigation=not source.get("ignore_mitigation"),
+                    # end_of_turn_pet() has mitigated this tick already.
+                    resolve_non_player_mitigation=False,
                     source_kind=source_kind,
                 )
                 damage = int(dealt.get("hp_damage", 0) or 0)
