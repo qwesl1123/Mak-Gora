@@ -802,6 +802,12 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "dispellable": False,
         "flags": {"immune_fear": True},
         "tags": ["immune_part"],
+        "display": {
+            "war_council": True,
+            "label": "Undead",
+            "color": "#C41E3A",
+            "priority": 75,
+        },
         "resolution_layer": "pre_resolution_protection",
     },
     "ironfur": {

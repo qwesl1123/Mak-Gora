@@ -363,6 +363,7 @@ function testStatusTransitions() {
       ["Blinked", "mage", "wraith"], ["Teleported", "warlock", "wraith"], ["Disengaged", "hunter", "wraith"],
       ["Bear Form", "druid", "impact"], ["Cat Form", "druid", "sever"],
       ["Moonkin Form", "druid", "sweep"], ["Tree Form", "druid", "sweep"],
+      ["Undead", "death_knight", "grave"],
     ]) {
       const effects = [effect(label, source)];
       show(effects, "instant");

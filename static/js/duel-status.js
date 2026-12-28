@@ -7,7 +7,7 @@
     ["STUNNED", "pulse"], ["CYCLONED", "pulse"], ["IMMUNE", "pulse"], ["GUARDED", "pulse"],
     ["FROZEN", "ice"], ["FEARED", "terror"], ["STEALTHED", "water"], ["MINDGAMED", "mind"],
     ["EMPOWERED", "embers"], ["BEAR FORM", "impact"], ["CAT FORM", "sever"],
-    ["MOONKIN FORM", "sweep"], ["TREE FORM", "sweep"],
+    ["MOONKIN FORM", "sweep"], ["TREE FORM", "sweep"], ["UNDEAD", "grave"],
     ["BLINKED", "wraith"], ["TELEPORTED", "wraith"], ["DISENGAGED", "wraith"],
   ]);
   const clamp = x => Math.max(0, Math.min(1, x));

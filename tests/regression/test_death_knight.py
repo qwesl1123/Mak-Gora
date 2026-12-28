@@ -369,6 +369,12 @@ def scenario_lichborne_beats_fears_only() -> None:
                     snapshot = SOCKETS.snapshot_for(match, viewer.sid)
                     assert snapshot[f"{side}_entity_type"] == "undead"
                     assert snapshot[f"{side}_champion_mouseover"]["entity_type"] == "undead"
+                    status, = snapshot[f"{side}_effects"]
+                    assert (status["display"]["label"], status["source_class_id"]) == ("Undead", "death_knight")
+                    # The status appears with the cast line. Every form has the same priority.
+                    assert any(cue["side"] == side and any(fx["id"] == "lichborne" for fx in cue["effects"])
+                               for cues in snapshot["log_status"].values() for cue in cues), snapshot["log_status"]
+                    assert status["display"]["priority"] == effects.EFFECT_TEMPLATES["bear_form"]["display"]["priority"]
                 assert resolver.is_entity_type(knight, "undead")
                 enemy.cooldowns.clear()
                 lines = turn("howling_blast", spell)
