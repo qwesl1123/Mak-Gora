@@ -124,7 +124,7 @@
         make("span", { className: "mg-cd" }),
       );
       tile.addEventListener("click", () => select(a.cmd));
-      tile.addEventListener("mouseenter", event => canHover.matches && showAbilityTip(tile.shown, "log-ability-" + tile.shownClass, event));
+      tile.addEventListener("mouseenter", event => canHover.matches && showAbilityTip(tile.shown, "log-ability-" + tile.shownClass, event, tile.stolen));
       tile.addEventListener("mouseleave", () => canHover.matches && hideItemTip());
       tile.a = a;
       dress(tile);
@@ -138,6 +138,7 @@
     const name = casts?.name || tile.a.name;
     if (tile.shown === name) return;
     tile.shown = name;
+    tile.stolen = Boolean(casts);
     tile.shownClass = casts ? casts.class_id || "azzinoth" : classKey;
     tile.firstElementChild.textContent = name;
     tile.classList.toggle("mg-long", needsSmallName(name));
@@ -231,6 +232,8 @@
   function refresh() {
     const live = buttons(), disabled = busy(), pick = action?.cmd;
     const done = action?.state === "accepted";
+    // First, because the status line below names what the button casts.
+    tiles.forEach(tile => dress(tile, buttonStates[tile.a.cmd]?.casts));
     document.body.dataset.mgInput = mode;
     document.body.dataset.mgBar = live ? "on" : "off";
     sendBtn.disabled = disabled || (live && !pick);
@@ -248,7 +251,6 @@
     tiles.forEach(tile => {
       const { cmd } = tile.a;
       const state = buttonStates[cmd];
-      dress(tile, state?.casts);
       const cost = (state || options.abilities?.[cmd])?.cost?.[bar.dataset.resource];
       const turns = Number(cooldowns[cmd]) || 0;
       const unavailable = turns > 0 || state?.usable === false;

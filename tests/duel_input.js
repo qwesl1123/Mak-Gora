@@ -273,6 +273,38 @@ function testButtonStates() {
   const held = tile("dark_simulacrum");
   check(held.firstElementChild.textContent === "Judgment" && !held.dataset.proc &&
     held.classList.contains("is-unavailable") && !held.disabled, "stolen while stunned");
+  // Its tooltip describes the free copy, also for an ability without a card of its own.
+  for (const [key, name, meta, text] of [
+    ["fireball", "Fireball", "Cost: Free  |  Type: Fire  |  One use", "Fire damage"],
+    ["shield", "Power Word: Shield", "Cost: Free  |  One use", "absorb"],
+    ["penance", "Penance (Self)", "Cost: Free  |  One use", "Holy damage"],
+    ["saber", "Call Frostsaber", "Cost: Free  |  One use", "Bite"],
+    ["fury", "Fury of Azzinoth", "Cost: Free  |  One use", "4 strikes"],
+  ]) {
+    start("death_knight");
+    // An accepted cast restored from a snapshot is named after what it casts.
+    receive("duel_snapshot", { ...fixture.stolen[key], your_action: "dark_simulacrum" });
+    check(document.querySelector(".mg-status").textContent === name + " accepted. Waiting for next turn.", "restored " + name);
+    const button = tile("dark_simulacrum");
+    check(button.stolen && button.shown === name, "stolen " + name);
+    showAbilityTip(button.shown, "log-ability-" + button.shownClass, { clientX: 20, clientY: 20 }, button.stolen);
+    check(tipName.textContent === name && tipMeta.textContent === meta && tipDesc.textContent.includes(text) &&
+      tipDesc.textContent.endsWith("Stolen: gives no procs and needs no form, proc, weapon or Demonic Circle."), "stolen tooltip " + name);
+    hideItemTip();
+  }
+  start("death_knight");
+  check(!tile("dark_simulacrum").stolen, "own button");
+  showAbilityTip("Dark Simulacrum", "log-ability-death_knight", { clientX: 20, clientY: 20 });
+  check(tipMeta.textContent.includes("Cooldown: 30") && !tipDesc.textContent.includes("Stolen:"), "own tooltip");
+  hideItemTip();
+  // Diseases and abilities that bring a pet have their tooltips in the log. So has the pet itself.
+  appendLine("Mage(you) casts Summon Gargoyle. Frost Fever and Blood Plague. Gargoyle dies. Summon Imp. Call Barrens Boar. Imp dies.");
+  const named = kind => [...logDiv.lastElementChild.querySelectorAll(`[data-tip-${kind}]`)].map(el => el.textContent).join();
+  check(named("ability") === "Summon Gargoyle,Frost Fever,Blood Plague,Summon Imp,Call Barrens Boar" &&
+    named("pet") === "Gargoyle,Imp", "disease and summon tooltips");
+  showAbilityTip("Frost Fever", "log-ability-death_knight", { clientX: 20, clientY: 20 });
+  check(tipDesc.textContent === "[Attack (0.1x) + d2] Frost damage per turn for 6 turns.", "disease tooltip");
+  hideItemTip();
   start("warlock");
   receive("duel_snapshot", fixture.circle);
   check(getComputedStyle(tile("teleport").firstElementChild).fontSize === (desktopTiles.matches ? "9.25px" : "8.5px") &&

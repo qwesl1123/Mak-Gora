@@ -4489,7 +4489,8 @@
           { names: ["Ghoul", "Monstrosity", "Gargoyle"], className: "log-class-death_knight" },
         ].forEach(({ names, className }) => {
           names.forEach((petName) => {
-            const pattern = new RegExp(`\\b${escapeRegExp(petName)}\\b`, "g");
+            // The name of the ability that brings the pet stays whole, so it keeps its own tooltip.
+            const pattern = new RegExp(`(?<!Summon |Call )\\b${escapeRegExp(petName)}\\b`, "g");
             output = output.replace(pattern, `<span class="${className}">$&</span>`);
           });
         });
@@ -5758,6 +5759,9 @@
               // Description paragraph — use full textContent
               const text = p.textContent.trim();
               if (text) descParts.push(text);
+              // A line of its own for a disease is also the disease's tooltip.
+              const [, effect, rest] = text.match(/^(Frost Fever|Blood Plague): (.+)$/s) || [];
+              if (effect) abilityTipData[effect] = { meta: "", desc: rest };
             }
           });
 
@@ -5780,6 +5784,12 @@
             }
           }
         });
+
+        // Abilities without a card of their own.
+        abilityTipData["Penance (Self)"] = abilityTipData["Penance"];
+        for (const pet of ["Frostsaber", "Emerald Serpent", "Barrens Boar"]) abilityTipData["Call " + pet] = petTipData[pet];
+        const fury = itemTooltips["Twin Blades of Azzinoth"].lines.find(line => line.type === "active");
+        abilityTipData["Fury of Azzinoth"] = { meta: "", desc: fury.text.replace("Fury of Azzinoth — ", "") };
       })();
 
 
@@ -5826,7 +5836,7 @@
         mkgTooltip.classList.add("tip-visible");
       }
 
-      function showAbilityTip(abilityName, abilityClass, e) {
+      function showAbilityTip(abilityName, abilityClass, e, stolen = false) {
         const d = abilityTipData[abilityName];
         if (!d) return;
 
@@ -5838,7 +5848,9 @@
         tipName.style.color = col;
         tipName.style.textShadow = `0 0 14px color-mix(in srgb, ${col} 40%, transparent), 0 1px 3px rgba(0,0,0,0.9)`;
 
-        tipMeta.textContent = d.meta || "";
+        // A stolen ability is free, and only its damage type still applies.
+        tipMeta.textContent = !stolen ? d.meta || ""
+          : ["Cost: Free", ...d.meta.split("  |  ").filter(part => part.startsWith("Type:")), "One use"].join("  |  ");
 
         // Clear item-only fields
         tipStats.textContent = "";
@@ -5848,7 +5860,8 @@
         tipFlavor.style.display = "none";
 
         // Ability description
-        tipDesc.textContent = d.desc || "";
+        tipDesc.textContent = (d.desc || "")
+          + (stolen ? " Stolen: gives no procs and needs no form, proc, weapon or Demonic Circle." : "");
         tipDesc.style.display = d.desc ? "" : "none";
 
         positionTip(e);

@@ -1357,12 +1357,20 @@ def submit_action(match: MatchState, sid: str, action: Dict[str, Any]) -> bool:
 
 
 def button_for_command(actor: PlayerState, ability_id: str) -> str:
-    """Let a player type the name of the ability they stole. Their own ability comes first."""
-    if actor.build.class_id in (ABILITIES.get(ability_id, {}).get("classes") or ()):
-        return ability_id
+    """Let a player type the command or name of the ability they stole. Their own ability comes first."""
+    weapon = (actor.build.items or {}).get("weapon")
+
+    def words(text: str) -> list[str]:
+        return re.findall(r"[a-z0-9]+", text.lower())
+
     for effect in actor.effects:
-        if effect.get("stolen_ability") == ability_id:
-            return effect["stolen_with"]
+        stolen_id = effect.get("stolen_ability")
+        if not stolen_id or (ability_id != stolen_id and words(ability_id) != words(effect["stolen_name"])):
+            continue
+        own = ABILITIES[stolen_id]
+        if actor.build.class_id in (own.get("classes") or ()) or (weapon and own.get("requires_weapon") == weapon):
+            return stolen_id
+        return effect["stolen_with"]
     return ability_id
 
 
@@ -1375,6 +1383,8 @@ def action_submission_error(actor: PlayerState, target: PlayerState, ability_id:
     # These restrictions are checked later during combat. Keep that ordering
     # and leave crowd control, targeting and hit outcomes to resolution alone.
     _, ability = castable_ability(actor, ability_id)
+    if "passive" in ability["tags"]:
+        return f"{ability['name']} is always active and cannot be cast."
     if attack_disabled(actor, ability):
         return f"You cannot attack while {flag_source_name(actor, 'disable_attacks')} is active."
     summon_id = ability.get("summon_pet_id")
@@ -3446,6 +3456,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             reason = cant_act_reason_ignoring_committed_on_hit_riders(actor_sid, actor, ignore_reason=through)
             denied = bool(reason) if through else not can_cast_while_crowd_control(ability, actor, reason=reason)
             if denied:
+                # The command was only out early for a guard that goes before actions.
+                actor.pending_pet_command = None
                 if has_flag(actor, "cycloned"):
                     reason_text = "is cycloned and cannot act"
                 elif reason:
@@ -4609,7 +4621,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         stolen = cast.get("ability") or {}
         spends = stolen.get("spends_all")
         amount = stolen.get("amount_spent", getattr(target.res, spends)) if spends else None
-        if cast.get("resolved") or cast["ability_id"] in steal["never"] or amount == 0:
+        if cast.get("resolved") or cast["ability_id"] in steal["never"] or "passive" in stolen["tags"] or amount == 0:
             return continue_cast_line(line, ability, steal["nothing_log"])
         effect_id, name = steal["effect_id"], stolen["name"]
         apply_effect_by_id(actor, effect_id, overrides={

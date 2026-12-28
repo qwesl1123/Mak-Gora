@@ -872,6 +872,117 @@ def scenario_stolen_kill_command_works_as_for_a_hunter() -> None:
                     assert not any("uses Monstrous Blow" in line for line in turn(PASS))
 
 
+def scenario_denied_pet_commands_do_nothing() -> None:
+    """Crowd control that stops a pet command stops the special it asks for, for a Hunter too."""
+    steal = "dark_simulacrum"
+    with _fixed_rolls():  # No pet picks its special by itself here.
+        for seat in SEATS:
+            for command in ("kill_command", "raptor_strike"):
+                for stolen in (False, True):
+                    for control in (PASS, "freezing_trap" if stolen else "asphyxiate"):
+                        _, knight, enemy, turn = _duel(seat, "hunter")
+                        owner, pet = (knight, "monstrosity") if stolen else (enemy, "frostsaber")
+                        _add_pet(owner, "pet", pet)
+                        if stolen:
+                            _add_pet(enemy, "pet", "frostsaber")
+                            effects.apply_effect_by_id(enemy, "raptor_strike_proc")
+                            turn(steal, command)
+                            enemy.pets.clear()
+                            lines = turn(steal, control)
+                        else:
+                            effects.apply_effect_by_id(owner, "raptor_strike_proc")
+                            lines = turn(control, command)
+                        text = "\n".join(lines)
+                        denied = control != PASS
+                        assert ("tries to use" in text) == denied, lines
+                        assert ("uses Monstrous Blow" in text or "bites the target" in text) == (not denied), lines
+                        assert ("melees the target" in text) == denied, "the pet still attacks"
+                        assert owner.pending_pet_command is None
+                        if stolen:
+                            assert effects.has_effect(knight, steal) == denied, "a denied cast is not lost"
+            # A boar still guards before the crowd control lands, and takes it for its owner.
+            _, knight, enemy, turn = _duel(seat, "hunter")
+            _add_pet(enemy, "pet", "barrens_boar")
+            boar = enemy.pets["pet"]
+            boar.rage = 5
+            effects.apply_effect_by_id(enemy, "raptor_strike_proc")
+            lines = turn("asphyxiate", "raptor_strike")
+            assert effects.has_effect(boar, "stunned") and not effects.has_effect(enemy, "stunned"), lines
+            assert knight.res.hp < 500, lines
+
+
+def scenario_typing_a_stolen_ability() -> None:
+    """The name on the button and the ability's own command both work. What the player has comes first."""
+    steal, fury = "dark_simulacrum", "fury_of_azzinoth"
+
+    def hold(knight, ability_id):
+        effects.apply_effect_by_id(knight, steal, overrides={
+            "stolen_ability": ability_id, "stolen_name": ABILITIES[ability_id]["name"], "stolen_with": steal,
+            "stolen_amount": 10})
+
+    def submitted(match, knight, text):
+        match.submitted.clear()
+        try:
+            resolver.submit_action(match, knight.sid, {"ability_id": text})
+        except resolver.IneligibleAction:
+            return None
+        return match.submitted[knight.sid]["ability_id"]
+
+    never = ABILITIES[steal]["steals_ability"]["never"]
+    for ability_id, ability in ABILITIES.items():
+        if ability_id in never or "passive" in ability["tags"] or ability_id in TABLE:
+            continue
+        match, knight, enemy, _ = _duel(1, "mage")
+        _add_pet(knight, "pet", "ghoul")
+        if "requires_target_hp_below" in ability:
+            enemy.res.hp = 1
+        if "requires_actor_hp_below" in ability:
+            knight.res.hp = 1
+        name = ability["name"]
+        assert submitted(match, knight, name) is None, name
+        hold(knight, ability_id)
+        for text in (name, name.lower(), f" {name.upper()} ", ability_id):
+            assert submitted(match, knight, text) == steal, text
+        assert submitted(match, knight, "howling_blast") == "howling_blast"
+
+    # With the Twin Blades equipped the command is their own ability, and the button is the stolen one.
+    match, knight, enemy, _ = _duel(1, "mage", {"weapon": "twin_blades_azzinoth"})
+    hold(knight, fury)
+    assert submitted(match, knight, fury) == submitted(match, knight, "Fury of Azzinoth") == fury
+    assert submitted(match, knight, steal) == steal
+
+
+def scenario_passives_cannot_be_cast_or_stolen() -> None:
+    with _fixed_rolls():
+        for seat in SEATS:
+            match, knight, enemy, turn = _duel(seat, "druid")
+            assert resolver.action_submission_error(enemy, knight, "rage_within") == "The Rage Within is always active and cannot be cast."
+            # One that gets past the check does nothing and leaves nothing to steal.
+            lines = turn("dark_simulacrum", "rage_within")
+            assert "there is nothing to steal" in lines[0] and not effects.has_effect(knight, "dark_simulacrum"), lines
+
+
+def scenario_stolen_hp_limits_follow_the_fight() -> None:
+    """A stolen Execute or Astral Shift opens and closes with the HP it needs, and is not lost."""
+    steal = "dark_simulacrum"
+    with _fixed_rolls():
+        for seat in SEATS:
+            for ability_id, class_id in (("execute", "warrior"), ("astral_shift", "shaman")):
+                match, knight, enemy, turn = _duel(seat, class_id)
+                watched = knight if ability_id == "execute" else enemy
+                enemy.res.rage = enemy.res.rage_max
+                watched.res.hp = 50
+                turn(steal, ability_id)
+                assert effects.get_effect(knight, steal)["stolen_ability"] == ability_id
+                watched = enemy if ability_id == "execute" else knight
+                for hp in (500, 50, 500, 50):
+                    watched.res.hp = hp
+                    usable = SOCKETS.snapshot_for(match, knight.sid)["ability_buttons"][steal]["usable"]
+                    assert usable == (hp == 50) == (resolver.action_submission_error(knight, enemy, steal) is None)
+                turn(steal)
+                assert not effects.has_effect(knight, steal)
+
+
 def scenario_every_ability_can_be_stolen() -> None:
     """Steal and cast each ability that isn't ruled out, new ones included, without what only its class has."""
     steal = "dark_simulacrum"
@@ -1006,7 +1117,8 @@ def scenario_death_knight_against_immunity() -> None:
         for seat in SEATS:
             for shield, class_id in (("divine_shield", "paladin"), ("cloak_of_shadows", "rogue")):
                 for ability_id in (*damaging, "asphyxiate"):
-                    _, knight, enemy, turn = _duel(seat, class_id)
+                    # Below the cap, so that a gain would show.
+                    _, knight, enemy, turn = _duel(seat, class_id, power=60)
                     effects.apply_effect_by_id(enemy, "blood_plague", overrides={"duration": 5, "source_sid": knight.sid})
                     effects.apply_effect_by_id(enemy, shield, overrides={"duration": 3})
                     physical = TABLE[ability_id][2] == "physical"
@@ -1014,7 +1126,7 @@ def scenario_death_knight_against_immunity() -> None:
                     hp = enemy.res.hp
                     lines = turn(ability_id)
                     assert (enemy.res.hp < hp) == lands, (shield, ability_id, lines)
-                    assert knight.res.runic_power == 100 - TABLE[ability_id][0], (shield, ability_id, lines)
+                    assert knight.res.runic_power == 60 - TABLE[ability_id][0], (shield, ability_id, lines)
                     assert not effects.has_effect(enemy, "stunned") and not effects.has_effect(enemy, "frost_fever")
                     assert effects.get_effect(enemy, "blood_plague")["duration"] == 4, "a disease already there stays on"
                     assert not any("infects" in line or "bursting" in line or "breaks out" in line for line in lines), lines
