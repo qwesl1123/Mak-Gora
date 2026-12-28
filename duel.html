@@ -35,6 +35,7 @@
         --mana-blue: #3385cc;
         --rage-red: #8b1a1a;
         --energy-yellow: #FFF468;
+        --runic-cyan: #00d1ff;
         --text-light: #f4e4c1;
         --text-dark: #c9b896;
         --border-gold: #8b7355;
@@ -658,6 +659,24 @@
         background: #c670ff;
       }
 
+      :root {
+        --disease-brown: #b06f1f;
+        --poison-green: #9ab81c;
+      }
+
+      .effect-row.debuff-disease { border-color: rgba(176, 111, 31, .42); background: rgba(58, 34, 8, .55); }
+      .effect-row.debuff-poison  { border-color: rgba(154, 184, 28, .32); background: rgba(38, 46, 6, .5); }
+      .effect-dot.debuff-disease { background: var(--disease-brown); }
+      .effect-dot.debuff-poison  { background: var(--poison-green); }
+
+      /* The stack badge, for a disease or a poison that stacks one day. */
+      .effect-row.debuff-disease .effect-stacks { background: rgba(176, 111, 31, .14); border-color: rgba(176, 111, 31, .5); }
+      .effect-row.debuff-disease .stacks-number { color: #dc9a48; }
+      .effect-row.debuff-disease .stack-pip { background: #dc9a48; }
+      .effect-row.debuff-poison .effect-stacks { background: rgba(154, 184, 28, .12); border-color: rgba(154, 184, 28, .42); }
+      .effect-row.debuff-poison .stacks-number { color: #bcd94a; }
+      .effect-row.debuff-poison .stack-pip { background: #bcd94a; }
+
       .effect-duration {
         font-size: 0.72rem;
         font-family: "Cinzel", serif;
@@ -878,6 +897,13 @@
         background: linear-gradient(180deg, #a89a20 0%, #7a6e10 55%, #524808 100%);
         box-shadow:
           inset 0 1px 0 rgba(220, 200, 80, 0.4),
+          inset 0 -1px 0 rgba(0, 0, 0, 0.5);
+      }
+
+      .bar-fill.runic {
+        background: linear-gradient(180deg, #35cdea 0%, #0b7fa0 55%, #044257 100%);
+        box-shadow:
+          inset 0 1px 0 rgba(170, 240, 255, 0.5),
           inset 0 -1px 0 rgba(0, 0, 0, 0.5);
       }
 
@@ -3397,10 +3423,12 @@
       const friendlyEffectsPanel = document.getElementById("friendlyEffectsPanel");
       const enemyEffectsPanel = document.getElementById("enemyEffectsPanel");
       const effectSectionConfig = [
-        { key: "buffs_physical", title: "Buff", labelClass: "buffs", rowClass: "buff" },
-        { key: "buffs_magical", title: "Buff", labelClass: "buffs", rowClass: "buff-magic" },
-        { key: "debuffs_physical", title: "Debuff", labelClass: "debuffs", rowClass: "debuff" },
-        { key: "debuffs_magical", title: "Debuff", labelClass: "debuffs", rowClass: "debuff-magic" },
+        { key: "buffs_physical", title: "Buff", type: "Physical Buff", labelClass: "buffs", rowClass: "buff" },
+        { key: "buffs_magical", title: "Buff", type: "Magical Buff", labelClass: "buffs", rowClass: "buff-magic" },
+        { key: "debuffs_physical", title: "Physical Debuff", type: "Physical Debuff", labelClass: "debuffs", rowClass: "debuff" },
+        { key: "debuffs_magical", title: "Magical Debuff", type: "Magical Debuff", labelClass: "debuffs", rowClass: "debuff-magic" },
+        { key: "debuffs_disease", title: "Disease", type: "Disease", labelClass: "debuffs", rowClass: "debuff-disease" },
+        { key: "debuffs_poison", title: "Poison", type: "Poison", labelClass: "debuffs", rowClass: "debuff-poison" },
       ];
 
       const socket = io();
@@ -4755,6 +4783,7 @@
           mp: { value: res.mp, max: res.mp_max },
           rage: { value: res.rage, max: res.rage_max },
           energy: { value: res.energy, max: res.energy_max },
+          runic_power: { value: res.runic_power, max: res.runic_power_max },
         };
         return map[resource.id] || { value: res.mp, max: res.mp_max };
       }
@@ -4827,9 +4856,7 @@
             if (entry?.name && entry?.description) {
               name.setAttribute("data-tip-effect-name", entry.name);
               name.setAttribute("data-tip-effect-desc", entry.description);
-              name.setAttribute("data-tip-effect-meta", section.title === "Buff"
-                ? (section.rowClass === "buff-magic" ? "Magical Buff" : "Physical Buff")
-                : (section.rowClass === "debuff-magic" ? "Magical Debuff" : "Physical Debuff"));
+              name.setAttribute("data-tip-effect-meta", section.type);
             }
             row.appendChild(name);
 
@@ -4904,10 +4931,10 @@
         // Label the bar before there are values to show, or a new duel on this
         // page would keep naming the resource of the last champion.
         // Apply resource type as a CSS class so gradients work (avoids inline backgroundColor override)
-        const barClass = { mp: "mana", rage: "rage", energy: "energy" }[resource.id] || "mana";
-        elements.primaryBar.classList.remove("mana", "rage", "energy");
+        const barClass = { mp: "mana", rage: "rage", energy: "energy", runic_power: "runic" }[resource.id] || "mana";
+        elements.primaryBar.classList.remove("mana", "rage", "energy", "runic");
         elements.primaryBar.classList.add(barClass);
-        elements.primaryLabel.textContent = resource.label || "Mana";
+        elements.primaryLabel.textContent = resource.id === "runic_power" ? "Runic" : resource.label || "Mana";
         elements.primaryLabel.style.color = resource.color || "var(--mana-blue)";
         if (!res) {
           elements.hpText.textContent = "--";

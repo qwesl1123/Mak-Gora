@@ -109,7 +109,7 @@ def scenario_bar_looks_cover_every_resource() -> bool:
     html = _detect_duel_html_path().read_text(encoding="utf-8")
     looks = (static / "js/duel-bar-looks.js").read_text(encoding="utf-8")
     kinds = re.findall(r"^    (\w+): \{$", looks[looks.index("const LOOKS = {"):looks.index("const KINDS")], flags=re.M)
-    classes = {"mp": "mana", "rage": "rage", "energy": "energy"}
+    classes = {"mp": "mana", "rage": "rage", "energy": "energy", "runic_power": "runic"}
     resources = {data["resource_display"]["primary"]["id"] for data in CLASSES.values()}
     assert resources <= set(classes) and kinds == ["health", *classes.values()], kinds
     assert looks.count("vec3 contents(vec2 p, vec3 bed){") == len(kinds)

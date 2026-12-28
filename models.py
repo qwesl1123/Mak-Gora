@@ -114,6 +114,8 @@ class Resources:
     rage: int
     rage_max: int
     absorbs: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    runic_power: int = 0
+    runic_power_max: int = 0
 
 @dataclass
 class PlayerBuild:
@@ -145,6 +147,8 @@ class PetState:
     action_state: str = "ready"
     entity_type: Optional[str] = None
     special_charge: int = 0  # Turns spent charging a special with ``charge_turns``.
+    original_template_id: Optional[str] = None
+    form_turns: int = 0
 
 @dataclass
 class PlayerState:
@@ -160,6 +164,8 @@ class PlayerState:
     dead_hunter_pets: Dict[str, bool] = field(default_factory=dict)
     active_pet_id: Optional[str] = None
     pending_pet_command: Optional[str] = None
+    damage_taken_this_turn: int = 0
+    last_two_turns_damage: tuple[int, int] = (0, 0)
 
 @dataclass
 class MatchState:

@@ -73,11 +73,11 @@ content implementation standards in [AGENTS.md](AGENTS.md) and
 
 ## Remaining classes after stabilization
 
-Four classes remain. No implementation order has been chosen; priority is assigned only with explicit user approval.
+Death Knight is next. The other three classes await a priority decision.
 
 | Class | Priority | Design | Resource Foundation | Implementation | UI/Docs | Regression Coverage | Status |
 |---|---|---|---|---|---|---|---|
-| Death Knight | TBD | Not started | Not assessed | Not started | Not started | Not started | Planned |
+| Death Knight | 1 | Complete | Runic Power foundation in this PR | Not started | Not started | Foundation scenarios | Foundation |
 | Monk | TBD | Not started | Not assessed | Not started | Not started | Not started | Planned |
 | Demon Hunter | TBD | Not started | Not assessed | Not started | Not started | Not started | Planned |
 | Evoker | TBD | Not started | Not assessed | Not started | Not started | Not started | Planned |

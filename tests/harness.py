@@ -188,6 +188,8 @@ def state_extract(match) -> Dict[str, Any]:
             "energy_max": ps.res.energy_max,
             "rage": ps.res.rage,
             "rage_max": ps.res.rage_max,
+            "runic_power": ps.res.runic_power,
+            "runic_power_max": ps.res.runic_power_max,
             "absorbs": absorbs,
             "effects": effects_list,
             "cooldowns": cooldowns,

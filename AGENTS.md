@@ -20,7 +20,7 @@ Core files:
 * `duel.html`: frontend UI and player-facing static documentation.
 * `static/css/duel-mobile.css`: phone layout, responsive spacing and tooltip sizing. Keep every rule inside the 600 CSS pixel maximum-width breakpoint.
 * `static/js/duel-bar-effects.js`: the one table from a hit or heal to its HP bar effect. `duel-bar-fx.js` is the drawing engine and the other `duel-bar-fx-*.js` files hold the effects.
-* `static/js/duel-bar-looks.js` and `static/css/duel-bar-looks.css`: the animated contents of the HP, mana, rage and energy bars, for champions and pets.
+* `static/js/duel-bar-looks.js` and `static/css/duel-bar-looks.css`: the animated contents of the HP, mana, rage, energy and Runic Power bars, for champions and pets.
 * `static/js/duel-mobile.js`: phone tap and tooltip interactions, panel expansion and viewport handling. Activate only at the same breakpoint and undo mobile bindings on exit.
 * `tests/regression/`: domain-organized deterministic regression scenarios.
 * `tests/regression/registry.py`: authoritative scenario registration and execution order (`SCENARIOS`, `run_all`, `validate_scenario_registry`).
@@ -130,9 +130,9 @@ Load-bearing questions include:
 
 ### Resource foundation rule
 
-The current engine directly models **Mana**, **Energy**, and **Rage**.
+The current engine directly models **Mana**, **Energy**, **Rage**, and **Runic Power**.
 
-When a class requires another resource — such as Fury, Runic Power, Runes, Chi, or Essence — do **not** silently map it onto an existing resource merely because the mechanics appear similar. Instead:
+When a class requires another resource — such as Fury, Runes, Chi, or Essence — do **not** silently map it onto an existing resource merely because the mechanics appear similar. Instead:
 
 1. Determine whether the resource can legitimately reuse an existing canonical system.
 2. Obtain explicit user approval for any intentional reuse.
@@ -443,6 +443,7 @@ Do not directly mutate these for gameplay resource generation/restoration:
 player.res.mp
 player.res.energy
 player.res.rage
+player.res.runic_power
 ```
 
 Allowed direct mutations:
@@ -474,6 +475,9 @@ Every gain needs a cue in the log text, or its bar moves only after the whole tu
 
 `scenario_every_ability_shows_its_resource_changes` casts every ability and fails when a resource changes without a cue.
 
+Runic Power is champion-only, starts at 0 of 0 unless set by class data, and has no passive refill or drain. Use the primary resource ID for Challenger. Use the full resource name in text and "Runic" on the bar.
+For post-hit gains, `damage` counts actual HP damage. `damage_with_absorbed` also credits shield consumption after mitigation, with a cue for each hit. Mindgames conversions contribute zero to both.
+
 Same-action resource gains that depend on an action-start state must use the correct action snapshot. Do not let paying an action cost change that same action’s resource-gain stance mid-cast.
 
 ## Player healing application contract
@@ -498,6 +502,8 @@ Current load-bearing application behavior, pinned by regression tests; do not ch
 * `DamageApplicationResult.mindgames_healing` represents nominal converted damage, not actual HP restored. Direct-DoT application uses it as evidence that the source hit resolved; do not rename or redefine the field. Its sibling `mindgames_healing_gained` carries the actual HP the flip target gained and drives healing/overhealing totals and flip-log wording.
 * Pet HP application (`pet.hp`) remains outside this player-only helper contract.
 * Do not add a universal healing pipeline, healing modifier stack, or entity-generic healing abstraction without a concrete mechanic that needs it. Overhealing is tracked only through the combat-total counters described below, not through a per-event ledger.
+
+A hit with `heal_recent_damage_pct` heals from the sum of the two most recently finished turns, rounded to the nearest HP. Record all champion HP damage at application, close the history after the last damage of the turn, and use the ordinary on-hit healing phase. This heal uses no critical roll.
 
 ### Critical and percentage healing
 
@@ -759,9 +765,15 @@ unless the object type is explicit and constrained.
 * A weaker harmful effect cast on that turn, such as Typhoon or Mindgames, always misses, whoever is player 1.
 * A `priority_defensive` goes off even when a stun it cannot block is cast on the same turn, such as Kidney Shot on a Rogue casting Cloak of Shadows, whoever is player 1. A fear that gets through still stops it.
 * Immunity beats crowd control and debuffs cast on the same turn, whoever is player 1. That includes an immunity cast while already crowd controlled (`allow_while_crowd_control`), such as Ice Block.
-* A `remove_crowd_control` self effect ends all crowd control its caster is in, Cyclone included. It goes by the `incapacitating_cc` tag, which every effect that stops an enemy from acting must have.
+* An unfiltered `remove_crowd_control` self effect ends all crowd control its caster is in, Cyclone included. It goes by the `incapacitating_cc` tag, which every effect that stops an enemy from acting must have.
+
+An effect with `cant_act_reason: "stunned"` is a stun. The `immune_stun` flag blocks its application. An ability with `cast_through_stuns` ignores only those locks, including during same-turn control prediction. A `remove_crowd_control` entry with a `reason` ends only matching control.
+
+Disease and poison use `dispel_kind` for the panel and typed dispels. Damage and immunity still use school and subschool. Ice Block, Cloak of Shadows and Divine Shield cleanse dispellable magical DoTs and dispellable magical diseases of any category. Mass Dispel leaves diseases and poisons in place.
 
 ## Damage-over-time data
+
+Attached DoTs can supply `dot.log` on application and refresh. Use `{target}` for the actual recipient. A landed cast with `burst_dots` consumes the listed effects on that recipient, reducing each remaining scheduled tick before applying one packet per effect. Use the cast's Mindgames state and credit the packet to its damage and resource gains.
 
 `ability["dot"]` describes a DoT, so never branch on a DoT's ID. `effects.apply_ability_dot()` puts it on a champion or pet and `effects.advance_dot_tick()` moves it by one turn:
 
@@ -771,6 +783,9 @@ unless the object type is explicit and constrained.
 * On the effect template, `tick_ramp` (`step`, `max`) raises every tick, `ignore_mitigation` skips all mitigation and `lifesteal_pct` heals the caster.
 
 ## Pets, totems, redirects, and AoE
+
+A `transform_pet` action names the source template (`from`), destination (`to`) and `duration`. It resolves with other actions on owned pets. Preserve pet ID, effects and missing HP, with a minimum of one HP when a living pet changes form. Revert after the last turn's attack. `requires_pet_template` and `blocked_by_living_pets` test living forms at selection and resolution.
+A pet special with an `attack` profile supplies stat, scaling, die and school to the normal attack path. Its `action_text` belongs on the special.
 
 Pets and totems are gameplay entities, but they do not automatically inherit all player item passives.
 

@@ -5,6 +5,8 @@ DEFAULTS = {
     "energy": 50,
     "rage": 0,
     "rage_max": 100,
+    "runic_power": 0,
+    "runic_power_max": 0,
     "energy_regen_per_turn": 5,
     "mp_regen_per_turn": 2,
 }

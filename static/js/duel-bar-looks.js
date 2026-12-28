@@ -310,6 +310,63 @@ vec3 contents(vec2 p, vec3 bed){
 }
 `,
     },
+    // Runeblade: a forged greatsword with cold light burning in its runes.
+    runic: {
+      match: { light: "176,240,255", hot: ["#d3f7ff", "#6fe0fb", "#1fa3c9"], dry: ["#0b4c60", "#073242", "#031a24"] },
+      shader: `
+float seg(vec2 p, vec2 a, vec2 b){ vec2 v = b - a, w = p - a; return length(w - v*sat(dot(w, v)/dot(v, v))); }
+// distance to the inscription that runs down the fuller; the signs are made up, each one a stave with slanted cuts
+float inscription(vec2 p){
+  const float W = 0.42; float x = p.x/W, id = floor(x);
+  vec2 q = vec2((fract(x) - 0.5)*W, p.y - 0.5); vec4 r = vec4(hash2(vec2(id, 6.0)), hash2(vec2(id, 11.0)));
+  if (r.z > 0.5) q.y = -q.y;
+  if (r.w > 0.5) q.x = -q.x;
+  if (r.x > 0.92) return min(seg(abs(q), vec2(0.0, 0.135), vec2(0.095, 0.0)), length(q));              // now and then a lozenge with a point in it
+  float s = 0.045*step(0.5, r.y), k = seg(q, vec2(-s, -0.145), vec2(-s, 0.145));
+  k = min(k, seg(q, vec2(-s, 0.140), vec2(0.105 - s, 0.030 + 0.045*r.y)));
+  k = min(k, r.x > 0.45 ? seg(q, vec2(0.105 - s, 0.030 + 0.045*r.y), vec2(-s, -0.055)) : seg(q, vec2(-0.075 - s, -0.020), vec2(0.075 - s, -0.115)));
+  if (r.y > 0.55 && r.x < 0.70) k = min(k, seg(q, vec2(0.115, -0.145), vec2(0.115, -0.015)));
+  return k;
+}
+vec3 contents(vec2 p, vec3 bed){
+  float d = past(p), t = uTime;
+  float b = min(p.y, 1.0 - p.y), side = p.y > 0.5 ? 1.0 : -1.0;
+  // steel folded over and over: the layers show as fine lines that run along the blade
+  vec2 g = vec2(p.x*0.26, p.y*2.6);
+  float fold = noise(g + 5.0) + 0.45*noise(g*vec2(3.1, 1.3) + 9.0), line_ = abs(fract(fold*7.0 + p.y*5.0) - 0.5)*2.0, grit = noise(p*vec2(5.0, 60.0));
+  float steel = 0.30 + 0.75*ramp(0.05, 0.75, line_) + 0.45*(grit - 0.5);
+  // the section of the blade: ground edge, flat, fuller
+  float edge_ = ramp(0.160, 0.145, b), wall = ramp(0.245, 0.262, b)*ramp(0.318, 0.298, b), full = ramp(0.272, 0.302, b);
+  vec3 n = normalize(vec3(0.16*(line_ - 0.5), side*(1.10*edge_ + 0.16 - 1.30*wall), 1.0));
+  float l = max(dot(n, normalize(LIGHT)), 0.0), shine = ramp(0.22, 0.80, noise(vec2(p.x*0.75, side + 2.0)));
+  // cold light travelling from the hilt to the point; a gain sends one bright wave down the blade
+  float far = p.x/max(uLevel*aspect(), 0.2);
+  float pulse = ramp(0.25, 0.80, noise(vec2(p.x*0.42 - t*0.55, 3.0))), wave = uGain*bell((far - 1.25*(1.0 - uGain))*3.2);
+  float power = 0.60 + 0.65*pulse + 1.5*wave + 0.40*uGain + 0.5*uStir;
+  float breath = noise(vec2(p.x*1.5 - t*0.5, p.y*4.0 + t*0.15));
+  vec3 c = vec3(0.046, 0.066, 0.082)*steel*(0.10 + 2.0*l*l*l);
+  c += mix(TORCH, vec3(0.62, 0.86, 1.0), 0.55)*edge_*step(0.0, side)*raise(l, 6.0)*(0.03 + 0.42*shine)*(0.45 + 0.55*steel);   // torchlight along the ground edge
+  c += vec3(0.26, 0.52, 0.62)*ramp(0.011 + px(), 0.0, abs(b - 0.152))*(0.15 + 0.60*shine)*(side > 0.0 ? 1.0 : 0.45);
+  c += vec3(0.002, 0.170, 0.280)*power*exp(-max(0.29 - b, 0.0)*9.0)*(0.25 + 0.80*steel)*(side > 0.0 ? 0.8 : 1.1);           // the glow of the runes on the steel
+  c *= 1.0 - 0.55*wall*step(0.0, side);
+  // the fuller, filled with light
+  float k = inscription(p), R = 0.026;
+  vec3 pool = mix(vec3(0.0008, 0.044, 0.078), vec3(0.001, 0.235, 0.385), 0.20 + 0.80*breath)*power*(1.0 - 0.45*ramp(0.36, 0.29, b)*step(0.0, side));
+  c = mix(c, pool*(0.70 + 0.35*steel), full);
+  c += vec3(0.002, 0.290, 0.520)*full*power*0.026/(k + 0.034);
+  c += vec3(0.34, 0.92, 1.15)*full*power*ramp(R + 0.5*px(), R*0.25, k)*mix(0.50, 0.95, ramp(40.0, 110.0, uRes.y));   // softer on a small bar, so the number stays on top
+  float lies = ramp(0.030, 0.048 + px(), b);                                                        // it lies in the recess with a gap around it
+  c = mix(bed*0.30 + vec3(0.001, 0.040, 0.072)*power, c, lies);
+  c += vec3(0.01, 0.38, 0.65)*bell((d + 0.035)*20.0)*0.6;
+  // spent steel goes dark and cold, and its runes die out last
+  float left_ = lately(p.x, 1.8);
+  vec3 e = bed + vec3(0.001, 0.036, 0.064)*exp(-max(d, 0.0)*2.4);
+  vec3 cold = vec3(0.034, 0.042, 0.050)*steel*(0.25 + 1.4*l*l)*(1.0 - 0.4*full) + vec3(0.004, 0.320, 0.560)*full*left_*left_*(ramp(R*1.6, R*0.3, k) + 0.010/(k + 0.03));
+  e = mix(e, cold, sat(left_*2.0)*lies*0.85);
+  return ending(c, e, d, vec3(0.24, 0.82, 1.10));
+}
+`,
+    },
   };
   const KINDS = Object.keys(LOOKS);
   const UNIFORMS = [
@@ -334,7 +391,7 @@ vec3 contents(vec2 p, vec3 bed){
     parallel = null;
 
   // ---- shaders -----------------------------------------------------------------------
-  // All four start to compile at load, so a druid who shifts or a new pet has its look at once.
+  // All five start to compile at load, so a druid who shifts or a new pet has its look at once.
   // Browsers that can do that in the background say when they are done.
   function setUp() {
     parallel = gl.getExtension("KHR_parallel_shader_compile");

@@ -1508,6 +1508,7 @@ def scenario_capacitor_totem_lands_before_every_action() -> bool:
                 champion.res.mp, champion.res.energy, champion.res.rage = (
                     champion.res.mp_max, champion.res.energy_max, champion.res.rage_max
                 )
+                champion.res.runic_power = champion.res.runic_power_max
                 effects.remove_stealth(champion)
                 if ability.get("requires_form"):
                     effects.apply_form(champion, ability["requires_form"])
@@ -1525,9 +1526,10 @@ def scenario_capacitor_totem_lands_before_every_action() -> bool:
                 before = {fx["id"] for fx in champion.effects}
 
                 lines = act("healing_stream", ability_id)
-                goes_off = ability_id in blocks
+                goes_off = ability_id in blocks or bool(ability.get("cast_through_stuns"))
                 assert lines[0].startswith(f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges!"), f"{case}: {lines}"
-                assert _has_effect(champion, "capacitor_totem_stun") is not goes_off, case
+                if not ability.get("cast_through_stuns"):
+                    assert _has_effect(champion, "capacitor_totem_stun") is not goes_off, case
                 denied = f"{participant_ref(champion.sid)} tries to use {ability['name']} but is stunned and cannot act."
                 assert (denied in lines) is not goes_off, f"{case}: {lines}"
                 assert casts(lines, champion, ability["name"]) is goes_off, f"{case}: {lines}"

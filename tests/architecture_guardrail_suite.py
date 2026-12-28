@@ -295,12 +295,12 @@ def _extract_function(source: str, func_name: str) -> Optional[str]:
 # Guardrail 1: player resource gains must route through grant_player_resource.
 # =========================================================================== #
 
-# Assignment (incl. augmented) to ``<expr>.res.mp|energy|rage``. A trailing
+# Assignment (incl. augmented) to ``<expr>.res.mp|energy|rage|runic_power``. A trailing
 # ``\b`` prevents matching ``.res.mp_max`` etc., and the ``(?!=)`` lookahead
 # keeps ``==`` comparisons from being treated as assignments (``<=`` / ``>=`` /
 # ``!=`` also fail because their operator char is not ``=``).
 _RESOURCE_WRITE_RE = re.compile(
-    r"\.res\.(mp|energy|rage)\b\s*([+\-*/]?=)(?!=)"
+    r"\.res\.(mp|energy|rage|runic_power)\b\s*([+\-*/]?=)(?!=)"
 )
 
 
@@ -355,7 +355,7 @@ def _is_allowed_resource_mutation(basename: str, function: str, stripped: str) -
 
 
 def guardrail_player_resource_writes() -> Tuple[bool, str]:
-    """Fail on un-allowlisted direct writes to player mp/energy/rage.
+    """Fail on un-allowlisted direct writes to player mp/energy/rage/runic_power.
 
     Only ``<expr>.res.<resource>`` writes are considered -- this is the player
     resource path. Pet-owned resources in pet_ai use bare ``pet.mp`` / ``pet.rage``
@@ -391,7 +391,7 @@ def guardrail_player_resource_writes() -> Tuple[bool, str]:
         detail = "\n".join(f"  - {v}" for v in violations)
         return False, (
             "Direct player resource write(s) outside the grant_player_resource "
-            "pipeline. Route gameplay mp/energy/rage gains through "
+            "pipeline. Route gameplay mp/energy/rage/runic_power gains through "
             "effects.grant_player_resource(), or add a narrow, documented entry "
             "to ALLOWED_RESOURCE_MUTATIONS if this is a legitimate "
             "spend/setup/exception:\n" + detail

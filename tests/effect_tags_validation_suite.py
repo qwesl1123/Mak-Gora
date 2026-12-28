@@ -477,6 +477,9 @@ def test_effect_panel_lists_debuffs_under_their_school() -> None:
         shown = {bucket for bucket, entries in effects.build_effect_panel_payload(target).items() if entries}
         school = effects.normalize_school(effect.get("school"))
         expected = "debuffs_magical" if school == "magical" else "debuffs_physical"
+        if effect.get("dispel_kind") in ("disease", "poison"):
+            expected = "debuffs_" + effect["dispel_kind"]
+            assert shown == {expected}
         assert shown <= {expected}, f"{source}: {effect['id']} is {school} but shows under {sorted(shown)}"
 
 

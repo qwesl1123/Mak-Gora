@@ -652,7 +652,7 @@ def scenario_effect_panel_payload_normalization() -> bool:
     after = state_extract(match)
     assert before == after, "Effect-panel payload helper should be read-only and must not mutate gameplay state"
 
-    assert list(panel.keys()) == ["buffs_physical", "buffs_magical", "debuffs_physical", "debuffs_magical"], "Effect panel payload should expose exactly four ordered buckets"
+    assert list(panel.keys()) == ["buffs_physical", "buffs_magical", "debuffs_physical", "debuffs_magical", "debuffs_disease", "debuffs_poison"], "Effect panel payload should expose exactly six ordered buckets"
     physical_buffs = [entry.get("name") for entry in panel["buffs_physical"]]
     magical_buffs = [entry.get("name") for entry in panel["buffs_magical"]]
     physical_debuffs = [entry.get("name") for entry in panel["debuffs_physical"]]
@@ -689,7 +689,7 @@ def scenario_effect_panel_payload_normalization() -> bool:
     snapshot = SOCKETS.snapshot_for(match, warrior_sid)
     assert snapshot.get("you_effect_panel") == panel, "Snapshot should expose viewer effect panel payload as normalized backend data"
     enemy_panel = snapshot.get("enemy_effect_panel")
-    assert isinstance(enemy_panel, dict) and list(enemy_panel.keys()) == ["buffs_physical", "buffs_magical", "debuffs_physical", "debuffs_magical"], "Enemy snapshot should also expose all four effect panel buckets"
+    assert isinstance(enemy_panel, dict) and list(enemy_panel.keys()) == ["buffs_physical", "buffs_magical", "debuffs_physical", "debuffs_magical", "debuffs_disease", "debuffs_poison"], "Enemy snapshot should also expose all six effect panel buckets"
     return True
 
 
@@ -919,7 +919,7 @@ def scenario_codex_ability_cards_match_the_data() -> bool:
     """The numbers on every hand-written Codex ability card are the ones combat uses."""
     html = _detect_duel_html_path().read_text(encoding="utf-8")
     commands = r'class="kbd">([a-z_]+)<'
-    resources = {"Mana": "mp", "Energy": "energy", "Rage": "rage"}
+    resources = {"Mana": "mp", "Energy": "energy", "Rage": "rage", "Runic Power": "runic_power"}
     checked = set()
     for block in re.split(r'<div class="doc-item[^"]*">', html)[1:]:
         card = block.split("</div>")[0]
@@ -930,7 +930,7 @@ def scenario_codex_ability_cards_match_the_data() -> bool:
             checked.add(ability_id)
 
             # A free ability may leave out its cost or put it in words.
-            cost = re.search(r"Cost: (\d+) (Mana|Energy|Rage)", text)
+            cost = re.search(r"Cost: (\d+) (Mana|Energy|Rage|Runic Power)", text)
             shown_cost = {resources[cost[2]]: int(cost[1])} if cost and int(cost[1]) else {}
             real_cost = {resource: amount for resource, amount in (ability.get("cost") or {}).items() if amount}
             assert shown_cost == real_cost, f"{ability_id}: the card shows cost {shown_cost}, combat uses {real_cost}"

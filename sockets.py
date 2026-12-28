@@ -496,6 +496,7 @@ def snapshot_for(match, viewer_sid):
             "mp": r.mp, "mp_max": r.mp_max,
             "energy": r.energy, "energy_max": r.energy_max,
             "rage": r.rage, "rage_max": r.rage_max,
+            "runic_power": r.runic_power, "runic_power_max": r.runic_power_max,
         }
 
     def stealthed_for(sid):
@@ -536,6 +537,8 @@ def snapshot_for(match, viewer_sid):
                 "buffs_magical": [],
                 "debuffs_physical": [],
                 "debuffs_magical": [],
+                "debuffs_disease": [],
+                "debuffs_poison": [],
             }
         return build_effect_panel_payload(ps)
 
@@ -560,7 +563,9 @@ def snapshot_for(match, viewer_sid):
                     "color": effect_display.get("color"),
                     "priority": int(effect_display.get("priority", 0) or 0),
                 })
-        if pet.template_id != "shadowfiend" and pet.entity_type != "totem" and pet.duration is not None and pet.duration > 0:
+        if pet.form_turns:
+            statuses.append({"label": f"{pet.form_turns}T", "color": "#FFFFFF", "priority": 100})
+        elif pet.template_id != "shadowfiend" and pet.entity_type != "totem" and pet.duration is not None and pet.duration > 0:
             statuses.append({"label": f"{int(pet.duration)}T", "color": "#FFFFFF", "priority": 100})
         return statuses
 

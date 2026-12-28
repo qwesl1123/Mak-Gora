@@ -675,6 +675,17 @@ def _run_pet_special(
     single_target_miss_active,
     single_target_miss_log,
 ):
+    special = PETS.get(pet.template_id, {}).get("specials", {}).get(special_id, {})
+    if attack := special.get("attack"):
+        return _run_pet_attack(
+            owner, enemy, pet, owner_sid, enemy_sid, match, rng, apply_damage, absorb_suffix,
+            stealth_targeting, should_miss_due_to_stealth, untargetable_miss_log,
+            can_evasion_force_miss, single_target_miss_active, single_target_miss_log,
+            stat_key=attack["stat"], scaling=attack["scaling"], dice=attack["dice"],
+            school=attack["school"], subschool=attack.get("subschool"), action_text=special["action_text"],
+            label=attack.get("name", special_id.replace("_", " ").title()),
+        )
+
     if special_id == "bite":
         return _run_pet_attack(
             owner,
@@ -848,6 +859,17 @@ def prepare_pet_pre_action_effects(
     return deferred_logs
 
 
+def change_pet_template(pet, template_id):
+    template = PETS[template_id]
+    missing_hp = pet.hp_max - pet.hp
+    pet.template_id = template_id
+    pet.name = template["name"]
+    pet.stats = dict(template["stats"])
+    pet.hp_max = template["resources"]["hp"]
+    pet.hp = max(1, pet.hp_max - missing_hp)
+    pet.entity_type = template.get("entity_type")
+
+
 def cleanup_pets(match):
     for sid in list(match.players):
         ps = match.state[sid]
@@ -858,11 +880,19 @@ def cleanup_pets(match):
             if pet.duration is not None:
                 pet.duration -= 1
             if pet.hp <= 0 or (pet.duration is not None and pet.duration <= 0):
-                template = PETS.get(pet.template_id, {})
+                original_id = pet.original_template_id or pet.template_id
+                template = PETS.get(original_id, {})
                 if pet.hp <= 0 and template.get("permanent_death"):
-                    ps.dead_hunter_pets[pet.template_id] = True
-                    ps.hunter_pet_memory[pet.template_id] = {"hp": 0, "mp": 0, "energy": 0, "rage": 0}
+                    ps.dead_hunter_pets[original_id] = True
+                    ps.hunter_pet_memory[original_id] = {"hp": 0, "mp": 0, "energy": 0, "rage": 0}
                 if ps.active_pet_id == pet_id:
                     ps.active_pet_id = None
                 match.log.append(f"{participant_ref(sid)}'s {pet.name} dies.")
                 del ps.pets[pet_id]
+            elif pet.form_turns:
+                pet.form_turns -= 1
+                if not pet.form_turns:
+                    previous_name = pet.name
+                    change_pet_template(pet, pet.original_template_id)
+                    pet.original_template_id = None
+                    match.log.append(f"{participant_ref(sid)}'s {previous_name} returns to {pet.name}.")

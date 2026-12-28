@@ -40,7 +40,8 @@ def _submit_random_action(match, sid, choices, rng):
 
 def _check_entity(entity, label):
     resources = getattr(entity, "res", entity)
-    for key in ("mp", "energy", "rage"):
+    keys = ("mp", "energy", "rage") if resources is entity else ("mp", "energy", "rage", "runic_power")
+    for key in keys:
         value = getattr(resources, key)
         cap = getattr(resources, key + "_max")
         assert 0 <= value <= cap, f"{label}.{key} out of bounds: {value}/{cap}"

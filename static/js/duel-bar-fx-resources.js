@@ -1,4 +1,4 @@
-// Bar effects for mana, rage and energy: one for spending, one for gaining. They play almost every turn, often
+// Bar effects for mana, rage, energy and runic power: one for spending, one for gaining. They play almost every turn, often
 // right under a bigger effect on the HP bar, so they stay inside the frame and shake nothing.
 // duel-bar-fx.js explains what an effect is and holds the tools they draw with.
 (() => {
@@ -11,6 +11,7 @@
     mana: { light: "206,232,255", hot: ["#d3e9ff", "#8cc2fa", "#5590dc"], dry: ["#2b5fae", "#123a7c", "#081f4a"] },
     rage: { light: "255,206,184", hot: ["#ffd2bd", "#f58f72", "#c25a44"], dry: ["#7c2018", "#4c100d", "#2a0606"] },
     energy: { light: "255,248,190", hot: ["#fff7b8", "#e2d260", "#a5962c"], dry: ["#6f6518", "#46400d", "#262205"] },
+    runic: { light: "196,244,255", hot: ["#c9f5ff", "#7be0f7", "#3bacc9"], dry: ["#1c6478", "#0d404f", "#062530"] },
   };
   const power = e => worn[e.res] || POWER[e.res] || POWER.mana;
   const paint = (from, to, k) => [0, 0.55, 1].map((at, i) => [at, tone(from[i], to[i], k)]);

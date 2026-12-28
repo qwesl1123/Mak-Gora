@@ -12,12 +12,14 @@ from harness import (
 from games.duel.content.balance import DEFAULTS
 from games.duel.content.items import ITEMS
 from games.duel.engine import periodic_items
+from games.duel.engine.damage_types import damage_school
 
 
-_RESOURCES = {"mp", "energy", "rage"}
-_PET_RESOURCES = _RESOURCES | {"hp", "mp_regen", "energy_regen"}
+_BASE_RESOURCES = {"mp", "energy", "rage"}
+_RESOURCES = _BASE_RESOURCES | {"runic_power"}
+_PET_RESOURCES = _BASE_RESOURCES | {"hp", "mp_regen", "energy_regen"}
 _PET_SPECIAL_FIELDS = {
-    "action_text", "allow_while_crowd_control", "charge_text", "charge_turns", "consumes_self", "cost",
+    "attack", "action_text", "allow_while_crowd_control", "charge_text", "charge_turns", "consumes_self", "cost",
     "effect_id", "effect_overrides", "hit_text", "remove_effects", "school", "subschool", "target", "timing",
 }
 
@@ -53,7 +55,8 @@ def _resources(path, values, allowed=_RESOURCES, *, gains=False):
     assert isinstance(values, dict), f"{path}: expected resource amounts"
     for key, amount in values.items():
         _ref(path, key, allowed)
-        if gains and amount in ("damage", "damage_x3"):
+        if gains and (amount in ("damage", "damage_x3") or
+                      (path.endswith(".resource_gain_on_dealt") and amount == "damage_with_absorbed")):
             continue
         _integer(f"{path}.{key}", amount)
 
@@ -91,10 +94,11 @@ def _check_class(path, key, data):
     )
     assert isinstance(data.get("base_stats"), dict) and data["base_stats"], f"{path}.base_stats: required"
     resources = data.get("resources")
-    _resources(f"{path}.resources", resources, _RESOURCES | {"hp", "rage_max"})
+    _resources(f"{path}.resources", resources, _RESOURCES | {"hp", "rage_max", "runic_power_max"})
     values = {**DEFAULTS, **resources}
     _integer(f"{path}.resources.hp", values["hp"], 1)
     assert values["rage"] <= values["rage_max"], f"{path}.resources.rage: exceeds rage_max"
+    assert values["runic_power"] <= values["runic_power_max"], f"{path}.resources.runic_power: exceeds maximum"
     display = data.get("resource_display")
     assert isinstance(display, dict) and set(display) == {"primary"}, f"{path}.resource_display: expected one primary"
     primary = display["primary"]
@@ -105,9 +109,9 @@ def _check_class(path, key, data):
         )
     resource = primary.get("id")
     _ref(f"{path}.resource_display.primary.id", resource, _RESOURCES)
-    pools = {r for r in _RESOURCES if values["rage_max" if r == "rage" else r] > 0}
+    pools = {r for r in _RESOURCES if values[f"{r}_max" if r in ("rage", "runic_power") else r] > 0}
     # Druid has one primary at a time, with separate Bear and Cat pools.
-    expected = _RESOURCES if key == "druid" else {resource}
+    expected = _BASE_RESOURCES if key == "druid" else {resource}
     assert pools == expected and (key != "druid" or resource == "mp"), (
         f"{path}.resources: {sorted(pools)} inconsistent with primary {resource!r} and forms"
     )
@@ -130,7 +134,7 @@ def _check_ability(path, data):
     for cls in data.get("classes", []):
         pools = {**DEFAULTS, **CLASSES[cls]["resources"]}
         for resource, cost in costs.items():
-            cap = pools["rage_max" if resource == "rage" else resource]
+            cap = pools[f"{resource}_max" if resource in ("rage", "runic_power") else resource]
             assert not cost or cap > 0, f"{path}.cost.{resource}: {cls} has no such pool"
     for field in ("resource_gain", "resource_gain_on_dealt"):
         _resources(f"{path}.{field}", data.get(field, {}), gains=True)
@@ -142,7 +146,7 @@ def _check_ability(path, data):
     for field, choices in (
         ("requires_effect", EFFECT_TEMPLATES), ("consume_effect", EFFECT_TEMPLATES),
         ("requires_form", effects.FORM_EFFECT_IDS), ("summon_pet_id", PETS),
-        ("requires_weapon", ITEMS), ("pet_command", ("special",)),
+        ("requires_weapon", ITEMS), ("pet_command", ("special",)), ("requires_pet_template", PETS),
     ):
         if field in data:
             _ref(f"{path}.{field}", data[field], choices)
@@ -154,6 +158,16 @@ def _check_ability(path, data):
         assert isinstance(reset, dict), f"{path}.on_hit_cooldown_resets: expected an object"
         _ref(f"{path}.on_hit_cooldown_resets.ability_id", reset.get("ability_id"), ABILITIES)
 
+    _flag(f"{path}.cast_through_stuns", data.get("cast_through_stuns", False))
+    if "heal_recent_damage_pct" in data:
+        _integer(f"{path}.heal_recent_damage_pct", data["heal_recent_damage_pct"], 1)
+    if "transform_pet" in data:
+        form = data["transform_pet"]
+        for key in ("from", "to"):
+            _ref(f"{path}.transform_pet.{key}", form[key], PETS)
+        _integer(f"{path}.transform_pet.duration", form["duration"], 1)
+    _refs(f"{path}.blocked_by_living_pets", data.get("blocked_by_living_pets", []), PETS)
+    _refs(f"{path}.burst_dots", data.get("burst_dots", []), EFFECT_TEMPLATES)
     _formula(path, data)
     _formula(path, data, prefix="heal_")
     for field in ("dot", "effect", "absorb", "pet_heal", "stealth_bonus", "grant_absorb_from_sacrifice"):
@@ -270,7 +284,7 @@ def _check_pet(path, data):
     if "behavior" in data:
         assert data["behavior"] == behavior, f"{path}.behavior: differs from behavior_id"
     basic = data.get("basic_attack", {})
-    _resources(f"{path}.basic_attack.cost", basic.get("cost", {}))
+    _resources(f"{path}.basic_attack.cost", basic.get("cost", {}), _BASE_RESOURCES)
     _ref(f"{path}.basic_attack.stat", basic.get("stat", "atk"), data["stats"])
     _positive(f"{path}.basic_attack.scaling", basic.get("scaling", 1))
     if basic.get("dice") is not None:
@@ -282,10 +296,19 @@ def _check_pet(path, data):
         sub = f"{path}.specials.{name}"
         for field in special:
             _ref(f"{sub}", field, _PET_SPECIAL_FIELDS)
-        _resources(f"{sub}.cost", special.get("cost", {}))
+        _resources(f"{sub}.cost", special.get("cost", {}), _BASE_RESOURCES)
         pre_action = special.get("timing") == "pre_action"
         assert pre_action or "timing" not in special, f"{sub}.timing: unsupported {special['timing']!r}"
-        if not pre_action:
+        if "attack" in special:
+            attack = special["attack"]
+            _ref(f"{sub}.attack.stat", attack.get("stat"), data["stats"])
+            _positive(f"{sub}.attack.scaling", attack.get("scaling"))
+            if attack["dice"] is not None:
+                _die(f"{sub}.attack.dice", attack["dice"])
+            _ref(f"{sub}.attack.school", attack["school"], ("magical", "physical"))
+            damage_school(attack["school"], attack.get("subschool"))
+            assert special.get("action_text"), f"{sub}.action_text: required"
+        elif not pre_action:
             _ref(f"{path}.special_id", name, ("bite", "lightning_breath", "blocking_defence"))
         if "effect_id" in special or pre_action or name == "blocking_defence":
             _ref(f"{sub}.effect_id", special.get("effect_id"), EFFECT_TEMPLATES)
