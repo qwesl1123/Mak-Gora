@@ -5788,6 +5788,8 @@
         // Abilities without a card of their own.
         abilityTipData["Penance (Self)"] = abilityTipData["Penance"];
         for (const pet of ["Frostsaber", "Emerald Serpent", "Barrens Boar"]) abilityTipData["Call " + pet] = petTipData[pet];
+        // A totem and the ability that summons it share a name and a card.
+        for (const totem of ["Mana Tide Totem", "Capacitor Totem"]) abilityTipData[totem] = petTipData[totem];
         const fury = itemTooltips["Twin Blades of Azzinoth"].lines.find(line => line.type === "active");
         abilityTipData["Fury of Azzinoth"] = { meta: "", desc: fury.text.replace("Fury of Azzinoth — ", "") };
       })();

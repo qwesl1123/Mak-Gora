@@ -292,6 +292,18 @@ function testButtonStates() {
       tipDesc.textContent.endsWith("Stolen: gives no procs and needs no form, proc, weapon or Demonic Circle."), "stolen tooltip " + name);
     hideItemTip();
   }
+  // Every ability that can be stolen has one, so its button never shows nothing.
+  const { never } = fixture.options.abilities.dark_simulacrum.steals_ability;
+  const bare = Object.entries(fixture.options.abilities)
+    .filter(([id, ability]) => !never.includes(id) && !ability.tags.includes("passive") && !abilityTipData[ability.name]?.desc);
+  check(!bare.length, "stealable abilities without a tooltip: " + bare.map(([id]) => id));
+  start("shaman");
+  for (const name of ["mana_tide_totem", "capacitor_totem"].map(cmd => tile(cmd).shown)) {
+    showAbilityTip(name, "log-ability-shaman", { clientX: 20, clientY: 20 });
+    check(tipName.textContent === name && tipMeta.textContent.includes("Cooldown:") &&
+      mkgTooltip.classList.contains("tip-visible"), "own tooltip " + name);
+    hideItemTip();
+  }
   start("death_knight");
   check(!tile("dark_simulacrum").stolen, "own button");
   showAbilityTip("Dark Simulacrum", "log-ability-death_knight", { clientX: 20, clientY: 20 });
