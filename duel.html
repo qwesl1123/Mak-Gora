@@ -245,14 +245,25 @@
         font-size: 0.92rem;
         line-height: 1.2;
         margin-bottom: 4px;
+        white-space: nowrap;
+      }
+
+      /* One line per pet keeps the box the same size. The name gives way first. */
+      .pet-name-line strong,
+      .pet-type {
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
       .pet-number {
+        flex-shrink: 0;
         color: var(--text-dark);
         font-size: 0.82rem;
       }
 
       .pet-type {
+        flex-shrink: 0;
+        max-width: 70%;
         margin-left: auto;
         color: var(--text-dark);
         font-size: 0.76rem;
@@ -5254,7 +5265,7 @@
           // A status takes the place of the type, so rows keep their height.
           if (badges.length) {
             append(nameLine, "span", "pet-type pet-status", badges.map((badge) => badge.label).join(", "));
-          } else if (type && !name.endsWith(type)) { // "Capacitor Totem" already says what it is.
+          } else if (type) {
             append(nameLine, "span", "pet-type", type);
           }
 

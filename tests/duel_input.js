@@ -1284,6 +1284,24 @@ async function testBarLooks() {
   renderPetList(friendlyPets, [imp, { ...imp, statuses: [{ label: "Imp" }, { label: "Stunned" }] }, imp]);
   const second = friendlyPets.children[1].querySelector(".pet-name-line").textContent;
   check(second === "Imp2Stunned" && friendlyPets.scrollHeight === height, "pet number or status: " + second);
+  // Totems show their type like any other pet, on the same single line.
+  for (const name of ["Mana Tide Totem", "Capacitor Totem"]) {
+    renderPetList(friendlyPets, [{ ...imp, name, entity_type: "totem" }, imp]);
+    const [totem, other] = friendlyPets.querySelectorAll(".pet-name-line");
+    check(totem.querySelector(".pet-type")?.textContent === "Totem", name + " misses its type");
+    check(totem.offsetHeight === other.offsetHeight, name + " and its type need two lines");
+  }
+  // A long name gives way to a status, and even a pile of statuses stays on one line.
+  const serpent = { ...imp, name: "Emerald Serpent", entity_type: "beast" };
+  renderPetList(friendlyPets, [serpent]);
+  const single = friendlyPets.scrollHeight;
+  for (const labels of [["Stunned"], ["Feared", "Stunned", "Freezing Trap", "Cyclone"]]) {
+    renderPetList(friendlyPets, [{ ...serpent, statuses: labels.map(label => ({ label })) }]);
+    const line = friendlyPets.querySelector(".pet-name-line"), status = line.querySelector(".pet-type");
+    check(friendlyPets.scrollHeight === single, labels + " makes the pet box taller");
+    check(line.scrollWidth <= line.clientWidth && line.querySelector("strong").offsetWidth > 20, labels + " pushes the name out");
+    check(labels.length > 1 || status.scrollWidth <= status.clientWidth, labels + " is cut short");
+  }
   renderPetList(friendlyPets, []);
   clip.classList.remove("has-pets");
 
