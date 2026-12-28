@@ -773,7 +773,7 @@ Disease and poison use `dispel_kind` for the panel and typed dispels. Damage and
 
 ## Damage-over-time data
 
-Attached DoTs can supply `dot.log` on application and refresh. Use `{actor}` for the caster and `{target}` for the actual recipient. A landed cast with `burst_dots` consumes the listed effects on that recipient, reducing each remaining scheduled tick before applying one packet per effect. `burst_log` beside it fills the same two names and appears once, before the damage lines, only when at least one listed effect bursts. Use the cast's Mindgames state and credit the packet to its damage and resource gains.
+Attached DoTs can supply `dot.log` on application and refresh. Use `{actor}` for the caster and `{target}` for the actual recipient. A landed cast with `burst_dots` consumes the listed effects on that recipient, reducing each remaining scheduled tick before applying one packet per effect. `burst_log` beside it fills the same two names and replaces the full stop after the ability name, only when at least one listed effect bursts. One sentence at the end of the cast line then names every burst effect and its damage. Use the cast's Mindgames state and credit the packet to its damage and resource gains.
 
 `ability["dot"]` describes a DoT, so never branch on a DoT's ID. `effects.apply_ability_dot()` puts it on a champion or pet and `effects.advance_dot_tick()` moves it by one turn:
 

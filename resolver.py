@@ -5313,26 +5313,22 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         actor_sid: str,
         cast: ActionResult,
         hit: DamageApplicationResult,
-        log: list[str],
         pet_label: str | None = None,
-    ) -> None:
+    ) -> str:
+        """Burst the listed DoTs on whoever was hit and return the sentence for the log, if any."""
         ability = ABILITIES.get(cast.get("ability_id"), {})
         listed = ability.get("burst_dots", ())
         if not listed:
-            return
+            return ""
         recipient = hit.get("recipient") or cast.get("landed_recipient")
         if recipient is None or is_damage_immune(recipient, "physical" if cast["school"] == "physical" else "magic"):
-            return
+            return ""
         label = pet_label or _entity_log_label(recipient)
-        burst_log = ability.get("burst_log")
+        names, damages, flips = [], [], []
         for effect_id in listed:
             effect = get_effect(recipient, effect_id)
             if not effect or is_damage_immune(recipient, "physical" if effect["school"] == "physical" else "magic"):
                 continue
-            if burst_log:
-                # One line for the whole burst, and only when something bursts.
-                log.append(dot_log_text(burst_log, actor_sid, recipient, pet_label))
-                burst_log = None
             incoming = remaining_dot_damage(recipient, effect)
             remove_effect(recipient, effect_id)
             packet = apply_damage(
@@ -5344,8 +5340,13 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             record_gain_hit(actor_sid, packet)
             total_dealt_by_actor[actor_sid] += packet["hp_damage"]
             combat_totals_entry(match.combat_totals, actor_sid)["damage"] += packet["hp_damage"]
-            line = format_damage_log(f"{label} suffers __DMG_0__ damage from {effect['name']}.", packet)
-            log.append(line + mindgames_flip_suffix(packet) + status_cue(recipient, effect_id))
+            names.append(effect["name"])
+            # Each amount carries its own shield note and cues.
+            damages.append(format_damage_log("__DMG_0__ damage", packet) + status_cue(recipient, effect_id))
+            flips.append(mindgames_flip_suffix(packet))
+        if not names:
+            return ""
+        return f"{', '.join(names)} breaks out on {label} for {' and '.join(damages)}!{''.join(flips)}"
 
     def apply_direct_damage_dot(
         actor_sid: str,
@@ -5446,11 +5447,18 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     ) -> None:
         result_log = format_damage_log(result["log"], dealt_data, result.get("critical_instances"))
         result_log = f"{result_log}{mindgames_flip_suffix(dealt_data)}"
+        burst = burst_dots(actor_sid, result, dealt_data)
+        if burst:
+            # The whole burst reads as part of its cast, from the ability name on.
+            ability = ABILITIES[result["ability_id"]]
+            recipient = dealt_data.get("recipient") or result["landed_recipient"]
+            cast_text = f" to cast {ability['name']}"
+            burst_text = dot_log_text(ability.get("burst_log", "."), actor_sid, recipient)
+            result_log = result_log.replace(f"{cast_text}.", f"{cast_text}{burst_text}", 1) + f" {burst}"
         action_logs[actor_sid].append(result_log)
         redirect_log = dealt_data.get("redirect_log") or result.get("redirect_log")
         if redirect_log:
             action_logs[actor_sid].append(str(redirect_log))
-        burst_dots(actor_sid, result, dealt_data, action_logs[actor_sid])
         append_extra_logs(actor_sid, target_sid, result)
         apply_direct_damage_dot(
             actor_sid,
@@ -5510,7 +5518,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             total_dealt_by_actor[actor_sid] = int(total_dealt_by_actor.get(actor_sid, 0) or 0) + pet_damage
         if ability.get("dot") or ability.get("burst_dots"):
             for pet_label, pet_result in aoe_result.get("pet_hits", []):
-                burst_dots(actor_sid, result, pet_result, secondary_logs[actor_sid], pet_label)
+                burst = burst_dots(actor_sid, result, pet_result, pet_label)
+                if burst:
+                    secondary_logs[actor_sid].append(burst)
                 apply_direct_damage_dot(
                     actor_sid, result, pet_result, log=secondary_logs[actor_sid], pet_label=pet_label
                 )

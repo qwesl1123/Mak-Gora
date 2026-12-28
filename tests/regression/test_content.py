@@ -170,6 +170,8 @@ def _check_ability(path, data):
             assert isinstance(form.get(key), str) and form[key].strip(), f"{path}.transform_pet.{key}: required"
     _refs(f"{path}.blocked_by_living_pets", data.get("blocked_by_living_pets", []), PETS)
     _refs(f"{path}.burst_dots", data.get("burst_dots", []), EFFECT_TEMPLATES)
+    if "burst_log" in data:
+        assert data.get("burst_dots") and data["burst_log"].strip(), f"{path}.burst_log: needs burst_dots and a text"
     _formula(path, data)
     _formula(path, data, prefix="heal_")
     for field in ("dot", "effect", "absorb", "pet_heal", "stealth_bonus", "grant_absorb_from_sacrifice"):

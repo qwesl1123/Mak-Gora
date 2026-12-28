@@ -269,7 +269,7 @@ def scenario_attached_dot_text_and_burst():
     apply = _attack(flat_damage=1, dot={"id": "winter_mark", "duration": 4, "tick_damage": 7, "school": "magical", "subschool": "frost",
                                         "log": "{actor} sends winter to {target}."})
     burst = _attack(flat_damage=2, burst_dots=["winter_mark", "second_mark"],
-                    burst_log="{actor} shatters {target}.",
+                    burst_log=", shattering {target}!",
                     resource_gain_on_dealt={"runic_power": "damage_with_absorbed"})
     with patch.dict(ABILITIES, mark=apply, burst=burst), patch.dict(EFFECT_TEMPLATES, winter_mark=dot, second_mark={**dot, "name": "Second Mark"}):
         for seat in (1, -1):
@@ -278,7 +278,7 @@ def scenario_attached_dot_text_and_burst():
                 actor.res.runic_power_max = 100
                 recipient = _guard_with_boar(target) if case == "guard" else target
                 named = f"{participant_ref(target.sid)}'s Barrens Boar" if case == "guard" else "the enemy"
-                shatters = f"{participant_ref(actor.sid)} shatters {named}."
+                hit = participant_ref(target.sid) + ("'s Barrens Boar" if case == "guard" else "")
                 recipient.stats.update(magic_resist=20, **{"def": 0})
                 for _ in range(2):
                     if case == "guard":
@@ -309,20 +309,20 @@ def scenario_attached_dot_text_and_burst():
                 line = turn("burst")
                 if case in ("immune", "miss"):
                     assert effects.has_effect(recipient, "winter_mark") and not actor.res.runic_power, line
-                    assert "shatters" not in line, line
+                    assert "shattering" not in line and "breaks out" not in line, line
                 else:
                     assert not effects.has_effect(recipient, "winter_mark")
-                    assert line.count("damage from Winter Mark.") == 1, line
-                    # One line for the whole burst, between the cast and the damage.
-                    assert line.count("shatters") == 1, line
-                    assert line.index("to cast Test Strike.") < line.index(shatters) < line.index("from Winter Mark."), line
-                    assert "12 Frost damage from Winter Mark." in line, line
+                    # The burst reads on from the ability name, and one sentence names every effect.
+                    cast = next(row for row in line.splitlines() if "to cast Test Strike" in row)
+                    assert f"to cast Test Strike, shattering {named}! " in cast and line.count("breaks out") == 1, line
+                    marks = "Winter Mark, Second Mark" if case == "two marks" else "Winter Mark"
+                    assert f" {marks} breaks out on {hit} for 12 Frost damage" in cast, line
                     if case == "plain":
                         cues = _bar_cues(match, actor.sid, "enemy", events=True)
                         bursts = [event for _, _, _, event in cues if (event or {}).get("source") == "winter_mark"]
                         assert len(bursts) == 1 and bursts[-1]["by"] == "frost", bursts
                     if case == "two marks":
-                        assert "10 Frost damage from Second Mark." in line and not effects.has_effect(target, "second_mark")
+                        assert "12 Frost damage and 10 Frost damage!" in line and not effects.has_effect(target, "second_mark")
                     gained = {"mindgames": 0, "zero hit": 12, "two marks": 24}.get(case, 14)
                     assert actor.res.runic_power == gained
                     assert match.combat_totals[actor.sid]["damage"] - total == gained - (8 if case == "shield" else 0)

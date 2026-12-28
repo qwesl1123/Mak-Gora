@@ -37,14 +37,14 @@ TABLE = {
     "icebound_fortitude": (0, 18, None, None, None, None),
     "raise_dead": (0, 10, None, None, None, None),
     "dark_transformation": (10, 15, None, None, None, None),
-    "apocalypse": (0, 15, "magical", "shadow", 0.7, "d6"),
+    "apocalypse": (0, 15, "magical", "shadow", 0.3, "d6"),
     "death_coil": (20, 0, "magical", "shadow", 0.7, "d4"),
     "death_strike": (23, 4, "physical", None, 0.5, "d6"),
     "summon_gargoyle": (60, 40, None, None, None, None),
 }
 # With 11 Attack, no Defense and every die showing 2.
-HIT = {"howling_blast": 7, "blood_boil": 6, "runic_strike": 10, "apocalypse": 9, "death_coil": 9, "death_strike": 7}
-TICK = {"frost_fever": 5, "blood_plague": 4}
+HIT = {"howling_blast": 7, "blood_boil": 6, "runic_strike": 10, "apocalypse": 5, "death_coil": 9, "death_strike": 7}
+TICK = {"frost_fever": 3, "blood_plague": 4}
 
 
 @contextmanager
@@ -141,9 +141,9 @@ def scenario_death_knight_ability_table() -> None:
                 if ability_id in HIT:
                     expected = HIT[ability_id]
                     assert f"Deals {expected} {(subschool or school).title()} damage." in lines[0], lines
-                    ticks = {"howling_blast": 5, "blood_boil": 4}.get(ability_id, 0)
+                    ticks = {"howling_blast": 3, "blood_boil": 4}.get(ability_id, 0)
                     assert hp - enemy.res.hp == expected + ticks, (ability_id, lines)
-                gain = {"howling_blast": 15, "blood_boil": 6, "apocalypse": 9}.get(ability_id, 0)
+                gain = {"howling_blast": 15, "blood_boil": 6, "apocalypse": 5}.get(ability_id, 0)
                 assert knight.res.runic_power == gain, (ability_id, knight.res.runic_power)
 
                 # The cooldown counts the way every other class's does.
@@ -184,7 +184,7 @@ def scenario_death_knight_critical_hits_and_misses() -> None:
                 assert "Miss!" in lines[0], lines
                 assert knight.res.hp == 100 and knight.res.runic_power == 30 - TABLE[ability_id][0]
                 assert [effects.get_effect(enemy, key)["duration"] for key in DISEASES] == [3, 4], lines
-                assert not any("infects" in line or "bursts" in line for line in lines), lines
+                assert not any("infects" in line or "bursting" in line or "breaks out" in line for line in lines), lines
 
 
 def scenario_diseases_tick_refresh_and_never_stack() -> None:
@@ -405,22 +405,25 @@ def scenario_apocalypse_bursts_exactly_the_ticks_left() -> None:
                 me, them = _names(knight, enemy)
                 _infect(knight, enemy, frost=frost, blood=blood)
                 enemy.effects = [effect for effect in enemy.effects if effect["duration"] > 0]
-                hp, total = enemy.res.hp, 9 + 5 * frost + 4 * blood
+                hp, total = enemy.res.hp, 5 + 3 * frost + 4 * blood
                 lines = turn("apocalypse")
-                expected = [f"{me} uses their bare hands to cast Apocalypse. Roll d6 = 2. Deals 9 Shadow damage."]
-                if frost or blood:
-                    expected.append(f"{me} bursts the diseases on the enemy.")
-                if frost:
-                    expected.append(f"{them} suffers 20 Frost damage from Frost Fever.")
-                if blood:
-                    expected.append(f"{them} suffers 20 Shadow damage from Blood Plague.")
-                assert lines == expected, lines
+                # The burst is part of the cast line, and only there when something bursts.
+                burst, names, amounts = {
+                    (4, 5): (", bursting the diseases on the enemy!", "Frost Fever, Blood Plague", "12 Frost damage and 20 Shadow damage"),
+                    (4, 0): (", bursting the diseases on the enemy!", "Frost Fever", "12 Frost damage"),
+                    (0, 5): (", bursting the diseases on the enemy!", "Blood Plague", "20 Shadow damage"),
+                    (0, 0): (".", "", ""),
+                }[frost, blood]
+                assert lines == [
+                    f"{me} uses their bare hands to cast Apocalypse{burst} Roll d6 = 2. Deals 5 Shadow damage."
+                    + (f" {names} breaks out on {them} for {amounts}!" if names else "")
+                ], lines
                 assert knight.res.runic_power == total == hp - enemy.res.hp, (total, knight.res.runic_power)
                 assert match.combat_totals[knight.sid]["damage"] == total
                 assert not any(effects.has_effect(enemy, key) for key in DISEASES)
                 # Each part of the gain moves the bar with its own number.
                 values = [res["runic_power"] for _, res, _ in _bar_cues(match, knight.sid, "you")]
-                assert values == sorted({9, 9 + 5 * frost, total}), values
+                assert values == sorted({5, 5 + 3 * frost, total}), values
                 hp = enemy.res.hp
                 turn(PASS)
                 assert enemy.res.hp == hp
@@ -485,8 +488,10 @@ def scenario_death_knight_opening_brings_the_gargoyle() -> None:
             assert [effects.get_effect(enemy, key)["duration"] for key in DISEASES] == [4, 5]
             assert resolver.action_submission_error(knight, enemy, "summon_gargoyle") == "Not enough Runic Power to use Summon Gargoyle."
             lines = turn("apocalypse")
-            assert knight.res.runic_power == 21 + 9 + 20 + 20
-            assert sum(" from " in line for line in lines) == 2, lines
+            assert knight.res.runic_power == 21 + 5 + 12 + 20
+            assert sum("breaks out" in line for line in lines) == 1 and not any(" from " in line for line in lines), lines
+            # Better rolls than these can pay for the Gargoyle on the next turn.
+            knight.res.runic_power = 70
             strike = f"{me}'s Gargoyle casts Gargoyle Strike for 12 Nature damage."
             for number in range(1, 5):
                 hp = enemy.res.hp
@@ -538,8 +543,10 @@ def scenario_death_knight_under_mindgames() -> None:
             enemy.res.hp = 300
             flip()
             lines = turn("apocalypse")
-            assert enemy.res.hp == 300 + 9 + 20 + 20 and knight.res.runic_power == 15, lines
-            assert f"{me} bursts the diseases on the enemy." in lines
+            assert enemy.res.hp == 300 + 5 + 12 + 20 and knight.res.runic_power == 15, lines
+            line, = lines
+            assert line.startswith(f"{me} uses their bare hands to cast Apocalypse, bursting the diseases on the enemy! "), line
+            assert line.count("Mindgames flips") == 3 and f" breaks out on {them} for " in line, line
             assert not any(effects.has_effect(enemy, key) for key in DISEASES)
 
             # The hit heals the enemy, and the whole heal hurts the Death Knight, also at full health.
@@ -569,7 +576,7 @@ def scenario_death_knight_against_immunity() -> None:
                     assert knight.res.runic_power == 100 - TABLE[ability_id][0], (shield, ability_id, lines)
                     assert not effects.has_effect(enemy, "stunned") and not effects.has_effect(enemy, "frost_fever")
                     assert effects.get_effect(enemy, "blood_plague")["duration"] == 4, "a disease already there stays on"
-                    assert not any("infects" in line or "bursts" in line for line in lines), lines
+                    assert not any("infects" in line or "bursting" in line or "breaks out" in line for line in lines), lines
 
                 # The Ghoul and the Monstrosity get through a Cloak, Gargoyle Strike doesn't.
                 _, knight, enemy, turn = _duel(seat, class_id)
@@ -596,12 +603,15 @@ def scenario_death_knight_hits_into_shields() -> None:
     with _fixed_rolls():
         for seat in SEATS:
             match, knight, enemy, turn = _duel(seat, power=0)
-            me, _ = _names(knight, enemy)
+            _, them = _names(knight, enemy)
             effects.add_absorb(enemy, 500, source_name="Test shield")
-            for ability_id, power in (("howling_blast", 15), ("blood_boil", 21), ("apocalypse", 21 + 9 + 20 + 20)):
-                turn(ability_id)
+            for ability_id, power in (("howling_blast", 15), ("blood_boil", 21), ("apocalypse", 21 + 5 + 12 + 20)):
+                lines = turn(ability_id)
                 assert knight.res.runic_power == power, ability_id
                 assert enemy.res.hp == 500
+            assert lines[0].endswith(
+                "Deals 5 Shadow damage. (5 absorbed by Test shield) Frost Fever, Blood Plague breaks out on "
+                f"{them} for 12 Frost damage (12 absorbed by Test shield) and 20 Shadow damage (20 absorbed by Test shield)!"), lines
             assert not any(effects.has_effect(enemy, key) for key in DISEASES)
             assert match.combat_totals[knight.sid]["damage"] == 0
 
@@ -621,8 +631,8 @@ def scenario_death_knight_against_a_guarding_boar() -> None:
                 knight.res.runic_power = 50
                 lines = turn(ability_id)
                 area = ability_id == "blood_boil"
-                assert 500 - boar.hp == HIT[ability_id] + {"howling_blast": 5, "blood_boil": 4, "apocalypse": 40}.get(ability_id, 0), lines
-                assert 500 - enemy.res.hp == {"blood_boil": 10, "apocalypse": 9}.get(ability_id, 0), lines
+                assert 500 - boar.hp == HIT[ability_id] + {"howling_blast": 3, "blood_boil": 4, "apocalypse": 32}.get(ability_id, 0), lines
+                assert 500 - enemy.res.hp == {"blood_boil": 10, "apocalypse": 7}.get(ability_id, 0), lines
                 if ability_id == "howling_blast":
                     assert f"{me} infects {them}'s Barrens Boar with Frost Fever." in lines, lines
                     assert effects.has_effect(boar, "frost_fever") and not effects.has_effect(enemy, "frost_fever")
@@ -631,9 +641,21 @@ def scenario_death_knight_against_a_guarding_boar() -> None:
                     assert f"{me} infects {them}'s Barrens Boar with Blood Plague." in lines, lines
                     assert knight.res.runic_power == 50 + 12
                 elif ability_id == "apocalypse":
-                    assert f"{me} bursts the diseases on {them}'s Barrens Boar." in lines, lines
-                    assert f"{them}'s Barrens Boar suffers 20 Frost damage from Frost Fever." in lines, lines
-                    assert knight.res.runic_power == min(100, 50 + 49), lines
+                    named = f"{them}'s Barrens Boar"
+                    assert lines[0] == (
+                        f"{me} uses their bare hands to cast Apocalypse, bursting the diseases on {named}! Roll d6 = 2. "
+                        f"Deals 5 Shadow damage. Frost Fever, Blood Plague breaks out on {named} for 12 Frost damage "
+                        "and 20 Shadow damage!"), lines
+                    assert knight.res.runic_power == 50 + 37, lines
+
+            # A burst that kills the pet is followed by the usual line.
+            _, knight, enemy, turn = _duel(seat, "hunter")
+            _, them = _names(knight, enemy)
+            boar = _guard_with_boar(enemy)
+            boar.hp = 10
+            _infect(knight, boar)
+            lines = turn("apocalypse")
+            assert "breaks out" in lines[0] and f"{them}'s Barrens Boar dies." in lines[1:], lines
 
 
 def scenario_death_knight_against_dodges_stealth_and_cyclone() -> None:
@@ -705,7 +727,7 @@ def scenario_death_knight_codex() -> None:
         "Summon Gargoyle": ("gargoyle", "HP: 50 | Attack: 8 | Intellect: 2 | Defence: 8"),
     }
     plagues = {
-        "Howling Blast": "Frost Fever: [Attack (0.3x) + d2] Frost damage per turn for 6 turns.",
+        "Howling Blast": "Frost Fever: [Attack (0.1x) + d2] Frost damage per turn for 6 turns.",
         "Blood Boil": "Blood Plague: [Attack (0.2x) + d2] Shadow damage per turn for 6 turns.",
     }
     texts = {}
