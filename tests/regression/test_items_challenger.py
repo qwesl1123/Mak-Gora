@@ -1242,7 +1242,7 @@ def scenario_deaths_bargain_consumption_and_noneligible_actions() -> bool:
         overrides={"duration": 2},
     )
     miss_lines = assert_consumed(all_miss, 0, "arcane_barrage")
-    assert sum("Miss!" in line for line in miss_lines) >= 1
+    assert sum("Miss because of Earth Shock!" in line for line in miss_lines) >= 1
 
     evaded = make_match("warrior", "rogue", seed=9555)
     evaded_actor = evaded.state[evaded.players[0]]

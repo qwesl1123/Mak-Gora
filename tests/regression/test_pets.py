@@ -701,7 +701,8 @@ def scenario_pets_obey_miss_debuffs() -> bool:
                 hp_before = warrior.res.hp
                 submit_turn(match, _DEF_PASS, _DEF_PASS)
                 attack = next(line for line in _turn_lines(match, turn) if f"{pet.name} " in line)
-                assert attack.endswith("Miss!") is misses, f"{template_id}/{debuff} turn {turn}: {attack}"
+                reason = "Miss because of Earth Shock!" if debuff == "earth_shock" else "Miss!"
+                assert attack.endswith(reason) is misses, f"{template_id}/{debuff} turn {turn}: {attack}"
                 assert (warrior.res.hp == hp_before) is misses, f"{template_id}/{debuff} turn {turn}: {attack}"
     return True
 

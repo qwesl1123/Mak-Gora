@@ -2285,7 +2285,7 @@ def scenario_shaman_shocks_apply_phase1_riders_and_lava_surge() -> bool:
     assert effects.has_effect(shaman, "lava_surge"), "Earth Shock hit should be able to grant Lava Surge at the 30% proc path"
     enemy_panel_after_earth = effects.build_effect_panel_payload(enemy)
     earth_shock_entry = next((entry for entry in enemy_panel_after_earth.get("debuffs_magical", []) if entry.get("name") == "Earth Shock"), None)
-    assert earth_shock_entry and earth_shock_entry.get("description") == "Outgoing attacks will miss.", "Earth Shock effect panel entry/description should match"
+    assert earth_shock_entry and earth_shock_entry.get("description") == "Single-target attacks, spells and crowd control on the enemy will miss.", "Earth Shock effect panel entry/description should match"
     shaman_hp_before = shaman.res.hp
     submit_turn(earth_match, _DEF_PASS, "basic_attack")
     assert shaman.res.hp == shaman_hp_before, "Earth Shock should cause the target's next eligible attack to miss"
@@ -2874,7 +2874,7 @@ def scenario_shaman_chain_lightning_aoe_and_docs_and_effect_panel() -> bool:
     assert '<p><span class="stat">Cost: 10 Mana</span> | <span class="stat">Type: Frost</span> | <span class="stat">Cooldown: 7</span></p>' in duel_html_text, "Frost Shock docs should list 7 cooldown"
     assert "Deals [Intellect (0.4x) + d4] Frost damage." in duel_html_text, "Frost Shock docs should list 0.4x Intellect scaling with d4"
     assert "Lava Lash is empowered to [Intellect (1.5x) + d6]" in duel_html_text, "Lava Lash docs should list 1.5x empowered scaling with d6"
-    assert "On hit, enemy's attacks next turn will miss, and has a 30% chance to grant <span class=\"stat\">Lava Surge</span>" in duel_html_text, "Earth Shock docs should describe next-turn miss behavior"
+    assert "On hit, the enemy's single-target attacks, spells and crowd control next turn will miss, and has a 30% chance to grant <span class=\"stat\">Lava Surge</span>" in duel_html_text, "Earth Shock docs should describe next-turn miss behavior"
     assert "On hit, grants <span class=\"stat\">Flame Dance</span> for 5 turns (next Fire spell’s damage increased by 50%)" in duel_html_text, "Flame Shock docs should describe Flame Dance at 50%"
     assert "Deals [Intellect (0.3x) + d4] Nature damage." in duel_html_text, "Lightning Bolt docs should list 0.3x Intellect scaling with d4"
     assert "On hit, freezes the target next turn (breaks on damage)" in duel_html_text, "Frost Shock docs should describe next-turn freeze rider"

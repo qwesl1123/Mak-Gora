@@ -319,8 +319,78 @@ def scenario_forced_miss_log_priority() -> bool:
         assert effects.get_effect(mage, "earth_shock")["duration"] == 1
         hp = shaman.res.hp
         submit_turn(match, *("pass_turn" if action == "earth_shock" else action for action in actions))
-        assert any("cast Fireball." in line and line.endswith("Miss!") for line in _turn_lines(match, 2))
+        assert any("cast Fireball." in line and line.endswith("Miss because of Earth Shock!") for line in _turn_lines(match, 2))
         assert shaman.res.hp == hp and not effects.get_effect(mage, "earth_shock")
+    return True
+
+
+def scenario_earth_shock_spoils_only_single_target_casts() -> bool:
+    """Every harmful single-target cast misses and says why. Area attacks and everything else go through."""
+    reason = "Miss because of Earth Shock!"
+    area = {"psychic_scream", "astral_explosion", "flare"}
+    single, spared = set(), set()
+    with patch.object(resolver, "hit_chance", lambda *_: 100):
+        for ability_id, ability in ABILITIES.items():
+            if ability_id == "pass_turn" or "passive" in ability["tags"]:
+                continue
+            is_area = "aoe" in ability["tags"] or ability_id in area
+            harmful = any(ability.get(key) for key in ("dice", "scaling", "flat_damage", "target_effects", "dot"))
+            weapon = ability.get("requires_weapon")
+            for match, actions, actor, target in _both_player_orders(
+                (ability.get("classes", ["warrior"])[0], ability_id), ("shaman", "pass_turn"),
+                first_items={"weapon": weapon} if weapon else None,
+            ):
+                target.res.hp = target.res.hp_max = 1000
+                for key in ("mp", "energy", "rage", "runic_power"):
+                    setattr(actor.res, key, getattr(actor.res, f"{key}_max"))
+                if "requires_target_hp_below" in ability:
+                    target.res.hp = 100
+                if "requires_actor_hp_below" in ability:
+                    actor.res.hp = 1
+                if "requires_form" in ability:
+                    effects.apply_form(actor, ability["requires_form"])
+                if "requires_effect" in ability:
+                    effects.apply_effect_by_id(actor, ability["requires_effect"])
+                if ability.get("requires_circle"):
+                    effects.apply_effect_by_id(actor, "demonic_circle")
+                if ability.get("requires_active_pet"):
+                    _add_pet(actor, "pet", "emerald_serpent")
+                for key in ("transform_pet", "sacrifice_pet"):
+                    if key in ability:
+                        _add_pet(actor, "pet", "ghoul")
+                if actor.pets:
+                    actor.pets["pet"].action_consumed = True
+                effects.apply_effect_by_id(actor, "earth_shock", overrides={"duration": 1})
+                hp = target.res.hp
+                submit_turn(match, *actions)
+                text = "\n".join(_turn_lines(match, 1))
+                assert f"cast {ability['name']}" in text, (ability_id, text)
+                assert (reason in text) == (harmful and not is_area), (ability_id, text)
+                if reason in text:
+                    single.add(ability_id)
+                    assert target.res.hp == hp and not [fx for fx in target.effects if fx.get("source_sid") == actor.sid], ability_id
+                    assert ability["cooldown"] <= 1 or actor.cooldowns.get(ability_id), (ability_id, "it was still cast")
+                else:
+                    spared.add(ability_id)
+                    if is_area and ability.get("scaling"):
+                        assert target.res.hp < hp, (ability_id, text)
+                assert not effects.has_effect(actor, "earth_shock")
+    assert single >= {"basic_attack", "fireball", "agony", "corruption", "asphyxiate", "kidney_shot", "cyclone", "typhoon", "mindgames"}
+    assert spared >= {"dragon_roar", "blood_boil", "psychic_scream", "holy_light", "raise_dead", "dark_simulacrum"}
+
+    # A missed stun doesn't count against the enemy's own cast, whoever is player 1.
+    for match, actions, knight, mage in _both_player_orders(("death_knight", "asphyxiate"), ("mage", "fireball")):
+        mage.stats["acc"] = 999
+        effects.apply_effect_by_id(knight, "earth_shock", overrides={"duration": 1})
+        submit_turn(match, *actions)
+        assert knight.res.hp < knight.res.hp_max and not effects.has_effect(mage, "stunned")
+        assert any(line.endswith(f"cast Asphyxiate. {reason}") for line in _turn_lines(match, 1))
+    # The stun cast on the same turn as Earth Shock is already committed.
+    for match, actions, knight, shaman in _both_player_orders(("death_knight", "runic_strike"), ("shaman", "earth_shock")):
+        knight.stats["acc"] = shaman.stats["acc"] = 999
+        knight.res.runic_power = 15
+        submit_turn(match, *actions)
+        assert shaman.res.hp < shaman.res.hp_max and effects.has_effect(knight, "earth_shock")
     return True
 
 

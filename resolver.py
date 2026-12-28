@@ -137,6 +137,7 @@ from .effects import (
     is_crowd_control_effect,
     is_harmful_effect,
     single_target_redirect_pet,
+    forced_single_target_miss_log,
     harmful_effect_block,
     ignores_crowd_control,
     EVADED_MISS_LOG,
@@ -1954,13 +1955,13 @@ def resolve_accuracy_stage(
     *,
     rng: Any,
     prefix: str,
-    has_forced_miss: bool,
+    forced_miss_log: str | None,
     weapon_miss_chance: float,
     cannot_miss: bool,
     accuracy: int,
 ) -> AccuracyResolutionResult:
-    if has_forced_miss:
-        return AccuracyResolutionResult(landed=False, miss_log=f"{prefix}Miss!")
+    if forced_miss_log:
+        return AccuracyResolutionResult(landed=False, miss_log=f"{prefix}{forced_miss_log}")
     if weapon_miss_chance > 0 and rng.random() <= weapon_miss_chance:
         return AccuracyResolutionResult(landed=False, miss_log=f"{prefix}Misfire!")
     if not cannot_miss and rng.randint(1, 100) > accuracy:
@@ -2119,6 +2120,17 @@ def resolve_end_of_turn_stage(
             elif gained > 0:
                 match.log.append(f"{participant_ref(source_sid)} heals {gained} HP{healing_result.get('resource_cue', '')} from {source_name}.")
 
+    def owner_dot_tick(owner_sid: str, dot: Mapping[str, Any]) -> int:
+        """Roll the tick of a DoT that a pet puts on for its owner, as if the owner had cast it."""
+        owner = match.state[owner_sid]
+        # The same turn-start state that scales the owner's own casts this turn.
+        multiplier = damage_multiplier_from_passives(
+            owner,
+            challenger_mode=turn_ctx.challenger_mode_by_sid.get(owner_sid),
+            hp_pct=hp_share(owner, turn_ctx.hp_pct_by_sid),
+        )
+        return dot_tick_damage(owner, dot, rng, multiplier)
+
     # end_of_turn: pet_phase (active pet actions)
     run_pet_phase(
         match,
@@ -2131,6 +2143,7 @@ def resolve_end_of_turn_stage(
         can_evasion_force_miss,
         single_target_miss_active,
         single_target_miss_log,
+        owner_dot_tick,
     )
     flush_deferred_stealth_break_logs()
 
@@ -2550,11 +2563,12 @@ def can_pay_costs(ps: PlayerState, costs: Dict[str, int], *, challenger_mode: st
     return True, ""
 
 
+def resource_log_name(resource_key: str) -> str:
+    return "mana" if resource_key == "mp" else str(resource_key or "resource").replace("_", " ").lower()
+
+
 def resource_failure_log(actor_sid: str, ability_name: str, resource_key: str) -> str:
-    resource_name = str(resource_key or "resource").replace("_", " ").lower()
-    if resource_name == "mp":
-        resource_name = "mana"
-    return f"{participant_ref(actor_sid)} tried to use {ability_name} but didn't have enough {resource_name}"
+    return f"{participant_ref(actor_sid)} tried to use {ability_name} but didn't have enough {resource_log_name(resource_key)}"
 
 
 def has_circle(ps: PlayerState) -> bool:
@@ -3192,6 +3206,14 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return True
         return cant_act_reason_ignoring_committed_on_hit_riders(target_sid, target) is not None
 
+    def single_target_forced_miss_log(actor_sid: str, actor: PlayerState, ability: Dict[str, Any]) -> str | None:
+        """Why an effect on the actor, such as Earth Shock, makes this cast miss, or None."""
+        if not is_harmful_single_target_action(ability):
+            return None
+        if not has_flag_ignoring_committed_on_hit_riders(actor_sid, actor, "forced_miss_single_target"):
+            return None
+        return forced_single_target_miss_log(actor)
+
     def _normalized_hunter_pet_memory_entry(memory_value: Any) -> dict[str, int]:
         if isinstance(memory_value, dict):
             hp_value = max(0, int(memory_value.get("hp", 0) or 0))
@@ -3596,6 +3618,10 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             if skip_aoe_champion:
                 aoe_skip_champion = True
                 aoe_champion_log_suffix = aoe_immune_log or untargetable_miss_log(target)
+            if not missed and not has_direct_damage:
+                # A hit misses at the accuracy stage, after its die is rolled. A pure DoT never gets there.
+                miss_log = single_target_forced_miss_log(actor_sid, actor, ability)
+                missed = miss_log is not None
             if missed:
                 log_parts.append(miss_log or "Miss!")
                 set_cooldown(actor, ability_id, ability)
@@ -3840,6 +3866,11 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
 
         if not has_damage:
+            for resource, amount in ability.get("resource_gain", {}).items():
+                gained = grant_resource(actor, resource, amount, challenger_mode=action_challenger_mode)
+                if gained > 0:
+                    log_parts.append(f"Generates {gained} {resource_log_name(resource)}."
+                                     + resource_cue(actor, **{resource: gained}))
             _apply_cooldown_resets_on_cast(actor, ability, log_parts, reset_cooldown)
             set_cooldown(actor, ability_id, ability)
             if offensive_action and turn_ctx.stealth_start_at_turn_begin.get(actor_sid, False):
@@ -3899,6 +3930,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         if aoe_champion_log_suffix:
             aoe_prefix_length = len(log_parts)
         flame_dance_index = None
+        forced_miss_log = single_target_forced_miss_log(actor_sid, actor, ability) or (
+            "Miss!" if has_flag_ignoring_committed_on_hit_riders(actor_sid, actor, "forced_miss") else None
+        )
         for hit_index in range(1, hits + 1):
             prefix = f"Hit {hit_index}: " if hits > 1 else ""
             roll_power = 0
@@ -3909,7 +3943,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             accuracy_resolution = resolve_accuracy_stage(
                 rng=r,
                 prefix=prefix,
-                has_forced_miss=has_flag_ignoring_committed_on_hit_riders(actor_sid, actor, "forced_miss"),
+                forced_miss_log=forced_miss_log,
                 weapon_miss_chance=miss_chance,
                 cannot_miss=bool(ability.get("cannot_miss")),
                 accuracy=int(accuracy),
@@ -4556,7 +4590,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             include_immune_all=True,
             include_single_target_miss=True,
         )
-        if protection_log:
+        if protection_log or single_target_forced_miss_log(actor_sid, actor, ability):
             return None
         for entry in target_effects:
             effect_id = entry.get("id")
@@ -4677,13 +4711,15 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 include_immune_all=(ability_id == "mindgames"),
                 include_single_target_miss=False,
             )
+            forced_miss_log = None if protection_log else single_target_forced_miss_log(actor_sid, actor, ability)
+            protection_log = protection_log or forced_miss_log
             if protection_log:
                 log_parts.append(protection_log)
                 set_cooldown(actor, ability_id, ability)
                 ctx["damage"] = 0
                 ctx["resolved"] = True
                 if (
-                    protection_log in {"Target is stealthed — Miss!", untargetable_miss_log(target)}
+                    protection_log in {"Target is stealthed — Miss!", untargetable_miss_log(target), forced_miss_log}
                     and is_offensive_action(ability)
                     and turn_ctx.stealth_start_at_turn_begin.get(actor_sid, False)
                 ):

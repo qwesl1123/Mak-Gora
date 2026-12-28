@@ -20,7 +20,7 @@ _RESOURCES = _BASE_RESOURCES | {"runic_power"}
 _PET_RESOURCES = _BASE_RESOURCES | {"hp", "mp_regen", "energy_regen"}
 _PET_SPECIAL_FIELDS = {
     "attack", "action_text", "allow_while_crowd_control", "charge_text", "charge_turns", "consumes_self", "cost",
-    "effect_id", "effect_overrides", "hit_text", "remove_effects", "school", "subschool", "target", "timing",
+    "dot", "effect_id", "effect_overrides", "hit_text", "remove_effects", "school", "subschool", "target", "timing",
 }
 
 
@@ -325,6 +325,16 @@ def _check_pet(path, data):
             _ref(f"{sub}.attack.school", attack["school"], ("magical", "physical"))
             damage_school(attack["school"], attack.get("subschool"))
             assert special.get("action_text"), f"{sub}.action_text: required"
+        elif "dot" in special:
+            dot = special["dot"]
+            _formula(f"{sub}.dot", dot)
+            _ref(f"{sub}.dot.id", dot.get("id"), EFFECT_TEMPLATES)
+            assert EFFECT_TEMPLATES[dot["id"]].get("category") == "dot", f"{sub}.dot.id: not a DoT effect"
+            _integer(f"{sub}.dot.duration", dot.get("duration"), 1)
+            assert dot.get("scaling") or "tick_damage" in dot, f"{sub}.dot: no tick damage formula"
+            for text in (special.get("action_text"), dot.get("log")):
+                assert str(text or "").strip(), f"{sub}: needs an action_text and a dot.log"
+            _ref(f"{sub}.school", special.get("school"), ("magical", "physical"))
         elif not pre_action:
             _ref(f"{path}.special_id", name, ("bite", "lightning_breath", "blocking_defence"))
         if "effect_id" in special or pre_action or name == "blocking_defence":
@@ -464,6 +474,7 @@ def scenario_malformed_content_diagnostics():
         else:
             raise AssertionError(f"{field}: accepted invalid declaration")
     discharge = PETS["capacitor_totem"]["specials"]["discharge"]
+    slash = PETS["ghoul"]["specials"]["virulent_slash"]
     for table, records, key, changes, field in (
         ("CLASSES", CLASSES, "mage", {"color": "invalid"}, "color"),
         ("CLASSES", CLASSES, "mage", {"description": " "}, "description"),
@@ -485,6 +496,13 @@ def scenario_malformed_content_diagnostics():
         ("ITEMS", ITEMS, "rage_crystal", {"passive": {"type": "resource_gain_multiplier", "resource": "rage"}},
          "passive[0].multiplier"),
         ("PETS", PETS, "imp", {"behavior_id": "missing"}, "behavior_id"),
+        *(("PETS", PETS, "ghoul", {"specials": {"virulent_slash": {**slash, **change}}},
+           f"specials.virulent_slash{field}")
+          for change, field in (
+              ({"dot": {**slash["dot"], "id": "stunned"}}, ".dot.id"), ({"dot": {**slash["dot"], "duration": 0}}, ".dot.duration"),
+              ({"dot": {**slash["dot"], "scaling": {}}}, ".dot"), ({"school": "chaos"}, ".school"),
+              ({"action_text": " "}, ""),
+          )),
         ("PETS", PETS, "imp", {"behavior_id": "charge_special", "behavior": "charge_special"}, "behavior_id"),
         *(("PETS", PETS, "capacitor_totem", {"specials": {"discharge": {**discharge, **change}}},
            f"specials.discharge{field}")

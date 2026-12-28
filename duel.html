@@ -2655,7 +2655,7 @@
             <h4>Dragon Roar</h4>
             <p><span class="stat">Cost: 10 Rage</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 25</span></p>
             <p><span class="stat">Command: <span class="kbd">dragon_roar</span></span></p>
-            <p>Roar ferociously to hit all enemies for [Attack (0.8x) + d6] Physical damage. Dragon Roar skips the accuracy roll, but Earth Shock and Typhoon can still force a miss. On hit, it always critically strikes, ignores Armor, and applies a 4-turn physical bleed, dealing [Attack (0.4x) + d2] Physical damage each turn. It still respects blink-like untargetability. As AoE, it can reveal stealth and destroys Imps when it deals damage.</p>
+            <p>Roar ferociously to hit all enemies for [Attack (0.8x) + d6] Physical damage. Dragon Roar skips the accuracy roll, but Typhoon can still force a miss. On hit, it always critically strikes, ignores Armor, and applies a 4-turn physical bleed, dealing [Attack (0.4x) + d2] Physical damage each turn. It still respects blink-like untargetability. As AoE, it can reveal stealth and destroys Imps when it deals damage.</p>
           </div>
 
 
@@ -3266,7 +3266,7 @@
             <h4>Earth Shock</h4>
             <p><span class="stat">Cost: 5 Mana</span> | <span class="stat">Type: Nature</span> | <span class="stat">Cooldown: 5</span></p>
             <p><span class="stat">Command: <span class="kbd">earth_shock</span></span></p>
-            <p>Deals [Intellect (0.4x) + d4] Nature damage. On hit, enemy's attacks next turn will miss, and has a 30% chance to grant <span class="stat">Lava Surge</span> (empowers Lava Lash).</p>
+            <p>Deals [Intellect (0.4x) + d4] Nature damage. On hit, the enemy's single-target attacks, spells and crowd control next turn will miss, and has a 30% chance to grant <span class="stat">Lava Surge</span> (empowers Lava Lash).</p>
           </div>
           <div class="doc-item">
             <h4>Flame Shock</h4>
@@ -3379,7 +3379,8 @@
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 10</span></p>
             <p><span class="stat">Command: <span class="kbd">raise_dead</span></span></p>
             <p><span class="stat">HP: 25</span> | <span class="stat">Attack: 4</span> | <span class="stat">Intellect: 0</span> | <span class="stat">Defence: 4</span></p>
-            <p>Summons a Ghoul that fights until it dies. It melees each turn for [Attack (1.0x) + d4] Physical damage. Cannot be cast while your Ghoul or Monstrosity is alive.</p>
+            <p>Summons a Ghoul that fights until it dies. It melees each turn for [Attack (1.0x) + d4] Physical damage, with a 30% chance to use Virulent Slash instead, which deals no damage but infects the target with Virulent Plague. Cannot be cast while your Ghoul or Monstrosity is alive.</p>
+            <p><span class="stat">Virulent Plague:</span> [Attack (0.1x) + d2] Shadow damage per turn for 4 turns, using your own Attack.</p>
           </div>
           <div class="doc-item">
             <h4>Dark Transformation</h4>
@@ -3392,19 +3393,19 @@
             <h4>Apocalypse</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Type: Shadow</span> | <span class="stat">Cooldown: 15</span></p>
             <p><span class="stat">Command: <span class="kbd">apocalypse</span></span></p>
-            <p>Deals [Attack (0.3x) + d6] Shadow damage and bursts Frost Fever and Blood Plague on the target, dealing all their remaining damage at once. Generates Runic Power equal to all the damage dealt.</p>
+            <p>Deals [Attack (0.3x) + d6] Shadow damage and bursts Frost Fever, Blood Plague and Virulent Plague on the target, dealing all their remaining damage at once. Generates Runic Power equal to all the damage dealt.</p>
           </div>
           <div class="doc-item">
             <h4>Death Coil</h4>
-            <p><span class="stat">Cost: 20 Runic Power</span> | <span class="stat">Type: Shadow</span> | <span class="stat">Cooldown: 0</span></p>
+            <p><span class="stat">Cost: 15 Runic Power</span> | <span class="stat">Type: Shadow</span> | <span class="stat">Cooldown: 0</span></p>
             <p><span class="stat">Command: <span class="kbd">death_coil</span></span></p>
             <p>Deals [Attack (0.7x) + d4] Shadow damage.</p>
           </div>
           <div class="doc-item">
             <h4>Death Strike</h4>
-            <p><span class="stat">Cost: 23 Runic Power</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 4</span></p>
+            <p><span class="stat">Cost: 5 Runic Power</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 4</span></p>
             <p><span class="stat">Command: <span class="kbd">death_strike</span></span></p>
-            <p>Deals [Attack (0.5x) + d6] Physical damage and heals you for 40% of the HP you lost in the last 2 turns. The current turn does not count.</p>
+            <p>Deals [Attack (0.5x) + d6] Physical damage and heals you for 60% of the HP you lost in the last 2 turns. The current turn does not count.</p>
           </div>
           <div class="doc-item">
             <h4>Summon Gargoyle</h4>
@@ -3430,6 +3431,12 @@
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 30</span></p>
             <p><span class="stat">Command: <span class="kbd">lichborne</span></span></p>
             <p>Become Undead and immune to fear for 2 turns. Can be used while feared, which ends the fear. At the end of each turn, heals you for half of the damage you dealt to the HP of the enemy, their pets and totems. Damage from your own pets does not count.</p>
+          </div>
+          <div class="doc-item">
+            <h4>Empower Rune Weapon</h4>
+            <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 15</span></p>
+            <p><span class="stat">Command: <span class="kbd">empower_rune_weapon</span></span></p>
+            <p>Generates 20 Runic Power and forces your pets to use their special this turn: Virulent Slash for the Ghoul, Monstrous Blow for the Monstrosity. Can be cast without a pet. Also works on a Hunter companion called with Dark Simulacrum.</p>
           </div>
         </div>
 
@@ -3573,7 +3580,8 @@
       }
       // These log labels are effects or passives outside the ability registry.
       logAbilities.push(["Fury of Azzinoth", "azzinoth"], ["Wildfire Burn", "hunter"],
-        ["Ancestral Knowledge", "shaman"], ["Frost Fever", "death_knight"], ["Blood Plague", "death_knight"]);
+        ["Ancestral Knowledge", "shaman"], ["Frost Fever", "death_knight"], ["Blood Plague", "death_knight"],
+        ["Virulent Plague", "death_knight"]);
       const classNames = [...classIdsByName.keys()].sort((a, b) => b.length - a.length);
       const classPattern = new RegExp(`\\b(?:${classNames.map(escapeRegExp).join("|")})\\b`, "g");
       const abilityPatterns = logAbilities.map(([ability, id]) => {
@@ -3789,7 +3797,7 @@
         "Defensive": ["Die by the Sword", "Ignore Pain", "Ice Barrier", "Vanish", "Cloak of Shadows", "Evasion", "Prowl", "Frenzied Regeneration", "Barkskin", "Dark Pact", "Shield of Vengeance", "Power Word: Shield", "Pain Suppression", "Mindgames", "Aspect of the Turtle", "Ancestral Guidance", "Spirit Link Totem", "Icebound Fortitude", "Lichborne"],
         "Mobility": ["Blink", "Demonic Gateway", "Demonic Circle: Teleport", "Disengage"],
         "Healing": ["Wild Growth", "Regrowth", "Victory Rush", "Healthstone", "Drain Life", "Holy Light", "Lay on Hands", "Vampiric Touch", "Devouring Plague", "Penance", "Flash Heal", "Healing Stream", "Spirit Link Totem", "Kill Command", "Death Strike", "Sacrificial Pact", "Lichborne"],
-        "Utility": ["Thistle Tea", "Innervate", "Demonic Circle", "Mass Dispel", "Flare", "Astral Shift", "Mana Tide Totem", "Kill Command", "Dark Simulacrum"],
+        "Utility": ["Thistle Tea", "Innervate", "Demonic Circle", "Mass Dispel", "Flare", "Astral Shift", "Mana Tide Totem", "Kill Command", "Dark Simulacrum", "Empower Rune Weapon"],
         "Summon": ["Summon Imp", "Shadowfiend", "Frostsaber", "Emerald Serpent", "Barrens Boar", "Mana Tide Totem", "Capacitor Totem", "Spirit Link Totem", "Raise Dead", "Dark Transformation", "Summon Gargoyle"],
         "Empowerment": ["Avenging Wrath"],
       };
@@ -5826,7 +5834,7 @@
               const text = p.textContent.trim();
               if (text) descParts.push(text);
               // A line of its own for a disease is also the disease's tooltip.
-              const [, effect, rest] = text.match(/^(Frost Fever|Blood Plague): (.+)$/s) || [];
+              const [, effect, rest] = text.match(/^(Frost Fever|Blood Plague|Virulent Plague): (.+)$/s) || [];
               if (effect) abilityTipData[effect] = { meta: "", desc: rest };
             }
           });
