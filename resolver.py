@@ -2262,8 +2262,7 @@ def resolve_end_of_turn_stage(
 
     for sid in sids:
         ps = match.state[sid]
-        if (ps.build.class_id or "").strip().lower() != "shaman":
-            continue
+        # The buff can be stolen, so it shields whoever has it. The passive is the Shaman's alone.
         if has_effect(ps, "ancestral_guidance"):
             guidance_absorb = int(base_damage(modify_stat(ps, "int", ps.stats.get("int", 0)), 0.3, roll("d4", rng)))
             if guidance_absorb > 0:
@@ -2279,7 +2278,7 @@ def resolve_end_of_turn_stage(
                     f"{resource_cue(ps, 'ancestral_guidance_shield')} from Ancestral Guidance."
                     + status_cue(ps, "ancestral_guidance_shield")
                 )
-        if absorb_total(ps) > 0:
+        if ps.build.class_id == "shaman" and absorb_total(ps) > 0:
             current_int = max(0, int(ps.stats.get("int", 0) or 0))
             heal_value = int(ps.res.hp_max * 0.03)
             if heal_value > 0 and not has_flag(ps, "cycloned"):

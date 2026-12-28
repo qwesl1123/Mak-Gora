@@ -983,6 +983,29 @@ def scenario_stolen_hp_limits_follow_the_fight() -> None:
                 assert not effects.has_effect(knight, steal)
 
 
+def scenario_stolen_ancestral_guidance_shields_the_thief() -> None:
+    """The shield comes with the buff, for whoever has it. Ancestral Knowledge stays with the Shaman."""
+    steal, guidance = "dark_simulacrum", "ancestral_guidance"
+    with _fixed_rolls():
+        for seat in SEATS:
+            match, knight, shaman, turn = _duel(seat, "shaman")
+            me, them = _names(knight, shaman)
+            for player in (knight, shaman):
+                player.stats["int"], player.res.hp = 10, 300
+            # 0.3 x 10 + 2 for the Shaman, whose passive heals 3% of 500 HP and adds Intellect.
+            lines = turn(steal, guidance)
+            assert effects.absorb_total(shaman) == 5 and effects.absorb_total(knight) == 0
+            assert f"{them} gains 5 absorb from Ancestral Guidance." in lines, lines
+            assert (shaman.res.hp, shaman.stats["int"]) == (315, 11)
+            for number in range(1, 5):
+                lines = turn(steal if number == 1 else PASS)
+                gained = f"{me} gains 5 absorb from Ancestral Guidance." in lines
+                assert gained == (number < 4), (number, lines)
+                assert effects.absorb_total(knight) == (5 if number < 4 else 0), number
+                assert not any(line.startswith(me) and "Ancestral Knowledge" in line for line in lines), lines
+            assert (knight.res.hp, knight.stats["int"]) == (300, 10)
+
+
 def scenario_every_ability_can_be_stolen() -> None:
     """Steal and cast each ability that isn't ruled out, new ones included, without what only its class has."""
     steal = "dark_simulacrum"
