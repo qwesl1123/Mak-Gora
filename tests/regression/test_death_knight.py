@@ -1,4 +1,4 @@
-"""The Death Knight: thirteen abilities, two diseases, three pets and how they meet the rest of the game."""
+"""The Death Knight: fifteen abilities, three diseases, three pets and how they meet the rest of the game."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -38,12 +38,13 @@ TABLE = {
     "raise_dead": (0, 10, None, None, None, None),
     "dark_transformation": (10, 15, None, None, None, None),
     "apocalypse": (0, 15, "magical", "shadow", 0.3, "d6"),
-    "death_coil": (20, 0, "magical", "shadow", 0.7, "d4"),
-    "death_strike": (23, 4, "physical", None, 0.5, "d6"),
+    "death_coil": (15, 0, "magical", "shadow", 0.7, "d4"),
+    "death_strike": (5, 4, "physical", None, 0.5, "d6"),
     "summon_gargoyle": (60, 40, None, None, None, None),
     "sacrificial_pact": (0, 15, "magical", "shadow", 0.7, "d4"),
     "dark_simulacrum": (10, 30, None, None, None, None),
     "lichborne": (0, 30, None, None, None, None),
+    "empower_rune_weapon": (0, 15, None, None, None, None),
 }
 NEEDS_GHOUL = ("dark_transformation", "sacrificial_pact")
 # With 11 Attack, no Defense and every die showing 2.
@@ -60,6 +61,7 @@ def _fixed_rolls(*, chance: int = 100):
         patch.object(PET_AI, "roll", lambda _die, _rng: 2),
         patch.object(resolver, "hit_chance", lambda *_: chance),
         patch.object(PET_AI, "hit_chance", lambda *_: chance),
+        patch.dict(PETS["ghoul"], special_chance=-1),
         patch.dict(PETS["monstrosity"], special_chance=-1),
     ):
         yield
@@ -150,7 +152,7 @@ def scenario_death_knight_ability_table() -> None:
                     assert f"Deals {expected} {(subschool or school).title()} damage." in lines[0], lines
                     ticks = {"howling_blast": 3, "blood_boil": 4}.get(ability_id, 0)
                     assert hp - enemy.res.hp == expected + ticks, (ability_id, lines)
-                gain = {"howling_blast": 15, "blood_boil": 6, "apocalypse": 5}.get(ability_id, 0)
+                gain = {"howling_blast": 15, "blood_boil": 6, "apocalypse": 5, "empower_rune_weapon": 20}.get(ability_id, 0)
                 assert knight.res.runic_power == gain, (ability_id, knight.res.runic_power)
 
                 # The cooldown counts the way every other class's does.
@@ -540,6 +542,187 @@ def scenario_raise_dead_and_the_ghoul() -> None:
             assert [pet.template_id for pet in knight.pets.values()] == ["ghoul"]
 
 
+def scenario_virulent_slash_infects_without_damage() -> None:
+    """The Ghoul's special. The disease is the Death Knight's: 11 Attack * 0.1 + 2 is 3 a turn."""
+    slash = "Ghoul uses Virulent Slash. "
+    assert PETS["ghoul"]["special_chance"] == 0.30
+    with _fixed_rolls(), patch.dict(PETS["ghoul"], special_chance=1):
+        for seat in SEATS:
+            match, knight, enemy, turn = _duel(seat)
+            me, them = _names(knight, enemy)
+            _add_pet(knight, "ghoul", "ghoul")
+            tick = f"{them} suffers 3 Shadow damage from Virulent Plague."
+            for turns in range(1, 4):  # Each slash refreshes the one copy, and its first tick is at once.
+                assert turn(PASS) == [f"{me}'s {slash}Infects the enemy with Virulent Plague.", tick]
+                assert enemy.res.hp == 500 - 3 * turns
+                assert [fx["duration"] for fx in enemy.effects if fx["id"] == "virulent_plague"] == [3]
+            row, = effects.build_effect_panel_payload(enemy)["debuffs_disease"]
+            assert (row["name"], row["duration"], row["description"]) == (
+                "Virulent Plague", 3, "Deals Shadow damage each turn. Can't be removed by Mass Dispel."), row
+            assert match.combat_totals[knight.sid]["damage"] == 9, "the ticks are the owner's damage"
+            assert knight.damage_dealt_this_turn == 0
+            knight.pets.clear()
+            assert [turn(PASS) for _ in range(4)] == [[tick]] * 3 + [[]], "four ticks in all"
+
+            # Like the other diseases, it heals through Lichborne and flips under Mindgames.
+            _, knight, enemy, turn = _duel(seat)
+            _add_pet(knight, "ghoul", "ghoul")
+            knight.res.hp = enemy.res.hp = 100
+            assert any("1 HP" in line and "Lichborne" in line for line in turn("lichborne")) and knight.res.hp == 101
+            effects.apply_effect_by_id(knight, "mindgames", overrides={"duration": 1, "source_sid": enemy.sid})
+            turn(PASS)
+            assert enemy.res.hp == 100
+
+            # The owner's damage bonus counts, as for a disease they cast themselves.
+            _, knight, enemy, turn = _duel(seat, items={"armor": "challengers_chestplate"})
+            knight.stats["atk"] = 80
+            _add_pet(knight, "ghoul", "ghoul")
+            turn(PASS)
+            assert effects.challenger_resource_stance_mode(knight) == "might"
+            multiplier = effects.damage_multiplier_from_passives(knight)
+            assert multiplier > 1 and effects.get_effect(enemy, "virulent_plague")["tick_damage"] == int(10 * multiplier)
+
+            # Dodges and magic immunity stop it. Physical immunity doesn't, because there is no damage to stop.
+            for class_id, guard, result in (
+                ("mage", "blink", "Miss"), ("rogue", "evasion", "Miss"), ("rogue", "stealth", "Miss"),
+                ("rogue", "cloak_of_shadows", "Immune!"), ("paladin", "divine_shield", "immune!"), ("mage", "cyclone", ""),
+                ("warrior", "die_by_sword", "Infects the enemy"),
+            ):
+                _, knight, enemy, turn = _duel(seat, class_id)
+                _add_pet(knight, "ghoul", "ghoul")
+                effects.apply_effect_by_id(enemy, guard, overrides={"duration": 2})
+                line, *_ = [line for line in turn(PASS) if slash in line]
+                assert result in line, (guard, line)
+                assert effects.has_effect(enemy, "virulent_plague") == (guard == "die_by_sword"), (guard, line)
+            with patch.object(PET_AI, "hit_chance", lambda *_: 0):
+                _, knight, enemy, turn = _duel(seat)
+                me, _ = _names(knight, enemy)
+                _add_pet(knight, "ghoul", "ghoul")
+                assert turn(PASS) == [f"{me}'s {slash}Miss!"] and not enemy.effects
+
+            # A guarding boar takes it.
+            _, knight, enemy, turn = _duel(seat, "hunter")
+            me, them = _names(knight, enemy)
+            _add_pet(knight, "ghoul", "ghoul")
+            boar = _guard_with_boar(enemy)
+            boar.stats["def"], boar.action_consumed = 0, True
+            assert f"{me}'s {slash}Infects {them}'s Barrens Boar with Virulent Plague." in turn(PASS)
+            assert boar.hp == 497 and effects.has_effect(boar, "virulent_plague") and enemy.res.hp == 500
+
+            # Apocalypse bursts it with the others, or by itself. Cloak of Shadows removes it, Mass Dispel doesn't.
+            for others in (True, False):
+                _, knight, enemy, turn = _duel(seat, power=0)
+                _, them = _names(knight, enemy)
+                if others:
+                    _infect(knight, enemy)
+                effects.apply_effect_by_id(enemy, "virulent_plague", overrides={
+                    "duration": 3, "tick_damage": 3, "source_sid": knight.sid})
+                line, = turn("apocalypse")
+                assert ", bursting the diseases on the enemy!" in line, line
+                assert line.endswith(
+                    f"Frost Fever, Blood Plague, Virulent Plague breaks out on {them} for 12 Frost damage and "
+                    "20 Shadow damage and 9 Shadow damage!" if others else
+                    f"Virulent Plague breaks out on {them} for 9 Shadow damage!"), line
+                assert knight.res.runic_power == 5 + 9 + 32 * others and not enemy.effects
+            for class_id, ability_id, stays in (("rogue", "cloak", False), ("priest", "mass_dispel", True)):
+                match, knight, enemy, _ = _duel(seat, class_id)
+                sick = knight if stays else enemy
+                effects.apply_effect_by_id(sick, "virulent_plague", overrides={
+                    "duration": 3, "tick_damage": 3, "source_sid": knight.sid})
+                submit_turn(match, *(PASS, ability_id)[::seat])
+                assert effects.has_effect(sick, "virulent_plague") == stays, ability_id
+
+
+def scenario_empower_rune_weapon_forces_every_pet() -> None:
+    empower, steal = "empower_rune_weapon", "dark_simulacrum"
+    with (  # No pet picks its special by itself here.
+        _fixed_rolls(),
+        patch.dict(PETS["frostsaber"], special_chance=-1),
+        patch.dict(PETS["emerald_serpent"], special_chance=-1),
+        patch.dict(PETS["barrens_boar"], special_chance=-1),
+    ):
+        for seat in SEATS:
+            cast = "uses their bare hands to cast Empower Rune Weapon."
+            for pets, special in (
+                ((), None), (("gargoyle",), None), (("ghoul",), "Ghoul uses Virulent Slash. Infects the enemy"),
+                (("monstrosity",), "Monstrosity uses Monstrous Blow for 14 "),
+                (("ghoul", "gargoyle"), "Ghoul uses Virulent Slash. Infects the enemy"),
+            ):
+                match, knight, enemy, turn = _duel(seat, power=7)
+                me, _ = _names(knight, enemy)
+                for pet in pets:
+                    _add_pet(knight, pet, pet)
+                assert resolver.action_submission_error(knight, enemy, empower) is None
+                lines = turn(empower)
+                assert lines[0] == f"{me} {cast} Generates 20 runic power." and knight.res.runic_power == 27, lines
+                assert [res["runic_power"] for _, res, _ in _bar_cues(match, knight.sid, "you")] == [27]
+                assert ("uses " in "".join(lines[1:])) == bool(special), lines
+                assert special is None or sum(special in line for line in lines) == 1, lines
+                assert "gargoyle" not in pets or any("casts Gargoyle Strike" in line for line in lines), lines
+                # The command counts for one turn only.
+                assert knight.pending_pet_command is None
+                assert not any("Virulent Slash" in line or "Monstrous Blow" in line for line in turn(PASS))
+
+            # The gain stops at the maximum, and Challenger's Chestplate raises it.
+            for power, items, after in ((90, None, 100), (100, None, 100), (0, {"armor": "challengers_chestplate"}, 26)):
+                _, knight, enemy, turn = _duel(seat, items=items, power=power)
+                line = turn(empower)[0]
+                gained = after - power
+                assert knight.res.runic_power == after, (power, knight.res.runic_power)
+                assert line.endswith(f"Generates {gained} runic power." if gained else cast), line
+
+            # Crowd control on the Death Knight stops all of it. On the Ghoul it only stops the Ghoul.
+            _, knight, enemy, turn = _duel(seat, "paladin", power=0)
+            _add_pet(knight, "ghoul", "ghoul")
+            lines = turn(empower, "hammer_of_justice")
+            assert any("tries to use Empower Rune Weapon but is stunned" in line for line in lines), lines
+            assert any("Ghoul melees the target" in line for line in lines), lines
+            assert knight.res.runic_power == 0 and not knight.cooldowns
+            _, knight, enemy, turn = _duel(seat, power=0)
+            _add_pet(knight, "ghoul", "ghoul")
+            effects.apply_effect_by_id(knight.pets["ghoul"], "stunned", overrides={"duration": 1})
+            assert any("Ghoul is stunned and cannot act." in line for line in turn(empower))
+            assert knight.res.runic_power == 20 and not enemy.effects
+
+            # A companion stolen from a Hunter obeys as well, next to the Ghoul.
+            for call, name, special in (
+                ("call_saber", "Frostsaber", "Frostsaber bites the target for 14 Physical damage."),
+                ("call_serpent", "Emerald Serpent", "Emerald Serpent breathes lightning for 17 Nature damage."),
+                ("call_boar", "Barrens Boar", "Barrens Boar braces to intercept attacks."),
+            ):
+                match, knight, enemy, turn = _duel(seat, "hunter")
+                me, _ = _names(knight, enemy)
+                turn(steal, call)
+                enemy.pets.clear()
+                turn("raise_dead")
+                assert any(line.startswith(f"{me} uses their bare hands to cast ") for line in turn(steal))
+                assert sorted(pet.name for pet in knight.pets.values()) == sorted(("Ghoul", name))
+                companion = next(pet for pet in knight.pets.values() if pet.name == name)
+                hp, companion_hp = knight.res.hp, companion.hp
+                lines = turn(empower, "arcane_shot")
+                assert sum(f"{me}'s {special}" == line for line in lines) == 1, lines
+                assert sum(f"{me}'s Ghoul uses Virulent Slash. Infects the enemy" in line for line in lines) == 1, lines
+                # The boar guards before the Hunter's shot lands, and then has no action left.
+                assert (companion.hp < companion_hp) == (call == "call_boar"), (call, lines)
+                assert call != "call_boar" or knight.res.hp == hp, lines
+                assert not any(f"{name} melees" in line for line in lines), lines
+                assert not any(special in line for line in turn(PASS)), call
+                # Without the resource for it, the companion attacks as usual. The Ghoul needs none.
+                companion.mp = companion.energy = companion.rage = 0
+                _ready(knight, empower)
+                lines = turn(empower)
+                assert any(f"{name} melees the target" in line for line in lines), lines
+                assert any("Ghoul uses Virulent Slash" in line for line in lines), lines
+
+            # In a mirror match the stolen cast gives the thief the Runic Power and commands the thief's pets.
+            _, knight, enemy, turn = _duel(seat, "death_knight", power=10)
+            _add_pet(knight, "ghoul", "ghoul")
+            turn(steal, empower)
+            assert knight.res.runic_power == 0
+            assert any("Ghoul uses Virulent Slash" in line for line in turn(steal)) and knight.res.runic_power == 20
+            assert not knight.cooldowns.get(empower)
+
+
 def scenario_dark_transformation_and_monstrous_blow() -> None:
     with _fixed_rolls():
         for seat in SEATS:
@@ -621,9 +804,9 @@ def scenario_death_strike_heals_from_the_last_two_turns() -> None:
                 assert hp == 460
                 lines = turn("death_strike", third)
                 line, = [line for line in lines if "Heals" in line]
-                assert "Heals 16 HP" in line and "Critical heal" not in line, lines
-                assert knight.res.hp == hp + 16 - (20 if third != PASS else 0), lines
-                assert match.combat_totals[knight.sid]["healing"] == 16
+                assert "Heals 24 HP" in line and "Critical heal" not in line, lines
+                assert knight.res.hp == hp + 24 - (20 if third != PASS else 0), lines
+                assert match.combat_totals[knight.sid]["healing"] == 24
                 events = [event for *_, event in _bar_cues(match, knight.sid, "you", events=True) if event]
                 heal, = [event for event in events if event.get("source") == "death_strike"]
                 assert not heal.get("critical"), heal
@@ -641,11 +824,11 @@ def scenario_death_strike_heals_from_the_last_two_turns() -> None:
                     effects.apply_effect_by_id(enemy, "blink")
                 hp = knight.res.hp
                 lines = turn("death_strike")
-                assert knight.res.hp - hp == (20 if case == "shield" else 0), (case, lines)
-                assert not knight.cooldowns.get("runic_strike") and knight.res.runic_power == 77
+                assert knight.res.hp - hp == (30 if case == "shield" else 0), (case, lines)
+                assert not knight.cooldowns.get("runic_strike") and knight.res.runic_power == 95
 
             # It heals from wherever the HP stands, so it can lift a fallen Death Knight.
-            for dealt, left in ((20, 11), (30, 1)):
+            for dealt, left in ((20, 19), (30, 9)):
                 match, knight, enemy, turn = _duel(seat)
                 knight.res.hp, knight.last_two_turns_damage = 15, (20, 20)
                 with patch.dict(blow, flat_damage=dealt):
@@ -818,8 +1001,8 @@ def scenario_dark_simulacrum_steals_one_cast() -> None:
                 assert "casts" not in button(match, knight) and knight.cooldowns[steal] and knight.res.runic_power == 90
 
             # In a mirror match the stolen Death Coil is free, next to the Death Knight's own.
-            _, knight, enemy, turn = _duel(seat, "death_knight", power=30)
-            enemy.res.runic_power = 20
+            _, knight, enemy, turn = _duel(seat, "death_knight", power=25)
+            enemy.res.runic_power = 15
             turn(steal, "death_coil")
             turn("death_coil")
             assert knight.res.runic_power == 0 and effects.has_effect(knight, steal)
@@ -835,9 +1018,9 @@ def scenario_dark_simulacrum_steals_one_cast() -> None:
 
 
 def scenario_stolen_kill_command_works_as_for_a_hunter() -> None:
-    """It heals the Ghoul or Monstrosity, never the Gargoyle, and forces Monstrous Blow."""
+    """It heals the Ghoul or Monstrosity, never the Gargoyle, and forces their special."""
     steal = "dark_simulacrum"
-    with _fixed_rolls():  # The Monstrosity never picks Monstrous Blow by itself here.
+    with _fixed_rolls():  # No pet picks its special by itself here.
         for seat in SEATS:
             for transformed in (False, True):
                 for stolen, proc in (("kill_command", None), ("raptor_strike", "raptor_strike_proc")):
@@ -865,11 +1048,10 @@ def scenario_stolen_kill_command_works_as_for_a_hunter() -> None:
                     assert (pet.hp, gargoyle.hp) == (5 + healed, 5), lines
                     if healed:
                         assert f"Heals {pet.name} for 6 HP." in lines[0], lines
-                    assert any("uses Monstrous Blow" in line for line in lines) == transformed, lines
-                    if not transformed:
-                        assert any("Ghoul melees the target" in line for line in lines), lines
+                    special = "uses Monstrous Blow" if transformed else "uses Virulent Slash"
+                    assert sum(special in line for line in lines) == 1, lines
                     # The command counts for one turn only.
-                    assert not any("uses Monstrous Blow" in line for line in turn(PASS))
+                    assert not any(special in line for line in turn(PASS))
 
 
 def scenario_denied_pet_commands_do_nothing() -> None:
@@ -1129,8 +1311,8 @@ def scenario_death_knight_under_mindgames() -> None:
             enemy.res.hp = 300
             flip()
             lines = turn("death_strike")
-            assert (enemy.res.hp, knight.res.hp) == (307, 484), lines
-            assert any("16 Shadow damage" in line for line in lines), lines
+            assert (enemy.res.hp, knight.res.hp) == (307, 476), lines
+            assert any("24 Shadow damage" in line for line in lines), lines
             assert match.combat_totals[knight.sid]["healing"] == 0
 
 
@@ -1248,7 +1430,7 @@ def scenario_death_knight_against_dodges_stealth_and_cyclone() -> None:
                     assert (enemy.res.hp < 500) == lands, (guard, ability_id)
                     assert effects.has_effect(enemy, "blood_plague") == lands, (guard, ability_id)
                     assert not effects.has_effect(enemy, "stunned") and not effects.has_effect(enemy, "frost_fever")
-                    assert knight.res.runic_power == (77 if ability_id == "death_strike" else 100)
+                    assert knight.res.runic_power == (95 if ability_id == "death_strike" else 100)
                     assert knight.res.hp == 400
             # A Blood Boil that misses a blinked champion still hits their pet.
             _, knight, enemy, turn = _duel(seat, "hunter", power=0)
@@ -1305,6 +1487,7 @@ def scenario_death_knight_codex() -> None:
     plagues = {
         "Howling Blast": "Frost Fever: [Attack (0.1x) + d2] Frost damage per turn for 6 turns.",
         "Blood Boil": "Blood Plague: [Attack (0.2x) + d2] Shadow damage per turn for 6 turns.",
+        "Raise Dead": "Virulent Plague: [Attack (0.1x) + d2] Shadow damage per turn for 4 turns, using your own Attack.",
     }
     texts = {}
     for ability_id, (cost, cooldown, school, subschool, scale, _) in TABLE.items():
@@ -1329,7 +1512,7 @@ def scenario_death_knight_codex() -> None:
         assert texts[name][1] == line and line.split(":")[0] + "." in texts[name][0], texts[name]
     texts = {name: rows[0] for name, rows in texts.items()}
     assert texts["Asphyxiate"] == "Stuns the enemy for 2 turns with Shadow magic."
-    assert "heals you for 40% of the HP you lost in the last 2 turns. The current turn does not count." in texts["Death Strike"]
+    assert "heals you for 60% of the HP you lost in the last 2 turns. The current turn does not count." in texts["Death Strike"]
     assert "You can cast it once within the next 4 turns, for free" in texts["Dark Simulacrum"]
     assert texts["Icebound Fortitude"] == "Take 20% less damage and be immune to stuns for 3 turns."
     assert "heals you for half of the damage you dealt to the HP of the enemy, their pets and totems." in texts["Lichborne"]
@@ -1339,13 +1522,13 @@ def scenario_death_knight_codex() -> None:
         "Magical": {"Howling Blast", "Blood Boil", "Asphyxiate", "Apocalypse", "Death Coil", "Sacrificial Pact"},
         "Single Target": {"Howling Blast", "Runic Strike", "Asphyxiate", "Apocalypse", "Death Coil", "Death Strike"},
         "AoE": {"Blood Boil", "Sacrificial Pact"}, "Crowd Control": {"Asphyxiate"}, "Defensive": {"Icebound Fortitude", "Lichborne"},
-        "Utility": {"Dark Simulacrum"},
+        "Utility": {"Dark Simulacrum", "Empower Rune Weapon"},
         "Healing": {"Death Strike", "Sacrificial Pact", "Lichborne"}, "Summon": {"Raise Dead", "Dark Transformation", "Summon Gargoyle"},
     }
     table = html.split("const abilityIconCategories = {")[1].split("};")[0]
     for category, names in re.findall(r'"([^"]+)": \[([^\]]*)\]', table):
         assert set(re.findall(r'"([^"]+)"', names)) & set(cards) == icons.get(category, set()), category
-    for disease in ("Frost Fever", "Blood Plague"):
+    for disease in ("Frost Fever", "Blood Plague", "Virulent Plague"):
         assert f'["{disease}", "death_knight"]' in html
     for text in (
         "Also dispels your magical DoTs and diseases (does not remove physical bleeds/poisons).",

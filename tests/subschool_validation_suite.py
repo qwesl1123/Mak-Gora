@@ -108,6 +108,8 @@ def test_resolved_damage_schools() -> None:
         for name, profile in profiles.items():
             if "school" in profile or "subschool" in profile:
                 check(f"{key}.{name}", profile.get("school"), profile.get("subschool"))
+            if "dot" in profile:
+                check(f"{key}.{name}.dot", profile["dot"].get("school"), profile["dot"].get("subschool"))
 
     for key, passive in _iter_item_passives():
         if passive["type"] in ("void_blade", "lightning_blast", "periodic_global_damage") or "school" in passive:
@@ -410,6 +412,7 @@ def test_pet_magical_damage_carries_school_and_subschool() -> None:
         lambda *_args, **_kwargs: False,
         lambda *_args, **_kwargs: False,
         lambda *_args, **_kwargs: "Miss!",
+        lambda *_args: 0,
     )
     assert captured, "Imp firebolt should call into apply_damage"
     assert captured[0]["school"] == "magical"

@@ -904,6 +904,19 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "tags": ["dot"],
         "resolution_layer": "end_of_turn",
     },
+    "virulent_plague": {
+        "type": "dot",
+        "name": "Virulent Plague",
+        "duration": 4,
+        "category": "dot",
+        "school": "magical",
+        "subschool": "shadow",
+        "dispellable": True,
+        "dispel_kind": "disease",
+        "tick_damage": 1,
+        "tags": ["dot"],
+        "resolution_layer": "end_of_turn",
+    },
     "arcane_surge": {
         "type": "status",
         "name": "Arcane Surge",
@@ -919,7 +932,7 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "school": "magical",
         "subschool": "nature",
         "harmful": True,
-        "flags": {"forced_miss": True},
+        "flags": {"forced_miss_single_target": True},
         "category": "debuff",
         "resolution_layer": "action_selection_modifiers",
     },
@@ -1239,6 +1252,7 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Wildfire Burn": "Deals Fire damage each turn.",
     "Frost Fever": "Deals Frost damage each turn. Can't be removed by Mass Dispel.",
     "Blood Plague": "Deals Shadow damage each turn. Can't be removed by Mass Dispel.",
+    "Virulent Plague": "Deals Shadow damage each turn. Can't be removed by Mass Dispel.",
     "Ring of Ice": "Frozen and cannot act. Breaks on damage.",
     "Crusader's Might": "Next offensive ability deals {damage_mult}% more damage.",
     "Hot Streak": "Able to cast Pyroblast (if not on cooldown).",
@@ -1276,7 +1290,7 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Avenging Wrath": "Increases outgoing damage by 20%. Also empowers Crusader Strike and Judgment.",
     "Power Word: Shield": "Absorb shield (can be dispelled).",
     "Clarity of Mind": "Next Flash Heal or Penance increased by 40%.",
-    "Earth Shock": "Outgoing attacks will miss.",
+    "Earth Shock": "Single-target attacks, spells and crowd control on the enemy will miss.",
     "Flame Dance": "Next Fire spell’s damage increased by 50%.",
     "Frost Shock": "Frozen and cannot act. Breaks on damage.",
     "Lava Surge": "Lava Lash empowered.",
@@ -2187,6 +2201,17 @@ def harmful_effect_block(
         return "Target is stealthed — no valid target. Miss!"
     if has_flag(recipient, "immune_magic") and is_magical_harmful_effect(effect):
         return "Immune!"
+    return None
+
+
+def forced_single_target_miss_log(attacker) -> Optional[str]:
+    """Return why a hostile single-target cast or attack by ``attacker`` misses, or ``None``.
+
+    The caller checks that it is one. Area attacks and everything else go through.
+    """
+    for effect in attacker.effects:
+        if (effect.get("flags") or {}).get("forced_miss_single_target"):
+            return f"Miss because of {effect['name']}!"
     return None
 
 

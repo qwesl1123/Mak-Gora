@@ -469,7 +469,7 @@ When a resource gain is logged, the log must use the actual amount returned by `
 
 Every gain needs a cue in the log text, or its bar moves only after the whole turn has played:
 
-* A gain set in ability data (`resource_gain`, `resource_gain_on_dealt`, `on_hit_resource_gains`) has one already. It needs no words of its own, because its bar moves with the number of the hit.
+* A gain set in ability data (`resource_gain`, `resource_gain_on_dealt`, `on_hit_resource_gains`) has one already. It needs no words of its own, because its bar moves with the number of the hit. A flat `resource_gain` on an ability without damage gets its own sentence.
 * New code that grants a resource puts `resource_cue(player, rage=gained)` on the text of what caused it, with the returned amount.
 * A flat gain moves its bar once, with the first hit. A gain from damage is still one grant, but each hit shows its own part, extra strikes and pets hit by an area attack included. `reserve_gain_cues()` keeps a place at each number and `fill_gain_cues()` splits the granted amount over them. Log those lines only after the grant.
 * Only the small mana and energy refill at the end of a turn has no cue.
@@ -804,6 +804,8 @@ A `transform_pet` action names the source template (`from`), destination (`to`) 
 A `sacrifice_pet` cast uses up the caster's living pet from `templates`, as its price. It heals the caster for the HP the pet had left and grants `resource_gain` for the HP actually healed, before anything can stop the hit. `log` replaces the full stop after the ability name and fills `{pet}`. The heal never crits, and Mindgames turns it into self-damage without a gain.
 
 A pet special with an `attack` profile supplies stat, scaling, die and school to the normal attack path. Its `action_text` belongs on the special.
+A special with a `dot` profile replaces the attack with a strike of its `school` that deals no damage and puts the DoT on whoever it lands on. The DoT is the owner's: it uses their Attack, damage modifiers and Mindgames, and its `log` fills `{target}`.
+A `pet_command` reaches every pet of its caster, not only the companion, and the pet phase clears it. Costs, crowd control and pets without a special still apply.
 
 Pets and totems are gameplay entities, but they do not automatically inherit all player item passives.
 
@@ -833,7 +835,9 @@ Look up a guarding pet only with `effects.single_target_redirect_pet()`. A guard
 
 An action on the caster's own pets (`summon_pet_id` or `pet_heal`) resolves before the enemy's attack, whoever is player 1, because it can end a guard, start one or add a pet for an area attack to hit.
 
-Pets other than totems obey effects that stop or spoil an attack, such as crowd control and `forced_miss`, like champions do.
+Pets other than totems obey effects that stop or spoil an attack, such as crowd control, `forced_miss` and `forced_miss_single_target`, like champions do.
+
+The `forced_miss` flag, such as Typhoon's, spoils every cast with damage. `forced_miss_single_target`, such as Earth Shock's, spoils every harmful single-target cast, crowd control and pure DoTs included, and lets area attacks through. It also counts in same-turn control prediction, and its miss names the effect.
 
 Queued proc damage must resolve against the actual final target at application time, not the originally assumed target.
 

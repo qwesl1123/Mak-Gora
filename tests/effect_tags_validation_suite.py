@@ -47,6 +47,7 @@ PHASE_A_EXPECTED_TAGS: Dict[str, Set[str]] = {
     "wildfire_burn": {"dot"},
     "frost_fever": {"dot"},
     "blood_plague": {"dot"},
+    "virulent_plague": {"dot"},
     "regrowth": {"hot"},
     "frenzied_regeneration": {"hot"},
     "hot_streak": {"proc"},
@@ -119,6 +120,7 @@ PHASE_C_EXPECTED_RESOLUTION_LAYERS: Dict[str, str] = {
     "wildfire_burn": "end_of_turn",
     "frost_fever": "end_of_turn",
     "blood_plague": "end_of_turn",
+    "virulent_plague": "end_of_turn",
     "regrowth": "end_of_turn",
     "frenzied_regeneration": "end_of_turn",
     "hot_streak": "action_selection_modifiers",
@@ -438,6 +440,8 @@ def _hostile_effects():
         for special_id, special in (pet.get("specials") or {}).items():
             if special.get("target") == "enemies":
                 yield f"PETS.{pet_id}.{special_id}", effects.build_effect(special["effect_id"])
+            if special.get("dot"):
+                yield f"PETS.{pet_id}.{special_id}", effects.build_effect(special["dot"]["id"])
 
 
 def test_effects_on_enemies_are_marked_harmful() -> None:

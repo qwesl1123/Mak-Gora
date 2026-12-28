@@ -13,9 +13,11 @@ from .effects import (
     has_flag,
     get_cant_act_reason,
     is_damage_immune,
+    apply_ability_dot,
     apply_effect_by_id,
     build_effect,
     effect_template,
+    forced_single_target_miss_log,
     has_effect,
     remove_effect,
     single_target_redirect_pet,
@@ -145,8 +147,10 @@ def _resolve_pet_targeting_and_hit(
     if has_flag(enemy, "evade_all") and can_evasion_force_miss(ability, True):
         match.log.append(_pet_log(owner_sid, pet, action_text, "Target evades the attack — Miss!"))
         return False
-    if has_flag(pet, "forced_miss"):
-        match.log.append(_pet_log(owner_sid, pet, action_text, "Miss!"))
+    # Every pet attack is a hostile single-target one.
+    forced_miss_log = forced_single_target_miss_log(pet) or ("Miss!" if has_flag(pet, "forced_miss") else None)
+    if forced_miss_log:
+        match.log.append(_pet_log(owner_sid, pet, action_text, forced_miss_log))
         return False
     accuracy = hit_chance(modify_stat(pet, "acc", _pet_stat(pet, "acc", 95)), modify_stat(enemy, "eva", enemy.stats.get("eva", 0)))
     if rng.randint(1, 100) > accuracy:
@@ -361,10 +365,10 @@ def trigger_pre_action_special(
         return False
     pet.special_charge = 0
 
+    # A command reaches every pet the owner has, so leave it for those that act
+    # in the pet phase, which clears it.
     if consume_action:
         pet.action_consumed = True
-    if forced_command == "special":
-        owner.pending_pet_command = None
     return True
 
 
@@ -384,6 +388,7 @@ def _run_imp_firebolt(
     can_evasion_force_miss,
     single_target_miss_active,
     single_target_miss_log,
+    owner_dot_tick,
 ):
     action_text = _template_action_text(pet, fallback="casts Firebolt")
     template = PETS.get(pet.template_id, {})
@@ -442,6 +447,7 @@ def _run_shadowfiend_melee_mana(
     can_evasion_force_miss,
     single_target_miss_active,
     single_target_miss_log,
+    owner_dot_tick,
 ):
     ability = _build_pet_attack_ability(school="physical")
     action_text = _template_action_text(pet, fallback="melees the target")
@@ -489,6 +495,7 @@ def _run_hunter_basic_plus_special(
     can_evasion_force_miss,
     single_target_miss_active,
     single_target_miss_log,
+    owner_dot_tick,
 ):
     template = PETS.get(pet.template_id, {})
     forced_command = owner.pending_pet_command
@@ -523,6 +530,7 @@ def _run_hunter_basic_plus_special(
                 can_evasion_force_miss,
                 single_target_miss_active,
                 single_target_miss_log,
+                owner_dot_tick,
             )
         use_special = False
 
@@ -577,6 +585,7 @@ def _run_mana_tide_totem_regen(
     can_evasion_force_miss,
     single_target_miss_active,
     single_target_miss_log,
+    owner_dot_tick,
 ):
     # Player resource gains must go through grant_player_resource so Challenger
     # Wrath's low-resource bonus applies and the log reflects the capped amount.
@@ -675,6 +684,7 @@ def _run_pet_special(
     can_evasion_force_miss,
     single_target_miss_active,
     single_target_miss_log,
+    owner_dot_tick,
 ):
     special = PETS.get(pet.template_id, {}).get("specials", {}).get(special_id, {})
     if attack := special.get("attack"):
@@ -686,6 +696,28 @@ def _run_pet_special(
             school=attack["school"], subschool=attack.get("subschool"), action_text=special["action_text"],
             label=attack.get("name", special_id.replace("_", " ").title()),
         )
+
+    if special.get("dot"):
+        # The strike deals no damage of its own, it only infects whoever it lands on.
+        action_text = special["action_text"]
+        if not _resolve_pet_targeting_and_hit(
+            owner=owner, enemy=enemy, pet=pet, owner_sid=owner_sid, action_text=action_text,
+            ability=_build_pet_attack_ability(school=special["school"]), rng=rng, match=match,
+            stealth_targeting=stealth_targeting, should_miss_due_to_stealth=should_miss_due_to_stealth,
+            untargetable_miss_log=untargetable_miss_log, can_evasion_force_miss=can_evasion_force_miss,
+            single_target_miss_active=single_target_miss_active, single_target_miss_log=single_target_miss_log,
+        ):
+            return
+        dot = special["dot"]
+        guard = single_target_redirect_pet(enemy)
+        recipient = guard or enemy
+        result_text = harmful_effect_block(enemy, build_effect(dot["id"]), recipient=recipient)
+        if not result_text:
+            apply_ability_dot(recipient, special, tick_damage=owner_dot_tick(owner_sid, dot), source_sid=owner_sid)
+            name = f"{participant_ref(enemy_sid)}'s {guard.name}" if guard else "the enemy"
+            result_text = dot["log"].replace("{target}", name) + status_cue(recipient, dot["id"])
+        match.log.append(_pet_log(owner_sid, pet, action_text, result_text))
+        return
 
     if special_id == "bite":
         return _run_pet_attack(
@@ -802,6 +834,7 @@ def run_pet_phase(
     can_evasion_force_miss,
     single_target_miss_active,
     single_target_miss_log,
+    owner_dot_tick,
 ):
     sids = list(match.players)
     # Pets act at the same time, so look once, before the first of them does. A
@@ -852,6 +885,7 @@ def run_pet_phase(
                 can_evasion_force_miss,
                 single_target_miss_active,
                 single_target_miss_log,
+                owner_dot_tick,
             )
             if pet_healing:
                 healing.append(pet_healing)

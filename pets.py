@@ -279,6 +279,24 @@ PETS = {
         "max_count": 1,
         "behavior_id": "hunter_basic_plus_special",
         "basic_attack": {"school": "physical", "stat": "atk", "scaling": 1.0, "dice": "d4", "action_text": "melees the target"},
+        "specials": {
+            "virulent_slash": {
+                "action_text": "uses Virulent Slash",
+                "school": "physical",
+                # The disease is the owner's, so it scales with their Attack.
+                "dot": {
+                    "id": "virulent_plague",
+                    "duration": 4,
+                    "school": "magical",
+                    "subschool": "shadow",
+                    "scaling": {"atk": 0.1},
+                    "dice": {"type": "d2", "power_on": "roll"},
+                    "log": "Infects {target} with Virulent Plague.",
+                },
+            }
+        },
+        "special_id": "virulent_slash",
+        "special_chance": 0.30,
         "display": {
             "war_council": True,
             "label": "Ghoul",

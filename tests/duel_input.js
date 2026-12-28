@@ -310,12 +310,14 @@ function testButtonStates() {
   check(tipMeta.textContent.includes("Cooldown: 30") && !tipDesc.textContent.includes("Stolen:"), "own tooltip");
   hideItemTip();
   // Diseases and abilities that bring a pet have their tooltips in the log. So has the pet itself.
-  appendLine("Mage(you) casts Summon Gargoyle. Frost Fever and Blood Plague. Gargoyle dies. Summon Imp. Call Barrens Boar. Imp dies.");
+  appendLine("Mage(you) casts Summon Gargoyle. Frost Fever, Blood Plague and Virulent Plague. Gargoyle dies. Summon Imp. Call Barrens Boar. Imp dies.");
   const named = kind => [...logDiv.lastElementChild.querySelectorAll(`[data-tip-${kind}]`)].map(el => el.textContent).join();
-  check(named("ability") === "Summon Gargoyle,Frost Fever,Blood Plague,Summon Imp,Call Barrens Boar" &&
+  check(named("ability") === "Summon Gargoyle,Frost Fever,Blood Plague,Virulent Plague,Summon Imp,Call Barrens Boar" &&
     named("pet") === "Gargoyle,Imp", "disease and summon tooltips");
   showAbilityTip("Frost Fever", "log-ability-death_knight", { clientX: 20, clientY: 20 });
   check(tipDesc.textContent === "[Attack (0.1x) + d2] Frost damage per turn for 6 turns.", "disease tooltip");
+  showAbilityTip("Virulent Plague", "log-ability-death_knight", { clientX: 20, clientY: 20 });
+  check(tipDesc.textContent === "[Attack (0.1x) + d2] Shadow damage per turn for 4 turns, using your own Attack.", "pet disease tooltip");
   hideItemTip();
   start("warlock");
   receive("duel_snapshot", fixture.circle);
