@@ -51,11 +51,13 @@ if __name__ == "__main__":
     target.res.hp = 10
     execute = SOCKETS.snapshot_for(match, warrior.sid)
     stolen = {}
-    for name, enemy, ability in (("fireball", "mage", "fireball"), ("hammer", "paladin", "hammer_of_justice")):
+    for name, enemy, ability in (("fireball", "mage", "fireball"), ("judgment", "paladin", "judgment")):
         match = make_match("death_knight", enemy)
         match.room_id = "death_knight"
         match.state[match.players[0]].res.runic_power = 100
         submit_turn(match, "dark_simulacrum", ability)
+        if name == "judgment":
+            submit_turn(match, "pass_turn", "hammer_of_justice")
         stolen[name] = SOCKETS.snapshot_for(match, match.players[0])
     match = make_match("warlock", "mage")
     match.room_id = "warlock"

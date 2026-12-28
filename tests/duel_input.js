@@ -268,10 +268,10 @@ function testButtonStates() {
     steal.disabled && steal.querySelector(".mg-cd").textContent === "25" && !steal.dataset.proc, "own cooldown after the stolen cast");
   sent.length = 0;
   start("death_knight");
-  receive("duel_snapshot", fixture.stolen.hammer);
-  checkTiles(fixture.stolen.hammer);
+  receive("duel_snapshot", fixture.stolen.judgment);
+  checkTiles(fixture.stolen.judgment);
   const held = tile("dark_simulacrum");
-  check(held.firstElementChild.textContent === "Hammer of Justice" && !held.dataset.proc &&
+  check(held.firstElementChild.textContent === "Judgment" && !held.dataset.proc &&
     held.classList.contains("is-unavailable") && !held.disabled, "stolen while stunned");
   start("warlock");
   receive("duel_snapshot", fixture.circle);

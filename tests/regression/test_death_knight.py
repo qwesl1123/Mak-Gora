@@ -600,15 +600,27 @@ def scenario_dark_simulacrum_steals_one_cast() -> None:
                 turn(PASS)
             assert effects.has_effect(knight, steal) and turn(PASS) == [] and not effects.has_effect(knight, steal)
 
-            # It even steals the stun that is cast on it. The stunned Death Knight
-            # gets no reminder, and a stolen cast that is denied is not lost.
+            # Crowd control cast on the same turn stops it like any other spell, at no cost.
+            for class_id, control, reason in (("paladin", "hammer_of_justice", "stunned"), ("warlock", "fear", "feared")):
+                _, knight, enemy, turn = _duel(seat, class_id)
+                me, them = _names(knight, enemy)
+                lines = turn(steal, control)
+                assert lines[0].startswith(f"{them} uses their bare hands to cast {ABILITIES[control]['name']}."), lines
+                assert lines[1] == f"{me} tries to use Dark Simulacrum but is {reason} and cannot act.", lines
+                assert not effects.has_effect(knight, steal) and knight.res.runic_power == 100 and not knight.cooldowns
+
+            # One that can't stop it is stolen. A stolen cast that is denied is not
+            # lost, and a stunned Death Knight gets no reminder.
             match, knight, enemy, turn = _duel(seat, "paladin")
             me, _ = _names(knight, enemy)
+            effects.apply_effect_by_id(knight, "icebound_fortitude")
             lines = turn(steal, "hammer_of_justice")
-            assert "stealing Hammer of Justice!" in lines[0] and f"{me} stole Hammer of Justice!" not in lines
+            assert "stealing Hammer of Justice!" in lines[0] and not effects.cannot_act(knight), lines
+            effects.remove_effect(knight, "icebound_fortitude")
+            effects.apply_effect_by_id(knight, "stunned", overrides={"duration": 1})
             assert button(match, knight) == {"usable": False, "casts": {"name": "Hammer of Justice", "class_id": "paladin"}}
-            while effects.cannot_act(knight):
-                assert any("tries to use Hammer of Justice but is stunned" in line for line in turn(steal))
+            lines = turn(steal)
+            assert any("tries to use Hammer of Justice but is stunned" in line for line in lines), lines
             assert effects.has_effect(knight, steal)
             turn(steal)
             assert effects.has_effect(enemy, "stunned") and not effects.has_effect(knight, steal)
@@ -721,6 +733,8 @@ def scenario_every_ability_can_be_stolen() -> None:
                 if "transform_pet" in ability or "sacrifice_pet" in ability:
                     _add_pet(caster, "ghoul", "ghoul")
                 if caster is enemy:
+                    if "control" in ability["tags"]:  # It can only be stolen by someone it can't stop.
+                        effects.apply_effect_by_id(knight, "divine_shield")
                     assert f"stealing {ability['name']}!" in "".join(turn(steal, ability_id)), ability_id
                     held = effects.get_effect(knight, steal)
                     knight.effects, enemy.effects = [held], []
@@ -766,7 +780,7 @@ def scenario_death_knight_opening_brings_the_gargoyle() -> None:
                 assert lines.count(strike) == 1 and hp - enemy.res.hp == 12, lines
                 assert (f"{me}'s Gargoyle dies." in lines) == (number == 4), lines
                 tags = [tag["label"] for row in SOCKETS.snapshot_for(match, knight.sid)["you_pets"] for tag in row["statuses"]]
-                assert tags == ([] if number == 4 else ["Gargoyle", f"{4 - number}T"])
+                assert tags == ([] if number == 4 else ["Gargoyle"])
             assert not knight.pets
             assert not any("Gargoyle Strike" in line for line in turn(PASS))
 

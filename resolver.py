@@ -4610,9 +4610,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         log_parts = [f"{participant_ref(actor_sid)} uses {weapon_name} to cast {ability['name']}."]
         extra_logs: list[Any] = []
 
-        # A steal goes first, so it even takes the crowd control aimed at its caster.
-        beats_incoming_cc = outgoing_immediate_cc[actor_sid] or ability.get("steals_ability")
-        incoming_cc_reason = None if beats_incoming_cc else incoming_immediate_cc[actor_sid]
+        incoming_cc_reason = None if outgoing_immediate_cc[actor_sid] else incoming_immediate_cc[actor_sid]
         denial = resolve_action_denial_stage(
             actor_sid,
             actor,
@@ -4769,7 +4767,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             not each.get("resolved") and "steals_ability" in each["ability"] for each in (ctx, other)
         )
         if steals or other_steals:
-            return steals and not other_steals
+            # A steal goes before the cast it copies, unless that cast stops it.
+            stopped = any(incoming_immediate_cc.values())
+            return (other_steals and not steals) if stopped else (steals and not other_steals)
         if immediate_context_applies_crowd_control(ctx):
             # Immediate crowd control is denied (or allowed) by the phase-start
             # prediction above, so it must also resolve against that state

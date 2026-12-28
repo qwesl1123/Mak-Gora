@@ -96,7 +96,7 @@ CLASSES = {
     "death_knight": {
         "name": "Death Knight",
         "color": "#C41E3A",
-        "description": "Undead champion who spreads diseases, gathers Runic Power, heals back recent wounds, and raises the dead to fight.",
+        "description": "Fallen champion forced to rise again. Drags enemies to the grave with diseases, gathers Runic Power, heals back recent wounds, and raises the dead to carry out their twisted deeds.",
         "doc_order": 100,
         "base_stats": {"atk": 11, "int": 4, "def": 8, "crit": 5, "acc": 92, "eva": 3, "spirit": 0},
         "resources": {"hp": 110, "mp": 0, "energy": 0, "rage": 0, "rage_max": 0, "runic_power": 0, "runic_power_max": 100},

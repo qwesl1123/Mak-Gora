@@ -786,7 +786,7 @@ Attached DoTs can supply `dot.log` on application and refresh. Use `{actor}` for
 
 An ability with `steals_ability` holds a copy of what the enemy casts this turn in the effect `effect_id`, except what is listed in `never`. `log` or `nothing_log` replaces the full stop after the ability name.
 
-* It resolves first, so crowd control cast on its user this turn doesn't stop it and can itself be stolen. A cast that is denied or refused can't be stolen, but the enemy's cast otherwise goes on as usual.
+* It resolves before the enemy's cast, but crowd control cast on its user this turn stops it like any other spell. A cast that is denied or refused can't be stolen, but the enemy's cast otherwise goes on as usual.
 * While the effect runs, the button and command cast the stolen ability. Submissions keep the button's ID. Ask `castable_ability()` for the ability behind it and never look the submitted ID up in `ABILITIES`.
 * `_STOLEN_ABILITY_DROPS` lists what only the original class can have, such as costs, forms and required procs. HP limits, pet requirements and pet commands stay, so a stolen Kill Command heals the thief's own pet and forces its special. Damage and healing use the thief's own stats.
 * `spends_effect` is the price of a stolen cast. It is used up when the cast is committed, also when it misses, and never when it is denied.

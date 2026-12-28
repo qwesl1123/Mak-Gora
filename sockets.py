@@ -571,8 +571,6 @@ def snapshot_for(match, viewer_sid):
                 })
         if pet.form_turns:
             statuses.append({"label": f"{pet.form_turns}T", "color": "#FFFFFF", "priority": 100})
-        elif pet.template_id != "shadowfiend" and pet.entity_type != "totem" and pet.duration is not None and pet.duration > 0:
-            statuses.append({"label": f"{int(pet.duration)}T", "color": "#FFFFFF", "priority": 100})
         return statuses
 
     def pet_primary_resource_for(pet):
