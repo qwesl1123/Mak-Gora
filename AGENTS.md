@@ -958,9 +958,13 @@ Keep combat entries as viewer-independent strings. Use
 for each participant, including in deferred logs, damage templates and
 `{actor}`/`{target}` substitutions. For pets, summons, totems and owned items
 attach the possessive to the owner's reference and keep the existing name
-and instance suffix. Never use SID prefixes, raw SIDs or class names as
-participant labels. Keep gameplay keys, ownership and private admission
-messages separate from log formatting.
+and instance suffix. A line that already names the owner as the one who gives
+or receives may leave the possessive out, because it could only repeat the same
+champion: `Spirit Link Totem transfers 37 HP to Shaman(you).` is clear even when
+both champions have that totem, since it only ever shares HP with its owner.
+Never use SID prefixes, raw SIDs or class names as participant labels. Keep
+gameplay keys, ownership and private admission messages separate from log
+formatting.
 
 The internal reference encloses the hex-encoded UTF-8 SID between reserved
 U+E000 and U+E001 delimiters. Only `sockets._combat_log_payload()` builds
