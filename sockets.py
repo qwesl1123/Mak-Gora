@@ -569,8 +569,6 @@ def snapshot_for(match, viewer_sid):
                     "color": effect_display.get("color"),
                     "priority": int(effect_display.get("priority", 0) or 0),
                 })
-        if pet.form_turns:
-            statuses.append({"label": f"{pet.form_turns}T", "color": "#FFFFFF", "priority": 100})
         return statuses
 
     def pet_primary_resource_for(pet):

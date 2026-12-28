@@ -389,8 +389,7 @@ def scenario_dark_transformation_and_monstrous_blow() -> None:
                 if number < 4:
                     assert (ghoul.name, ghoul.hp, ghoul.hp_max, ghoul.stats["def"]) == ("Monstrosity", 20, 40, 8)
                     row, = SOCKETS.snapshot_for(match, knight.sid)["you_pets"]
-                    assert row["entity_type"] == "undead" and [tag["label"] for tag in row["statuses"]] == [
-                        "Monstrosity", f"{4 - number}T"]
+                    assert row["entity_type"] == "undead" and [tag["label"] for tag in row["statuses"]] == ["Monstrosity"]
                     if number == 3:
                         ghoul.hp = 2  # 38 lost, more than a Ghoul has.
             assert lines[-1] == f"{me}'s Monstrosity withers back into a Ghoul.", lines

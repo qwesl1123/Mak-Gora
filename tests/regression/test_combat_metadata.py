@@ -243,7 +243,7 @@ def scenario_pet_form_duration_and_special_attack():
                     assert resolver.action_submission_error(owner, enemy, "call")
                     assert resolver.action_submission_error(owner, enemy, "command") is None
                     row, = SOCKETS.snapshot_for(match, owner.sid)["you_pets"]
-                    assert any(s["label"] == f"{3-i}T" for s in row["statuses"])
+                    assert f"{3-i}T" not in [s["label"] for s in row["statuses"]]
             assert f"{participant_ref(owner.sid)}'s Sentinel is a Scout again." in line and "dies" not in line
             assert owner.pets["companion"] is pet and (pet.hp, pet.hp_max) == (1, 25)
             assert effects.has_effect(pet, "mindgames") and pet.stats == base["stats"]
