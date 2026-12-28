@@ -37,6 +37,7 @@
 @keyframes burst{from{opacity:.72;transform:scale(.35)}to{opacity:0;transform:scale(1.7,.6)}}
 
 .log-reminder.log-class-druid { --proc: var(--druid-color); }
+.log-reminder.log-class-death_knight { --proc: var(--death_knight-color); }
 .log-reminder {
   position: relative;
   width: fit-content;

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import random
 import re
+from unittest.mock import patch
 
 from harness import (
     ABILITIES,
@@ -27,6 +28,7 @@ from games.duel.engine import periodic_items
 from .helpers import (
     _DEF_PASS,
     _active_pet,
+    _add_pet,
     _guard_with_boar,
 )
 
@@ -1538,3 +1540,50 @@ def scenario_shaman_healing_stream_hot() -> bool:
     submit_turn(match, _DEF_PASS, _DEF_PASS)
     assert shaman.res.hp > hp_after_cast, "Healing Stream should heal over time"
     return True
+
+
+def scenario_dot_ticks_deal_at_least_one() -> None:
+    """Mitigation never rounds a tick to nothing, for any class, on champions, on pets and in a burst."""
+    dots = [effect_id for effect_id, fx in effects.EFFECT_TEMPLATES.items() if fx.get("category") == "dot"]
+    assert {"burn", "corruption", "dragon_roar_bleed", "frost_fever"} <= set(dots)
+    for seat in (1, -1):
+        for effect_id in dots:
+            # 1 a tick would be 0 behind any defense, 100 shows that bigger ticks are still reduced.
+            for raw, immune in ((1, False), (100, False), (1, True)):
+                match = make_match(*("warlock", "hunter")[::seat])
+                source, target = _player_states(match)[::seat]
+                _add_pet(target, "pet", "frostsaber")
+                pet = target.pets["pet"]
+                for victim in (target, pet):
+                    victim.stats["def"] = 40
+                    if isinstance(victim, PetState):
+                        victim.hp = victim.hp_max = 500
+                    else:
+                        victim.res.hp = victim.res.hp_max = 500
+                    if immune:
+                        effects.apply_effect_by_id(victim, "divine_shield")
+                    effects.apply_effect_by_id(victim, effect_id, overrides={
+                        "tick_damage": raw, "duration": 3, "source_sid": source.sid})
+                submit_turn(match, "pass_turn", "pass_turn")
+                lost = (500 - target.res.hp, 500 - pet.hp)
+                if immune:
+                    assert lost == (0, 0), (effect_id, lost)
+                elif raw == 1:
+                    assert lost == (1, 1), (effect_id, lost)
+                    ticks = [line for line in match.log if "suffers" in line]
+                    assert len(ticks) == 2 and all("1 " in line for line in ticks), ticks
+                elif not effects.effect_template(effect_id).get("ignore_mitigation"):
+                    assert all(1 < amount <= 50 for amount in lost), (effect_id, lost)
+
+    # Under Die by the Sword, Apocalypse bursts each remaining tick for at least 1 as well.
+    match = make_match("death_knight", "warrior")
+    knight, warrior = _player_states(match)
+    warrior.res.hp = warrior.res.hp_max = 500
+    warrior.stats.update({"def": 8, "magic_resist": 1})
+    for effect_id, tick, turns in (("frost_fever", 2, 4), ("blood_plague", 4, 5)):
+        effects.apply_effect_by_id(warrior, effect_id, overrides={
+            "tick_damage": tick, "duration": turns, "source_sid": knight.sid})
+    with patch.object(resolver, "hit_chance", lambda *_: 100):
+        submit_turn(match, "apocalypse", "die_by_sword")
+    burst, = [line for line in _turn_lines(match, 1) if "breaks out" in line]
+    assert burst.endswith("for 4 Frost damage and 10 Shadow damage!"), burst

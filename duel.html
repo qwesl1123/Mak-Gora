@@ -2703,7 +2703,7 @@
             <h4>Ice Block</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 20</span></p>
             <p><span class="stat">Command: <span class="kbd">iceblock</span></span></p>
-            <p>Become immune to all damage, crowd control and debuffs for 3 turns. Restores 11% of max HP and 25 Mana each turn, but you cannot act. Also dispels your magical DoTs (does not remove physical bleeds/poisons). Can cast while crowd controlled. This ends any stun, freeze, fear or Cyclone on you.</p>
+            <p>Become immune to all damage, crowd control and debuffs for 3 turns. Restores 11% of max HP and 25 Mana each turn, but you cannot act. Also dispels your magical DoTs and diseases (does not remove physical bleeds/poisons). Can cast while crowd controlled. This ends any stun, freeze, fear or Cyclone on you.</p>
           </div>
 
           <div class="doc-item">
@@ -2748,7 +2748,7 @@
             <h4>Cloak of Shadows</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 20</span></p>
             <p><span class="stat">Command: <span class="kbd">cloak</span></span></p>
-            <p>Become immune to magic damage and harmful magic effects for 2 turns and dispel all magical DoTs (physical bleeds/poisons remain). Stuns it does not block, such as Kidney Shot, still land on the same turn but do not stop it.</p>
+            <p>Become immune to magic damage and harmful magic effects for 2 turns and dispel all magical DoTs and diseases (physical bleeds/poisons remain). Stuns it does not block, such as Kidney Shot, still land on the same turn but do not stop it.</p>
           </div>
 
           <div class="doc-item">
@@ -3039,13 +3039,13 @@
             <h4>Hammer of Justice</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 15</span></p>
             <p><span class="stat">Command: <span class="kbd">hammer_of_justice</span></span></p>
-            <p>Stuns the enemy for 2 turns with Holy magic, so Cloak of Shadows blocks it.</p>
+            <p>Stuns the enemy for 2 turns with Holy magic.</p>
           </div>
           <div class="doc-item">
             <h4>Divine Shield</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 25</span></p>
             <p><span class="stat">Command: <span class="kbd">divine_shield</span></span></p>
-            <p>Become immune to incoming damage, crowd control and debuffs for 3 turns, can still act, and dispels magical DoTs on cast. Can cast while crowd controlled. This ends any stun, freeze, fear or Cyclone on you.</p>
+            <p>Become immune to incoming damage, crowd control and debuffs for 3 turns, can still act, and dispels magical DoTs and diseases on cast. Can cast while crowd controlled. This ends any stun, freeze, fear or Cyclone on you.</p>
           </div>
           <div class="doc-item">
             <h4>Shield of Vengeance</h4>
@@ -3133,7 +3133,7 @@
             <h4>Mass Dispel</h4>
             <p><span class="stat">Cost: 8 Mana</span> | <span class="stat">Cooldown: 20</span></p>
             <p><span class="stat">Command: <span class="kbd">mass_dispel</span></span></p>
-            <p>Dispels all negative magical effects on self, and dispels all beneficial magical effects on the enemy.</p>
+            <p>Dispels all negative magical effects on self, and dispels all beneficial magical effects on the enemy. Diseases and poisons are not removed.</p>
           </div>
           <div class="doc-item">
             <h4>Shadow Word: Death</h4>
@@ -3293,10 +3293,6 @@
             <p>For 3 turns, grants an end-of-turn absorb shield each turn: [Intellect (0.3x) + d4].</p>
           </div>
           <div class="doc-item">
-            <h4>Ancestral Knowledge (Passive)</h4>
-            <p>At the end of each turn, if you have absorb, restore 3% of max HP and permanently gain +3% Intellect (minimum +1).</p>
-          </div>
-          <div class="doc-item">
             <h4>Astral Shift</h4>
             <p><span class="stat">Cost: 20 Mana</span> | <span class="stat">Cooldown: 15</span></p>
             <p><span class="stat">Command: <span class="kbd">astral_shift</span></span></p>
@@ -3320,6 +3316,103 @@
             <p><span class="stat">Command: <span class="kbd">astral_explosion</span></span></p>
             <p>Consumes all absorb shield and splits that total as Arcane damage across enemy pets only.</p>
           </div>
+          <div class="doc-item">
+            <h4>Ancestral Knowledge (Passive)</h4>
+            <p>At the end of each turn, if you have absorb, restore 3% of max HP and permanently gain +3% Intellect (minimum +1).</p>
+          </div>
+        </div>
+
+        {{ class_heading("death_knight") }}
+        <div class="doc-grid">
+          <div class="doc-item">
+            <h4>Howling Blast</h4>
+            <p><span class="stat">Cost: Free</span> | <span class="stat">Type: Frost</span> | <span class="stat">Cooldown: 3</span></p>
+            <p><span class="stat">Command: <span class="kbd">howling_blast</span></span></p>
+            <p>Deals [Attack (0.5x) + d4] Frost damage, generates 15 Runic Power and infects the target with Frost Fever.</p>
+            <p><span class="stat">Frost Fever:</span> [Attack (0.1x) + d2] Frost damage per turn for 6 turns.</p>
+          </div>
+          <div class="doc-item">
+            <h4>Blood Boil</h4>
+            <p><span class="stat">Cost: Free</span> | <span class="stat">Type: Shadow</span> | <span class="stat">Cooldown: 5</span></p>
+            <p><span class="stat">Command: <span class="kbd">blood_boil</span></span></p>
+            <p>Deals [Attack (0.4x) + d4] Shadow damage to the enemy, their pets and totems, generates Runic Power equal to the damage dealt and infects each one hit with Blood Plague.</p>
+            <p><span class="stat">Blood Plague:</span> [Attack (0.2x) + d2] Shadow damage per turn for 6 turns.</p>
+          </div>
+          <div class="doc-item">
+            <h4>Runic Strike</h4>
+            <p><span class="stat">Cost: 15 Runic Power</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 0</span></p>
+            <p><span class="stat">Command: <span class="kbd">runic_strike</span></span></p>
+            <p>Deals [Attack (0.8x) + d6] Physical damage.</p>
+          </div>
+          <div class="doc-item">
+            <h4>Asphyxiate</h4>
+            <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 10</span></p>
+            <p><span class="stat">Command: <span class="kbd">asphyxiate</span></span></p>
+            <p>Stuns the enemy for 2 turns with Shadow magic.</p>
+          </div>
+          <div class="doc-item">
+            <h4>Icebound Fortitude</h4>
+            <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 18</span></p>
+            <p><span class="stat">Command: <span class="kbd">icebound_fortitude</span></span></p>
+            <p>Take 20% less damage and be immune to stuns for 3 turns.</p>
+          </div>
+          <div class="doc-item">
+            <h4>Raise Dead</h4>
+            <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 10</span></p>
+            <p><span class="stat">Command: <span class="kbd">raise_dead</span></span></p>
+            <p><span class="stat">HP: 25</span> | <span class="stat">Attack: 4</span> | <span class="stat">Intellect: 0</span> | <span class="stat">Defence: 4</span></p>
+            <p>Summons a Ghoul that fights until it dies. It melees each turn for [Attack (1.0x) + d4] Physical damage. Cannot be cast while your Ghoul or Monstrosity is alive.</p>
+          </div>
+          <div class="doc-item">
+            <h4>Dark Transformation</h4>
+            <p><span class="stat">Cost: 10 Runic Power</span> | <span class="stat">Cooldown: 15</span></p>
+            <p><span class="stat">Command: <span class="kbd">dark_transformation</span></span></p>
+            <p><span class="stat">HP: 40</span> | <span class="stat">Attack: 8</span> | <span class="stat">Intellect: 0</span> | <span class="stat">Defence: 8</span></p>
+            <p>Turns your Ghoul into a Monstrosity for 4 turns. It melees each turn for [Attack (1.0x) + d4] Physical damage, with a 30% chance to use Monstrous Blow instead for [Attack (1.5x) + d6] Physical damage. The damage it has taken stays when it changes and when it turns back.</p>
+          </div>
+          <div class="doc-item">
+            <h4>Apocalypse</h4>
+            <p><span class="stat">Cost: Free</span> | <span class="stat">Type: Shadow</span> | <span class="stat">Cooldown: 15</span></p>
+            <p><span class="stat">Command: <span class="kbd">apocalypse</span></span></p>
+            <p>Deals [Attack (0.3x) + d6] Shadow damage and bursts Frost Fever and Blood Plague on the target, dealing all their remaining damage at once. Generates Runic Power equal to all the damage dealt.</p>
+          </div>
+          <div class="doc-item">
+            <h4>Death Coil</h4>
+            <p><span class="stat">Cost: 20 Runic Power</span> | <span class="stat">Type: Shadow</span> | <span class="stat">Cooldown: 0</span></p>
+            <p><span class="stat">Command: <span class="kbd">death_coil</span></span></p>
+            <p>Deals [Attack (0.7x) + d4] Shadow damage.</p>
+          </div>
+          <div class="doc-item">
+            <h4>Death Strike</h4>
+            <p><span class="stat">Cost: 23 Runic Power</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 4</span></p>
+            <p><span class="stat">Command: <span class="kbd">death_strike</span></span></p>
+            <p>Deals [Attack (0.5x) + d6] Physical damage and heals you for 40% of the HP you lost in the last 2 turns. The current turn does not count.</p>
+          </div>
+          <div class="doc-item">
+            <h4>Summon Gargoyle</h4>
+            <p><span class="stat">Cost: 60 Runic Power</span> | <span class="stat">Cooldown: 40</span></p>
+            <p><span class="stat">Command: <span class="kbd">summon_gargoyle</span></span></p>
+            <p><span class="stat">HP: 50</span> | <span class="stat">Attack: 8</span> | <span class="stat">Intellect: 2</span> | <span class="stat">Defence: 8</span></p>
+            <p>Summons a Gargoyle for 4 turns. It casts Gargoyle Strike each turn for [Attack (1.3x) + d4] Nature damage.</p>
+          </div>
+          <div class="doc-item">
+            <h4>Sacrificial Pact</h4>
+            <p><span class="stat">Cost: Free</span> | <span class="stat">Type: Shadow</span> | <span class="stat">Cooldown: 15</span></p>
+            <p><span class="stat">Command: <span class="kbd">sacrificial_pact</span></span></p>
+            <p>Sacrifices your Ghoul or Monstrosity to deal [Attack (0.7x) + d4] Shadow damage to the enemy, their pets and totems, and heals you for the HP it had left, even if the attack misses. Generates Runic Power equal to the HP healed.</p>
+          </div>
+          <div class="doc-item">
+            <h4>Dark Simulacrum</h4>
+            <p><span class="stat">Cost: 10 Runic Power</span> | <span class="stat">Cooldown: 30</span></p>
+            <p><span class="stat">Command: <span class="kbd">dark_simulacrum</span></span></p>
+            <p>Steals the ability the enemy casts this turn. You can cast it once within the next 4 turns, for free and without the form, proc, weapon or Demonic Circle it needs. HP limits still apply. Can't steal Basic Attack or Druid forms.</p>
+          </div>
+          <div class="doc-item">
+            <h4>Lichborne</h4>
+            <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 30</span></p>
+            <p><span class="stat">Command: <span class="kbd">lichborne</span></span></p>
+            <p>Become Undead and immune to fear for 2 turns. Can be used while feared, which ends the fear. At the end of each turn, heals you for half of the damage you dealt to the HP of the enemy, their pets and totems. Damage from your own pets does not count.</p>
+          </div>
         </div>
 
         <h3>Combat Mechanics</h3>
@@ -3330,7 +3423,7 @@
           
           <p><strong>Accuracy & Evasion:</strong> Attacks can miss based on attacker's Accuracy vs defender's Evasion. The <span class="stat">Evasion</span> cooldown specifically forces misses only against single-target physical damage abilities.</p>
           
-          <p><strong>Damage over Time (DoT):</strong> DoTs are typed by school. Burn is a magical, dispellable DoT that deals Fire damage at the end of each turn and refreshes instead of stacking. Physical bleeds/poisons are not removed by magical dispels.</p>
+          <p><strong>Damage over Time (DoT):</strong> DoTs are typed by school. Every tick deals at least 1 damage, unless the target is immune. Burn is a magical, dispellable DoT that deals Fire damage at the end of each turn and refreshes instead of stacking. Physical bleeds/poisons are not removed by magical dispels. Diseases deal magical damage but are a type of their own: Ice Block, Cloak of Shadows and Divine Shield remove them, Mass Dispel does not.</p>
           
           <p><strong>Passive Healing:</strong> Spirit Light Sword and Staff of Immortality heal automatically at turn end.</p>
           
@@ -3360,6 +3453,7 @@
     <script src="{{ versioned_static('js/duel-status.js') }}"></script>
     <script src="{{ versioned_static('js/duel-status-water.js') }}"></script>
     <script src="{{ versioned_static('js/duel-status-mind.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-status-grave.js') }}"></script>
     <script src="{{ versioned_static('js/duel-bar-fx.js') }}"></script>
     <script src="{{ versioned_static('js/duel-bar-fx-hits.js') }}"></script>
     <script src="{{ versioned_static('js/duel-bar-fx-crits.js') }}"></script>
@@ -3460,7 +3554,7 @@
       }
       // These log labels are effects or passives outside the ability registry.
       logAbilities.push(["Fury of Azzinoth", "azzinoth"], ["Wildfire Burn", "hunter"],
-        ["Ancestral Knowledge", "shaman"]);
+        ["Ancestral Knowledge", "shaman"], ["Frost Fever", "death_knight"], ["Blood Plague", "death_knight"]);
       const classNames = [...classIdsByName.keys()].sort((a, b) => b.length - a.length);
       const classPattern = new RegExp(`\\b(?:${classNames.map(escapeRegExp).join("|")})\\b`, "g");
       const abilityPatterns = logAbilities.map(([ability, id]) => {
@@ -3667,17 +3761,17 @@
       };
 
       const abilityIconCategories = {
-        "Physical": ["Overpower", "Victory Rush", "Rampage", "Mortal Strike", "Execute", "Dragon Roar", "Cleave", "Eviscerate", "Shadowstrike", "Ambush", "Maul", "Swipe", "Claw", "Shred", "Rip", "Crusader Strike", "Final Verdict", "Aimed Shot", "Raptor Strike", "Multi-Shot", "Cheap Shot", "Kidney Shot", "Maim"],
-        "Magical": ["Fireball", "Fire Blast", "Arcane Barrage", "Pyroblast", "Wrath", "Starfire", "Agony", "Corruption", "Unstable Affliction", "Drain Life", "Judgment", "Shield of Vengeance", "Mind Flay", "Mind Blast", "Vampiric Touch", "Devouring Plague", "Penance", "Mindgames", "Shadow Word: Death", "Wildfire Bomb", "Arcane Shot", "Earth Shock", "Flame Shock", "Frost Shock", "Lightning Bolt", "Lava Lash", "Chain Lightning", "Astral Explosion", "Divine Storm", "Ring of Ice", "Cyclone", "Typhoon", "Fear", "Hammer of Justice", "Psychic Scream", "Freezing Trap", "Capacitor Totem"],
-        "Single Target": ["Overpower", "Victory Rush", "Rampage", "Mortal Strike", "Execute", "Fireball", "Fire Blast", "Arcane Barrage", "Pyroblast", "Ring of Ice", "Eviscerate", "Shadowstrike", "Ambush", "Maul", "Claw", "Shred", "Rip", "Cheap Shot", "Kidney Shot", "Maim", "Wrath", "Starfire", "Cyclone", "Typhoon", "Agony", "Corruption", "Unstable Affliction", "Drain Life", "Fear", "Crusader Strike", "Judgment", "Final Verdict", "Hammer of Justice", "Mind Flay", "Mind Blast", "Vampiric Touch", "Devouring Plague", "Penance", "Shadow Word: Death", "Wildfire Bomb", "Arcane Shot", "Freezing Trap", "Aimed Shot", "Raptor Strike", "Earth Shock", "Flame Shock", "Frost Shock", "Lightning Bolt", "Lava Lash"],
-        "AoE": ["Dragon Roar", "Cleave", "Swipe", "Shield of Vengeance", "Psychic Scream", "Multi-Shot", "Chain Lightning", "Astral Explosion", "Divine Storm"],
-        "Crowd Control": ["Ring of Ice", "Cheap Shot", "Kidney Shot", "Maim", "Cyclone", "Typhoon", "Fear", "Hammer of Justice", "Psychic Scream", "Freezing Trap", "Capacitor Totem"],
+        "Physical": ["Overpower", "Victory Rush", "Rampage", "Mortal Strike", "Execute", "Dragon Roar", "Cleave", "Eviscerate", "Shadowstrike", "Ambush", "Maul", "Swipe", "Claw", "Shred", "Rip", "Crusader Strike", "Final Verdict", "Aimed Shot", "Raptor Strike", "Multi-Shot", "Cheap Shot", "Kidney Shot", "Maim", "Runic Strike", "Death Strike"],
+        "Magical": ["Fireball", "Fire Blast", "Arcane Barrage", "Pyroblast", "Wrath", "Starfire", "Agony", "Corruption", "Unstable Affliction", "Drain Life", "Judgment", "Shield of Vengeance", "Mind Flay", "Mind Blast", "Vampiric Touch", "Devouring Plague", "Penance", "Mindgames", "Shadow Word: Death", "Wildfire Bomb", "Arcane Shot", "Earth Shock", "Flame Shock", "Frost Shock", "Lightning Bolt", "Lava Lash", "Chain Lightning", "Astral Explosion", "Divine Storm", "Ring of Ice", "Cyclone", "Typhoon", "Fear", "Hammer of Justice", "Psychic Scream", "Freezing Trap", "Capacitor Totem", "Howling Blast", "Blood Boil", "Asphyxiate", "Apocalypse", "Death Coil", "Sacrificial Pact"],
+        "Single Target": ["Overpower", "Victory Rush", "Rampage", "Mortal Strike", "Execute", "Fireball", "Fire Blast", "Arcane Barrage", "Pyroblast", "Ring of Ice", "Eviscerate", "Shadowstrike", "Ambush", "Maul", "Claw", "Shred", "Rip", "Cheap Shot", "Kidney Shot", "Maim", "Wrath", "Starfire", "Cyclone", "Typhoon", "Agony", "Corruption", "Unstable Affliction", "Drain Life", "Fear", "Crusader Strike", "Judgment", "Final Verdict", "Hammer of Justice", "Mind Flay", "Mind Blast", "Vampiric Touch", "Devouring Plague", "Penance", "Shadow Word: Death", "Wildfire Bomb", "Arcane Shot", "Freezing Trap", "Aimed Shot", "Raptor Strike", "Earth Shock", "Flame Shock", "Frost Shock", "Lightning Bolt", "Lava Lash", "Howling Blast", "Runic Strike", "Asphyxiate", "Apocalypse", "Death Coil", "Death Strike"],
+        "AoE": ["Dragon Roar", "Cleave", "Swipe", "Shield of Vengeance", "Psychic Scream", "Multi-Shot", "Chain Lightning", "Astral Explosion", "Divine Storm", "Blood Boil", "Sacrificial Pact"],
+        "Crowd Control": ["Ring of Ice", "Cheap Shot", "Kidney Shot", "Maim", "Cyclone", "Typhoon", "Fear", "Hammer of Justice", "Psychic Scream", "Freezing Trap", "Capacitor Totem", "Asphyxiate"],
         "Immunity": ["Ice Block", "Unending Resolve", "Divine Shield"],
-        "Defensive": ["Die by the Sword", "Ignore Pain", "Ice Barrier", "Vanish", "Cloak of Shadows", "Evasion", "Prowl", "Frenzied Regeneration", "Barkskin", "Dark Pact", "Shield of Vengeance", "Power Word: Shield", "Pain Suppression", "Mindgames", "Aspect of the Turtle", "Ancestral Guidance"],
+        "Defensive": ["Die by the Sword", "Ignore Pain", "Ice Barrier", "Vanish", "Cloak of Shadows", "Evasion", "Prowl", "Frenzied Regeneration", "Barkskin", "Dark Pact", "Shield of Vengeance", "Power Word: Shield", "Pain Suppression", "Mindgames", "Aspect of the Turtle", "Ancestral Guidance", "Icebound Fortitude", "Lichborne"],
         "Mobility": ["Blink", "Demonic Gateway", "Demonic Circle: Teleport", "Disengage"],
-        "Healing": ["Wild Growth", "Regrowth", "Victory Rush", "Healthstone", "Drain Life", "Holy Light", "Lay on Hands", "Vampiric Touch", "Devouring Plague", "Penance", "Flash Heal", "Healing Stream", "Kill Command"],
-        "Utility": ["Thistle Tea", "Innervate", "Demonic Circle", "Mass Dispel", "Flare", "Astral Shift", "Mana Tide Totem", "Kill Command"],
-        "Summon": ["Summon Imp", "Shadowfiend", "Frostsaber", "Emerald Serpent", "Barrens Boar", "Mana Tide Totem", "Capacitor Totem"],
+        "Healing": ["Wild Growth", "Regrowth", "Victory Rush", "Healthstone", "Drain Life", "Holy Light", "Lay on Hands", "Vampiric Touch", "Devouring Plague", "Penance", "Flash Heal", "Healing Stream", "Kill Command", "Death Strike", "Sacrificial Pact", "Lichborne"],
+        "Utility": ["Thistle Tea", "Innervate", "Demonic Circle", "Mass Dispel", "Flare", "Astral Shift", "Mana Tide Totem", "Kill Command", "Dark Simulacrum"],
+        "Summon": ["Summon Imp", "Shadowfiend", "Frostsaber", "Emerald Serpent", "Barrens Boar", "Mana Tide Totem", "Capacitor Totem", "Raise Dead", "Dark Transformation", "Summon Gargoyle"],
         "Empowerment": ["Avenging Wrath"],
       };
 
@@ -4392,9 +4486,11 @@
           { names: ["Frostsaber", "Emerald Serpent", "Barrens Boar"], className: "log-class-hunter" },
           { names: ["Imp"], className: "log-class-warlock" },
           { names: ["Mana Tide Totem", "Capacitor Totem"], className: "log-class-shaman" },
+          { names: ["Ghoul", "Monstrosity", "Gargoyle"], className: "log-class-death_knight" },
         ].forEach(({ names, className }) => {
           names.forEach((petName) => {
-            const pattern = new RegExp(`\\b${escapeRegExp(petName)}\\b`, "g");
+            // The name of the ability that brings the pet stays whole, so it keeps its own tooltip.
+            const pattern = new RegExp(`(?<!Summon |Call )\\b${escapeRegExp(petName)}\\b`, "g");
             output = output.replace(pattern, `<span class="${className}">$&</span>`);
           });
         });
@@ -4516,13 +4612,14 @@
         ["logLineExecute", "Can Use Execute!", "Shadow Word: Death Damage will be Doubled!"],
         ["logLinePriestGlow", "Has Shadowy Insight!", "Mind Blast is empowered!"],
         ["log-class-druid", "Has Rip!", "Has Starfire!"],
+        ["log-class-death_knight", / stole .+!$/],
       ];
 
       function appendLine(msg, cls = "", ranges, batch = null, cues) {
         const line = document.createElement("div");
         const classes = ["log-line"];
         if (cls) classes.push(cls);
-        const reminder = reminders.find(([, ...labels]) => labels.some(label => msg.endsWith(label)));
+        const reminder = reminders.find(([, ...labels]) => labels.some(label => label.test?.(msg) ?? msg.endsWith(label)));
         if (reminder) classes.push("log-reminder", reminder[0]);
         if (msg.startsWith("Turn ")) {
           classes.push("logLineTurnHeader");
@@ -5082,6 +5179,9 @@
         "shadowfiend":      "var(--priest-color)",
         "mana tide totem":  "var(--shaman-color)",
         "capacitor totem":  "var(--shaman-color)",
+        "ghoul":            "var(--death_knight-color)",
+        "monstrosity":      "var(--death_knight-color)",
+        "gargoyle":         "var(--death_knight-color)",
       };
 
       function petColorForName(name) {
@@ -5625,6 +5725,10 @@
 
       (function buildTooltipDataFromDocs() {
         const PET_NAMES = new Set(["Frostsaber", "Emerald Serpent", "Barrens Boar", "Imp", "Mana Tide Totem", "Capacitor Totem"]);
+        // Pets whose text is on the card of the ability that brings them.
+        const SUMMON_CARDS = {
+          "Summon Imp": "Imp", "Raise Dead": "Ghoul", "Dark Transformation": "Monstrosity", "Summon Gargoyle": "Gargoyle",
+        };
 
         document.querySelectorAll(".documentation .doc-item").forEach(card => {
           const h4 = card.querySelector("h4");
@@ -5655,6 +5759,9 @@
               // Description paragraph — use full textContent
               const text = p.textContent.trim();
               if (text) descParts.push(text);
+              // A line of its own for a disease is also the disease's tooltip.
+              const [, effect, rest] = text.match(/^(Frost Fever|Blood Plague): (.+)$/s) || [];
+              if (effect) abilityTipData[effect] = { meta: "", desc: rest };
             }
           });
 
@@ -5665,9 +5772,8 @@
             desc: descParts.join("\n"),
           };
 
-          if (name === "Summon Imp") {
-            petTipData["Imp"] = entry;
-          }
+          const summoned = SUMMON_CARDS[name];
+          if (summoned) petTipData[summoned] = entry;
           if (PET_NAMES.has(name)) {
             petTipData[name] = entry;
           } else {
@@ -5678,6 +5784,14 @@
             }
           }
         });
+
+        // Abilities without a card of their own.
+        abilityTipData["Penance (Self)"] = abilityTipData["Penance"];
+        for (const pet of ["Frostsaber", "Emerald Serpent", "Barrens Boar"]) abilityTipData["Call " + pet] = petTipData[pet];
+        // A totem and the ability that summons it share a name and a card.
+        for (const totem of ["Mana Tide Totem", "Capacitor Totem"]) abilityTipData[totem] = petTipData[totem];
+        const fury = itemTooltips["Twin Blades of Azzinoth"].lines.find(line => line.type === "active");
+        abilityTipData["Fury of Azzinoth"] = { meta: "", desc: fury.text.replace("Fury of Azzinoth — ", "") };
       })();
 
 
@@ -5724,7 +5838,7 @@
         mkgTooltip.classList.add("tip-visible");
       }
 
-      function showAbilityTip(abilityName, abilityClass, e) {
+      function showAbilityTip(abilityName, abilityClass, e, stolen = false) {
         const d = abilityTipData[abilityName];
         if (!d) return;
 
@@ -5736,7 +5850,9 @@
         tipName.style.color = col;
         tipName.style.textShadow = `0 0 14px color-mix(in srgb, ${col} 40%, transparent), 0 1px 3px rgba(0,0,0,0.9)`;
 
-        tipMeta.textContent = d.meta || "";
+        // A stolen ability is free, and only its damage type still applies.
+        tipMeta.textContent = !stolen ? d.meta || ""
+          : ["Cost: Free", ...d.meta.split("  |  ").filter(part => part.startsWith("Type:")), "One use"].join("  |  ");
 
         // Clear item-only fields
         tipStats.textContent = "";
@@ -5746,7 +5862,8 @@
         tipFlavor.style.display = "none";
 
         // Ability description
-        tipDesc.textContent = d.desc || "";
+        tipDesc.textContent = (d.desc || "")
+          + (stolen ? " Stolen: gives no procs and needs no form, proc, weapon or Demonic Circle." : "");
         tipDesc.style.display = d.desc ? "" : "none";
 
         positionTip(e);

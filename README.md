@@ -21,7 +21,7 @@ Expect frequent balance passes, new abilities, and new modes as this keeps growi
 
 ## ✨ Notable Features
 
-- **9 playable classes** — Warrior, Mage, Rogue, Warlock, Druid, Paladin, Priest, Hunter, and Shaman, each with authentic resource systems (Rage, Mana, Energy) and their own playstyle
+- **10 playable classes** — Warrior, Mage, Rogue, Warlock, Druid, Paladin, Priest, Hunter, Shaman, and Death Knight, each with authentic resource systems (Rage, Mana, Energy, Runic Power) and their own playstyle
 - **Druid shapeshifting** — swap between Bear, Cat, Moonkin, and Tree forms, each with its own resource and kit
 - **Real-time PvP duels** — matchmaking and live combat resolved over WebSockets, so you and a friend can jump straight into a fight
 - **Deep spell system** — dozens of named abilities per class (Pyroblast, Mortal Strike, Kidney Shot, Vampiric Touch, Chain Lightning, and more), with dice-roll + stat-scaling damage and real hit/crit/mitigation math

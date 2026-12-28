@@ -13,7 +13,7 @@ This file records priorities and progress, not design details or historical audi
 
 ## Current playable roster
 
-Nine classes are playable today:
+Ten classes are playable today:
 
 - Warrior
 - Mage
@@ -24,6 +24,7 @@ Nine classes are playable today:
 - Priest
 - Hunter
 - Shaman
+- Death Knight
 
 ## Completed engine foundations
 
@@ -73,11 +74,11 @@ content implementation standards in [AGENTS.md](AGENTS.md) and
 
 ## Remaining classes after stabilization
 
-Death Knight is next. The other three classes await a priority decision.
+Death Knight is complete. The other three classes await a priority decision.
 
 | Class | Priority | Design | Resource Foundation | Implementation | UI/Docs | Regression Coverage | Status |
 |---|---|---|---|---|---|---|---|
-| Death Knight | 1 | Complete | Runic Power foundation in this PR | Not started | Not started | Foundation scenarios | Foundation |
+| Death Knight | 1 | Complete | Complete | Complete | Complete | Complete | Complete |
 | Monk | TBD | Not started | Not assessed | Not started | Not started | Not started | Planned |
 | Demon Hunter | TBD | Not started | Not assessed | Not started | Not started | Not started | Planned |
 | Evoker | TBD | Not started | Not assessed | Not started | Not started | Not started | Planned |

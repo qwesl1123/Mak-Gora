@@ -14,9 +14,9 @@ if __name__ == "__main__":
     template = detect_duel_html_path()
     static = next(root / "static" for root in template.parents if (root / "static/js/duel-input.js").is_file())
     # Presentation only. No extra combat class or abilities enter the snapshots.
-    multiword = {**CLASSES["mage"], "name": "Death Knight", "color": "#123456", "description": "Fixture description."}
+    multiword = {**CLASSES["mage"], "name": "Demon Hunter", "color": "#123456", "description": "Fixture description."}
     multiword.pop("doc_order")
-    with patch.dict(CLASSES, death_knight=multiword):
+    with patch.dict(CLASSES, demon_hunter=multiword):
         page_html = render_duel()
         options = {key: {"name": data["name"]} for key, data in CLASSES.items()}
     html = re.sub(r'<link\b[^>]*>|<script src=[^>]*></script>', "", page_html)
@@ -50,6 +50,19 @@ if __name__ == "__main__":
     warrior.res.rage = 50
     target.res.hp = 10
     execute = SOCKETS.snapshot_for(match, warrior.sid)
+    stolen = {}
+    for name, enemy, ability in (
+        ("fireball", "mage", "fireball"), ("judgment", "paladin", "judgment"), ("shield", "priest", "shield"),
+        ("penance", "priest", "penance_self"), ("saber", "hunter", "call_saber"), ("fury", "warrior", "fury_of_azzinoth"),
+    ):
+        weapon = {"weapon": "twin_blades_azzinoth"} if name == "fury" else None
+        match = make_match("death_knight", enemy, None, weapon)
+        match.room_id = "death_knight"
+        match.state[match.players[0]].res.runic_power = 100
+        submit_turn(match, "dark_simulacrum", ability)
+        if name == "judgment":
+            submit_turn(match, "pass_turn", "hammer_of_justice")
+        stolen[name] = SOCKETS.snapshot_for(match, match.players[0])
     match = make_match("warlock", "mage")
     match.room_id = "warlock"
     effects.apply_effect_by_id(match.state[match.players[0]], "demonic_circle")
@@ -130,7 +143,7 @@ if __name__ == "__main__":
     data = json.dumps({
         "statusTurns": status_turns, "resourceTurns": resource_turns,
         "snapshots": snapshots, "forms": forms, "prep": SOCKETS.snapshot_for(prep, "p1"),
-        "streak": streak, "short": short, "execute": execute, "circle": circle,
+        "streak": streak, "short": short, "execute": execute, "circle": circle, "stolen": stolen,
         "options": {"classes": options, "items": SOCKETS.ITEMS, "abilities": ABILITIES},
     })
     html = html.replace("<script>", f"<script>const fixture = {data};\n{fixture}</script><script>", 1)

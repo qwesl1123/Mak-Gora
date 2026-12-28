@@ -892,7 +892,6 @@ def cleanup_pets(match):
             elif pet.form_turns:
                 pet.form_turns -= 1
                 if not pet.form_turns:
-                    previous_name = pet.name
                     change_pet_template(pet, pet.original_template_id)
                     pet.original_template_id = None
-                    match.log.append(f"{participant_ref(sid)}'s {previous_name} returns to {pet.name}.")
+                    match.log.append(pet.form_end_log)

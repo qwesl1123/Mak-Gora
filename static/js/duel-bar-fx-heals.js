@@ -949,6 +949,108 @@
     },
   });
 
+  // Corrupted ground, for the Death Knight's heals: black crust with blood glowing in its cracks.
+  const ROT = ramp([
+    [0, "#040103"],
+    [0.24, "#150409"],
+    [0.46, "#45060f"],
+    [0.7, "#a30a1c"],
+    [0.88, "#ec2230"],
+    [1, "#ff8a78"],
+  ]);
+  // What rises off it: black smoke, lit red from below.
+  const FUME = ramp([
+    [0, "#0a0406", 0],
+    [0.26, "#1c0a0f", 0.62],
+    [0.55, "#3f0d16", 0.76],
+    [0.82, "#840f1e", 0.8],
+    [1, "#d8242f", 0.88],
+  ]);
+  // Rotten blood in the ground at (x, y): 0 is dead and black, 1 glows.
+  function rotten(x, y, heat) {
+    const w = soft(x * 0.6 + 31, y * 0.6 + 7) * 70,
+      clot = soft(x + w, y + w * 0.7),
+      vein = ridge(soft(x * 0.8 - w * 0.6 + 120, y * 0.8 + w), 9);
+    return 0.1 + clot * clot * (0.42 + 0.22 * heat) + vein * (0.14 + 0.36 * heat) * (0.4 + 0.6 * clot);
+  }
+  // The ground in the healed piece at (x, y). It wells up from below while `up` goes from 0 to 1, and
+  // its crust crumbles off the new health while `off` does, next to the old health first.
+  function rot(e, { x0, x1, S }, x, y, t, up, off, heat) {
+    if (x < x0 - 0.8 || x > x1) return 0;
+    const far = clamp((x - x0) / Math.max(24, x1 - x0)),
+      n = noise(x * 2.6 + S, y * 2.6 + t * 9),
+      stand = up * 27 - (18 - y) - soft(x * 5 + S, t * 34) * 9;
+    if (stand <= 0) return 0;
+    const lip = stand < 2.6 && up < 1 ? 1 - stand / 2.6 : 0;
+    // Rests of crust, with a glowing seam where they break off.
+    const left = off > 0 ? (n + 0.12 - clamp(off * 1.75 - far * 0.55) * 1.22) * 6 : 1;
+    if (left <= 0) return 0;
+    const seamOff = off > 0 && left < 1.2 ? 1 - left / 1.2 : 0;
+    const v = Math.max(rotten(x * 3.4 + S, y * 3.8 - t * 30, heat) + lip * 0.55, seamOff * 0.55);
+    const q = veil(ROT(v), Math.min(1, left) * Math.min(1, stand * 1.5));
+    return e.still ? veil(q, ease((x - x0) / Math.max(1, (x1 - x0) * 0.8))) : q;
+  }
+  // The critical heal corrupts its ground the same way.
+  Object.assign(kit, { FUME, ROT, rot });
+
+  // Corrupted Ground. The ground under the wound rots and boils up black, and under its crust there is
+  // blood again. The bar and its number stay still.
+  add("corruptedground", {
+    secs: 1.25,
+    room: [0, 0.32],
+    keep: 0.42,
+    edge(t, e) {
+      return t < this.keep ? e.x0 : e.x1;
+    },
+    draw(c, t, e) {
+      const at = place(e),
+        { u, x0, x1, W, S } = at,
+        up = ease(seg(t, -0.04, 0.32)),
+        off = seg(t, 0.42, 1.08),
+        heat = 0.25 + 0.75 * ease(seg(t, 0.2, 0.42)) * (1 - 0.5 * seg(t, 0.6, 1)),
+        breath = seg(t, 0.02, 0.2) * (1 - ease(seg(t, 0.56, 1.18)));
+      glow(c, e, ((x0 + x1) / 2) * u, 10 * u, ((x1 - x0) * 0.6 + 14) * u, 26 * u, "#b00a1c", 0.62 * breath);
+      if (!e.still)
+        field(
+          c,
+          e,
+          [(x0 - 10) * u, -26 * u, (x1 + 10) * u, 0],
+          (x, y) => {
+            const high = -y / 26,
+              sway = (soft(y * 3 + t * 46, S + 90) - 0.5) * 12 * high,
+              n =
+                soft((x + sway) * 4.6 + S, y * 2.6 + t * 74) * 0.62 + noise((x + sway) * 7, y * 5 + t * 104 + S) * 0.38,
+              side = clamp((x - x0 + 10) / 10) * clamp((x1 + 10 - x) / 10);
+            return FUME(((n - 0.2 - high * 0.34) * 1.62 + (1 - high) * 0.16) * side);
+          },
+          { a: breath, px: 9000 },
+        );
+      c.save();
+      inside(c, e);
+      // The rot throws veins into the old health, and they shrink back.
+      const reach = 15 * ease(seg(t, 0.04, 0.3)) * (1 - ease(seg(t, 0.45, 0.7)));
+      if (reach > 0.5 && !e.still && x0 > 2)
+        field(
+          c,
+          e,
+          [Math.max(0, x0 - 17) * u, 0, x0 * u, e.h],
+          (x, y) => {
+            const d = (x0 - x) / reach,
+              v = ridge(soft(x * 3 + S, y * 5 + 60), 7) * 1.5 + (1 - d) * 0.7 - 0.62 - d * 0.5;
+            return v <= 0 ? 0 : veil(ROT(0.08), clamp(v * 2.2) * 0.92 * Math.min(1, reach / 5));
+          },
+          { px: 5000 },
+        );
+      field(c, e, [0, 0, Math.min(W, x1 + 1) * u, e.h], (x, y) => rot(e, at, x, y, t, up, off, heat), {
+        px: 16000,
+        bloom: 0.32 * heat * (1 - off),
+        key: 34,
+        spread: 5,
+      });
+      c.restore();
+    },
+  });
+
   // Swift Mending. Green health flows into place behind a bright edge and cools to red.
   add("mending", {
     secs: 0.85,

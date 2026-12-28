@@ -5,6 +5,7 @@ from harness import (
     ABILITIES, CLASSES, EFFECT_TEMPLATES, PETS, PET_AI, SOCKETS, _player_states, _turn_lines,
     effects, make_match, resolver, submit_turn,
 )
+from games.duel.engine.combat_log import participant_ref
 from .helpers import _add_pet, _guard_with_boar
 from .test_bounded_combat_log import _bar_cues
 from .test_pets import _charged_totem
@@ -35,8 +36,9 @@ def scenario_runic_power_pool_and_playback():
     for class_id in CLASSES:
         match = make_match(class_id, "mage")
         player = _player_states(match)[0]
-        assert (player.res.runic_power, player.res.runic_power_max) == (0, 0)
-        assert effects.grant_player_resource(player, "runic_power", 8) == 0
+        maximum = 100 if class_id == "death_knight" else 0
+        assert (player.res.runic_power, player.res.runic_power_max) == (0, maximum)
+        assert effects.grant_player_resource(player, "runic_power", 8) == min(8, maximum)
 
     data = CLASSES["warrior"]
     resource = {"id": "runic_power", "label": "Runic Power", "color": "var(--runic-cyan)"}
@@ -131,7 +133,7 @@ def scenario_typed_debuff_panels_and_cleanses():
 
 def scenario_stun_only_cast_immunity_and_removal():
     ward = {"name": "Test Ward", "classes": ["warrior"], "tags": ["defense"], "priority_defensive": True,
-            "cast_through_stuns": True, "self_effects": [{"id": "test_ward"}, {"type": "remove_crowd_control", "reason": "stunned"}]}
+            "cast_through": "stunned", "self_effects": [{"id": "test_ward"}, {"type": "remove_crowd_control", "reason": "stunned"}]}
     with patch.dict(EFFECT_TEMPLATES, test_ward={"type": "status", "name": "Test Ward", "duration": 3,
                                                 "flags": {"immune_stun": True}}), patch.dict(ABILITIES, ward=ward):
         for seat in (1, -1):
@@ -215,7 +217,8 @@ def scenario_pet_form_duration_and_special_attack():
     form = {**base, "name": "Sentinel", "resources": {"hp": 40}, "stats": {**base["stats"], "atk": 3},
             "special_id": "sweep", "special_chance": 1, "specials": {"sweep": {"attack": attack, "action_text": "sweeps"}}}
     transform = {"name": "Change Form", "tags": ["defense"], "classes": ["warrior"],
-                 "transform_pet": {"from": "scout", "to": "sentinel", "duration": 4}}
+                 "transform_pet": {"from": "scout", "to": "sentinel", "duration": 4, "log": "trains their Scout.",
+                                   "end_log": "{actor}'s Sentinel is a Scout again."}}
     summon = {"name": "Summon Scout", "tags": ["summon"], "classes": ["warrior"], "summon_pet_id": "scout",
               "blocked_by_living_pets": ["scout", "sentinel"]}
     with patch.dict(PETS, scout=base, sentinel=form), patch.dict(ABILITIES, shift=transform, call=summon,
@@ -234,19 +237,20 @@ def scenario_pet_form_duration_and_special_attack():
                 hp = enemy.res.hp
                 line = turn("shift" if i == 0 else PASS)
                 assert "Sentinel sweeps" in line and hp - enemy.res.hp == 7, line
+                assert ("to cast Change Form. trains their Scout." in line) == (i == 0), line
                 if i < 3:
                     assert pet.hp == 25 and pet.hp_max == 40 and pet.form_turns == 3 - i
                     assert resolver.action_submission_error(owner, enemy, "call")
                     assert resolver.action_submission_error(owner, enemy, "command") is None
                     row, = SOCKETS.snapshot_for(match, owner.sid)["you_pets"]
-                    assert any(s["label"] == f"{3-i}T" for s in row["statuses"])
-            assert "returns to Scout." in line and "dies" not in line
+                    assert f"{3-i}T" not in [s["label"] for s in row["statuses"]]
+            assert f"{participant_ref(owner.sid)}'s Sentinel is a Scout again." in line and "dies" not in line
             assert owner.pets["companion"] is pet and (pet.hp, pet.hp_max) == (1, 25)
             assert effects.has_effect(pet, "mindgames") and pet.stats == base["stats"]
             turn("shift")
             pet.hp = 0
             line = turn(PASS)
-            assert not owner.pets and "returns to" not in line
+            assert not owner.pets and "Scout again" not in line
 
             # The new form must be ready when the enemy hits this guarding pet.
             match, owner, _, turn = _duel(seat)
@@ -263,8 +267,9 @@ def scenario_attached_dot_text_and_burst():
     dot = {"type": "dot", "category": "dot", "name": "Winter Mark", "school": "magical",
            "subschool": "frost", "duration": 4, "dispel_kind": "disease", "dispellable": True}
     apply = _attack(flat_damage=1, dot={"id": "winter_mark", "duration": 4, "tick_damage": 7, "school": "magical", "subschool": "frost",
-                                        "log": "Winter settles on {target}."})
+                                        "log": "{actor} sends winter to {target}."})
     burst = _attack(flat_damage=2, burst_dots=["winter_mark", "second_mark"],
+                    burst_log=", shattering {target}!",
                     resource_gain_on_dealt={"runic_power": "damage_with_absorbed"})
     with patch.dict(ABILITIES, mark=apply, burst=burst), patch.dict(EFFECT_TEMPLATES, winter_mark=dot, second_mark={**dot, "name": "Second Mark"}):
         for seat in (1, -1):
@@ -272,6 +277,8 @@ def scenario_attached_dot_text_and_burst():
                 match, actor, target, turn = _duel(seat)
                 actor.res.runic_power_max = 100
                 recipient = _guard_with_boar(target) if case == "guard" else target
+                named = f"{participant_ref(target.sid)}'s Barrens Boar" if case == "guard" else "the enemy"
+                hit = participant_ref(target.sid) + ("'s Barrens Boar" if case == "guard" else "")
                 recipient.stats.update(magic_resist=20, **{"def": 0})
                 for _ in range(2):
                     if case == "guard":
@@ -279,7 +286,7 @@ def scenario_attached_dot_text_and_burst():
                             "duration": 1, "redirect_to_pet_id": recipient.id})
                         recipient.action_consumed = True
                     line = turn("mark")
-                    assert "Winter settles on " in line and ("Barrens Boar." if case == "guard" else "the enemy.") in line, line
+                    assert f"{participant_ref(actor.sid)} sends winter to {named}." in line, line
                 assert effects.get_effect(recipient, "winter_mark")["duration"] == 3
                 if case == "guard":
                     effects.apply_effect_by_id(target, "blocking_defence", overrides={
@@ -302,16 +309,20 @@ def scenario_attached_dot_text_and_burst():
                 line = turn("burst")
                 if case in ("immune", "miss"):
                     assert effects.has_effect(recipient, "winter_mark") and not actor.res.runic_power, line
+                    assert "shattering" not in line and "breaks out" not in line, line
                 else:
                     assert not effects.has_effect(recipient, "winter_mark")
-                    assert line.count("damage from Winter Mark.") == 1, line
-                    assert "12 Frost damage from Winter Mark." in line, line
+                    # The burst reads on from the ability name, and one sentence names every effect.
+                    cast = next(row for row in line.splitlines() if "to cast Test Strike" in row)
+                    assert f"to cast Test Strike, shattering {named}! " in cast and line.count("breaks out") == 1, line
+                    marks = "Winter Mark, Second Mark" if case == "two marks" else "Winter Mark"
+                    assert f" {marks} breaks out on {hit} for 12 Frost damage" in cast, line
                     if case == "plain":
                         cues = _bar_cues(match, actor.sid, "enemy", events=True)
                         bursts = [event for _, _, _, event in cues if (event or {}).get("source") == "winter_mark"]
                         assert len(bursts) == 1 and bursts[-1]["by"] == "frost", bursts
                     if case == "two marks":
-                        assert "10 Frost damage from Second Mark." in line and not effects.has_effect(target, "second_mark")
+                        assert "12 Frost damage and 10 Frost damage!" in line and not effects.has_effect(target, "second_mark")
                     gained = {"mindgames": 0, "zero hit": 12, "two marks": 24}.get(case, 14)
                     assert actor.res.runic_power == gained
                     assert match.combat_totals[actor.sid]["damage"] - total == gained - (8 if case == "shield" else 0)

@@ -18,6 +18,7 @@ from .engine.effects import (
     build_champion_mouseover_payload,
     build_effect_panel_payload,
     champion_effects,
+    current_entity_type,
     current_form_id,
     effect_template,
     get_cant_act_reason,
@@ -406,6 +407,7 @@ def _ability_buttons(actor, target):
         if "passive" in ability["tags"] or ability.get("requires_form", form) != form:
             continue
         usable = resolver.action_submission_error(actor, target, ability_id) is None
+        cast_id, ability = resolver.castable_ability(actor, ability_id)
         if cc_reason:
             usable = usable and resolver.can_cast_while_crowd_control(ability, actor, reason=cc_reason)
 
@@ -419,7 +421,12 @@ def _ability_buttons(actor, target):
         button = {"usable": usable}
         if any(costs.values()):
             button["cost"] = costs
-        if usable and (reminder := _ability_reminder(actor, target, ability_id, ability)):
+        if cast_id != ability_id:
+            # The button turns into the ability it stole, in the color of its class.
+            button["casts"] = {"name": ability["name"], "class_id": (ABILITIES[cast_id].get("classes") or [None])[0]}
+            if usable:
+                button["proc"] = "class"
+        elif usable and (reminder := _ability_reminder(actor, target, ability_id, ability)):
             button["proc"] = reminder
         buttons[ability_id] = button
     return buttons
@@ -515,7 +522,7 @@ def snapshot_for(match, viewer_sid):
         ps = match.state.get(sid)
         if not ps:
             return None
-        return ps.entity_type
+        return current_entity_type(ps)
 
     def champion_mouseover_for(sid):
         ps = match.state.get(sid)
@@ -563,10 +570,6 @@ def snapshot_for(match, viewer_sid):
                     "color": effect_display.get("color"),
                     "priority": int(effect_display.get("priority", 0) or 0),
                 })
-        if pet.form_turns:
-            statuses.append({"label": f"{pet.form_turns}T", "color": "#FFFFFF", "priority": 100})
-        elif pet.template_id != "shadowfiend" and pet.entity_type != "totem" and pet.duration is not None and pet.duration > 0:
-            statuses.append({"label": f"{int(pet.duration)}T", "color": "#FFFFFF", "priority": 100})
         return statuses
 
     def pet_primary_resource_for(pet):
@@ -1253,7 +1256,9 @@ def register_duel_socket_handlers(socketio):
                 emit("duel_system", "Action already submitted for this turn.")
                 return {**reply, "status": "duplicate", "ability_id": match.submitted[sid]["ability_id"]}
             match.last_gameplay_activity_at = state.current_monotonic_time()
-            acknowledgement = f"Action received. {ABILITIES[ability_id]['name']}"
+            ability_id = match.submitted[sid]["ability_id"]
+            _, cast = resolver.castable_ability(match.state[sid], ability_id)
+            acknowledgement = f"Action received. {cast['name']}"
             try:
                 emit("duel_system", acknowledgement)
             except Exception:

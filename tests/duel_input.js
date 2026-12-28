@@ -24,34 +24,34 @@ function testClassPresentation() {
   check(friendlyLabel.textContent === "Adventurer(you)" && enemyLabel.textContent === "Adventurer" &&
     !enemyLabel.querySelector(".champion-name-class"), "unselected and hidden classes");
   friendlyLabel.click();
-  const choice = document.querySelector('[data-pick="death_knight"]');
-  check(choice.textContent === "Death Knight", "multiword option");
+  const choice = document.querySelector('[data-pick="demon_hunter"]');
+  check(choice.textContent === "Demon Hunter", "multiword option");
   const color = getComputedStyle(choice).color;
   choice.click();
-  cmdInput.value = "/class Death Knight";
+  cmdInput.value = "/class Demon Hunter";
   sendBtn.click();
-  check(sent.length === 2 && sent.every(r => r.data.class_id === "death_knight"), "class submission by ID");
+  check(sent.length === 2 && sent.every(r => r.data.class_id === "demon_hunter"), "class submission by ID");
   sent.length = 0;
 
   // Reuse an existing ability grid under a multiword heading for this fixture.
   const heading = document.querySelector('.doc-subtitle[data-class-id="mage"]');
-  heading.dataset.classId = "death_knight";
-  heading.textContent = "Death Knight";
+  heading.dataset.classId = "demon_hunter";
+  heading.textContent = "Demon Hunter";
   const snap = extra => receive("duel_snapshot", { ...fixture.snapshots.mage, ...extra });
   receive("duel_role", "P1", "mage");
   receive("duel_prep_options", fixture.options);
-  snap({ you_class_id: "death_knight", you_class: "Death Knight (YOU)" });
-  const label = friendlyLabel.querySelector(".champion-name-class.death_knight");
-  check(label.textContent === "Death Knight" && getComputedStyle(label).color === color &&
+  snap({ you_class_id: "demon_hunter", you_class: "Demon Hunter (YOU)" });
+  const label = friendlyLabel.querySelector(".champion-name-class.demon_hunter");
+  check(label.textContent === "Demon Hunter" && getComputedStyle(label).color === color &&
     getComputedStyle(tile("fireball"), "::before").backgroundColor === color, "multiword class styling");
   if (matchMedia("(max-width: 600px)").matches) label.click();
   else label.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-  check(cmpTipName.textContent === "Death Knight" && cmpTipDesc.textContent === "Fixture description." &&
+  check(cmpTipName.textContent === "Demon Hunter" && cmpTipDesc.textContent === "Fixture description." &&
     getComputedStyle(cmpTipName).color === color, "multiword tooltip");
   championTips.hide();
-  appendLine("Death Knight(you) Demonic Circle: Teleport Divine Storm Wrath Avenging Wrath");
+  appendLine("Demon Hunter(you) Demonic Circle: Teleport Divine Storm Wrath Avenging Wrath");
   const line = logDiv.lastElementChild;
-  check(line.querySelector(".log-class-death_knight").textContent === "Death Knight" &&
+  check(line.querySelector(".log-class-demon_hunter").textContent === "Demon Hunter" &&
     line.querySelector(".log-ability-warlock").dataset.tipAbility === "Demonic Circle: Teleport" &&
     line.querySelector(".log-ability-paladin").dataset.tipAbility === "Divine Storm" &&
     line.querySelectorAll(".log-ability-druid").length === 1 &&
@@ -152,9 +152,11 @@ function checkTiles(snapshot) {
   const bar = document.getElementById("mgActionbar");
   const desktop = desktopTiles.matches;
   const resource = snapshot.you_resource.id;
-  check(friendlyPrimaryLabel.textContent === snapshot.you_resource.label &&
-    friendlyPrimaryBar.classList.contains(resource === "mp" ? "mana" : resource), "resource " + resource);
-  const color = { mp: "rgb(85, 170, 255)", rage: "rgb(204, 34, 34)", energy: "rgb(255, 244, 104)" };
+  const runic = resource === "runic_power";
+  // The bar has room for "Runic" alone.
+  check(friendlyPrimaryLabel.textContent === (runic ? "Runic" : snapshot.you_resource.label) &&
+    friendlyPrimaryBar.classList.contains(runic ? "runic" : resource === "mp" ? "mana" : resource), "resource " + resource);
+  const color = { mp: "rgb(85, 170, 255)", rage: "rgb(204, 34, 34)", energy: "rgb(255, 244, 104)", runic_power: "rgb(0, 209, 255)" };
   check(bar.scrollWidth === bar.clientWidth, "horizontal bar overflow");
   const strip = getComputedStyle(bar.firstElementChild, "::before");
   check(strip.height === "2px" && strip.backgroundColor === getComputedStyle(friendlyLabel.querySelector(".champion-name-class")).color,
@@ -241,6 +243,80 @@ function testButtonStates() {
     overlay.textContent === "5" && overlay.offsetWidth === execute.clientWidth &&
     overlay.offsetHeight === execute.clientHeight && getComputedStyle(overlay).fontSize === (desktopTiles.matches ? "20px" : "18px"),
     "cooldown overrides proc");
+  // Dark Simulacrum turns into the ability it stole, in the color of its class.
+  start("death_knight");
+  const steal = tile("dark_simulacrum");
+  const label = steal.firstElementChild;
+  const strip = () => getComputedStyle(steal, "::before").backgroundColor;
+  const red = strip();
+  receive("duel_snapshot", fixture.stolen.fireball);
+  checkTiles(fixture.stolen.fireball);
+  check(label.textContent === "Fireball" && steal.dataset.proc === "class" && strip() === "rgb(63, 199, 235)" &&
+    getComputedStyle(steal).animationName === "ready" && !steal.disabled && !steal.querySelector(".mg-cd").textContent &&
+    steal.querySelector(".mg-cost").textContent === "0" && !steal.classList.contains("mg-long"), "stolen button");
+  check(tile("death_coil") && strip() !== red && getComputedStyle(tile("death_coil"), "::before").backgroundColor === red,
+    "only the stolen button changes color");
+  playback.finish();
+  const said = [...logDiv.querySelectorAll(".log-reminder")].at(-1);
+  check(said.textContent.endsWith("stole Fireball!") && said.classList.contains("log-class-death_knight"), "stolen reminder");
+  steal.click();
+  check(document.querySelector(".mg-status").textContent === "Fireball selected. Press Execute.", "stolen name in the status");
+  sendBtn.click();
+  check(sent.at(-1).data.ability_id === "dark_simulacrum", "stolen cast");
+  receive("duel_snapshot", { ...fixture.snapshots.death_knight, turn: 9, friendly_cooldowns: { dark_simulacrum: 25 } });
+  check(label.textContent === "Dark Simulacrum" && strip() === red && steal.classList.contains("mg-long") &&
+    steal.disabled && steal.querySelector(".mg-cd").textContent === "25" && !steal.dataset.proc, "own cooldown after the stolen cast");
+  sent.length = 0;
+  start("death_knight");
+  receive("duel_snapshot", fixture.stolen.judgment);
+  checkTiles(fixture.stolen.judgment);
+  const held = tile("dark_simulacrum");
+  check(held.firstElementChild.textContent === "Judgment" && !held.dataset.proc &&
+    held.classList.contains("is-unavailable") && !held.disabled, "stolen while stunned");
+  // Its tooltip describes the free copy, also for an ability without a card of its own.
+  for (const [key, name, meta, text] of [
+    ["fireball", "Fireball", "Cost: Free  |  Type: Fire  |  One use", "Fire damage"],
+    ["shield", "Power Word: Shield", "Cost: Free  |  One use", "absorb"],
+    ["penance", "Penance (Self)", "Cost: Free  |  One use", "Holy damage"],
+    ["saber", "Call Frostsaber", "Cost: Free  |  One use", "Bite"],
+    ["fury", "Fury of Azzinoth", "Cost: Free  |  One use", "4 strikes"],
+  ]) {
+    start("death_knight");
+    // An accepted cast restored from a snapshot is named after what it casts.
+    receive("duel_snapshot", { ...fixture.stolen[key], your_action: "dark_simulacrum" });
+    check(document.querySelector(".mg-status").textContent === name + " accepted. Waiting for next turn.", "restored " + name);
+    const button = tile("dark_simulacrum");
+    check(button.stolen && button.shown === name, "stolen " + name);
+    showAbilityTip(button.shown, "log-ability-" + button.shownClass, { clientX: 20, clientY: 20 }, button.stolen);
+    check(tipName.textContent === name && tipMeta.textContent === meta && tipDesc.textContent.includes(text) &&
+      tipDesc.textContent.endsWith("Stolen: gives no procs and needs no form, proc, weapon or Demonic Circle."), "stolen tooltip " + name);
+    hideItemTip();
+  }
+  // Every ability that can be stolen has one, so its button never shows nothing.
+  const { never } = fixture.options.abilities.dark_simulacrum.steals_ability;
+  const bare = Object.entries(fixture.options.abilities)
+    .filter(([id, ability]) => !never.includes(id) && !ability.tags.includes("passive") && !abilityTipData[ability.name]?.desc);
+  check(!bare.length, "stealable abilities without a tooltip: " + bare.map(([id]) => id));
+  start("shaman");
+  for (const name of ["mana_tide_totem", "capacitor_totem"].map(cmd => tile(cmd).shown)) {
+    showAbilityTip(name, "log-ability-shaman", { clientX: 20, clientY: 20 });
+    check(tipName.textContent === name && tipMeta.textContent.includes("Cooldown:") &&
+      mkgTooltip.classList.contains("tip-visible"), "own tooltip " + name);
+    hideItemTip();
+  }
+  start("death_knight");
+  check(!tile("dark_simulacrum").stolen, "own button");
+  showAbilityTip("Dark Simulacrum", "log-ability-death_knight", { clientX: 20, clientY: 20 });
+  check(tipMeta.textContent.includes("Cooldown: 30") && !tipDesc.textContent.includes("Stolen:"), "own tooltip");
+  hideItemTip();
+  // Diseases and abilities that bring a pet have their tooltips in the log. So has the pet itself.
+  appendLine("Mage(you) casts Summon Gargoyle. Frost Fever and Blood Plague. Gargoyle dies. Summon Imp. Call Barrens Boar. Imp dies.");
+  const named = kind => [...logDiv.lastElementChild.querySelectorAll(`[data-tip-${kind}]`)].map(el => el.textContent).join();
+  check(named("ability") === "Summon Gargoyle,Frost Fever,Blood Plague,Summon Imp,Call Barrens Boar" &&
+    named("pet") === "Gargoyle,Imp", "disease and summon tooltips");
+  showAbilityTip("Frost Fever", "log-ability-death_knight", { clientX: 20, clientY: 20 });
+  check(tipDesc.textContent === "[Attack (0.1x) + d2] Frost damage per turn for 6 turns.", "disease tooltip");
+  hideItemTip();
   start("warlock");
   receive("duel_snapshot", fixture.circle);
   check(getComputedStyle(tile("teleport").firstElementChild).fontSize === (desktopTiles.matches ? "9.25px" : "8.5px") &&
@@ -331,6 +407,7 @@ function testStatusTransitions() {
       ["Blinked", "mage", "wraith"], ["Teleported", "warlock", "wraith"], ["Disengaged", "hunter", "wraith"],
       ["Bear Form", "druid", "impact"], ["Cat Form", "druid", "sever"],
       ["Moonkin Form", "druid", "sweep"], ["Tree Form", "druid", "sweep"],
+      ["Undead", "death_knight", "grave"],
     ]) {
       const effects = [effect(label, source)];
       show(effects, "instant");

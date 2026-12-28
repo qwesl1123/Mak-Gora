@@ -1517,6 +1517,10 @@ def scenario_capacitor_totem_lands_before_every_action() -> bool:
                         effects.apply_effect_by_id(champion, effect_id)
                 if ability.get("requires_active_pet"):
                     _add_pet(champion, "companion", "frostsaber")
+                if "transform_pet" in ability:
+                    _add_pet(champion, "companion", ability["transform_pet"]["from"])
+                if "sacrifice_pet" in ability:
+                    _add_pet(champion, "companion", ability["sacrifice_pet"]["templates"][0])
                 if ability.get("requires_weapon"):
                     champion.build.items["weapon"] = ability["requires_weapon"]
                 if ability.get("requires_target_hp_below"):
@@ -1526,9 +1530,9 @@ def scenario_capacitor_totem_lands_before_every_action() -> bool:
                 before = {fx["id"] for fx in champion.effects}
 
                 lines = act("healing_stream", ability_id)
-                goes_off = ability_id in blocks or bool(ability.get("cast_through_stuns"))
+                goes_off = ability_id in blocks or ability.get("cast_through") == "stunned"
                 assert lines[0].startswith(f"{participant_ref(shaman.sid)}'s Capacitor Totem discharges!"), f"{case}: {lines}"
-                if not ability.get("cast_through_stuns"):
+                if ability.get("cast_through") != "stunned":
                     assert _has_effect(champion, "capacitor_totem_stun") is not goes_off, case
                 denied = f"{participant_ref(champion.sid)} tries to use {ability['name']} but is stunned and cannot act."
                 assert (denied in lines) is not goes_off, f"{case}: {lines}"

@@ -88,7 +88,7 @@ When in doubt about whether something is a design decision or an implementation 
 
 ## Adding a New Class
 
-The remaining classes (Death Knight, Monk, Demon Hunter, Evoker) are added one at a time under the rules below. These requirements are mandatory; a class that skips any of them is not ready to merge.
+The remaining classes (Monk, Demon Hunter, Evoker) are added one at a time under the rules below. These requirements are mandatory; a class that skips any of them is not ready to merge.
 
 ### Design gate
 
@@ -503,6 +503,8 @@ Current load-bearing application behavior, pinned by regression tests; do not ch
 * Pet HP application (`pet.hp`) remains outside this player-only helper contract.
 * Do not add a universal healing pipeline, healing modifier stack, or entity-generic healing abstraction without a concrete mechanic that needs it. Overhealing is tracked only through the combat-total counters described below, not through a per-event ledger.
 
+An effect with `heal_damage_dealt_pct` heals its bearer once per turn for that share of `damage_dealt_this_turn`, rounded down. `apply_damage()` counts it there: all HP damage by the champion to the enemy and their pets, items and DoTs included, but not the damage of their own pets. A pet that dies counts for the HP it had left. The heal comes after the last damage of the turn and before cleanup and the winner check.
+
 A hit with `heal_recent_damage_pct` heals from the sum of the two most recently finished turns, rounded to the nearest HP. Record all champion HP damage at application, close the history after the last damage of the turn, and use the ordinary on-hit healing phase. This heal uses no critical roll.
 
 ### Critical and percentage healing
@@ -763,17 +765,19 @@ unless the object type is explicit and constrained.
 * A control ability that stops its target from acting still lands on the turn a dodge is cast, and denies the dodge.
 * A pet special aimed at `enemies`, such as the Capacitor Totem's discharge, opens the turn. A champion it stops from acting is denied at once, like one who started the turn crowd controlled. No dodge, stealth, pet command or crowd control of their own goes off, only a `priority_defensive` that blocks the special.
 * A weaker harmful effect cast on that turn, such as Typhoon or Mindgames, always misses, whoever is player 1.
-* A `priority_defensive` goes off even when a stun it cannot block is cast on the same turn, such as Kidney Shot on a Rogue casting Cloak of Shadows, whoever is player 1. A fear that gets through still stops it.
+* A `priority_defensive` goes off even when a stun it cannot block is cast on the same turn, such as Kidney Shot on a Rogue casting Cloak of Shadows, whoever is player 1. A fear that gets through still stops it. One with `cast_through` goes through that kind of crowd control only, so a stun stops Lichborne.
 * Immunity beats crowd control and debuffs cast on the same turn, whoever is player 1. That includes an immunity cast while already crowd controlled (`allow_while_crowd_control`), such as Ice Block.
 * An unfiltered `remove_crowd_control` self effect ends all crowd control its caster is in, Cyclone included. It goes by the `incapacitating_cc` tag, which every effect that stops an enemy from acting must have.
 
-An effect with `cant_act_reason: "stunned"` is a stun. The `immune_stun` flag blocks its application. An ability with `cast_through_stuns` ignores only those locks, including during same-turn control prediction. A `remove_crowd_control` entry with a `reason` ends only matching control.
+An effect's `cant_act_reason` names its kind of crowd control. The `immune_stun` flag blocks `stunned` and `immune_fear` blocks `feared`. An ability with `cast_through` set to one reason ignores only those locks, including during same-turn control prediction. A `remove_crowd_control` entry with a `reason` ends only matching control.
+
+An effect with `entity_type`, such as Lichborne, changes what its bearer is while it runs. Read it with `current_entity_type()` and never from the champion's own field.
 
 Disease and poison use `dispel_kind` for the panel and typed dispels. Damage and immunity still use school and subschool. Ice Block, Cloak of Shadows and Divine Shield cleanse dispellable magical DoTs and dispellable magical diseases of any category. Mass Dispel leaves diseases and poisons in place.
 
 ## Damage-over-time data
 
-Attached DoTs can supply `dot.log` on application and refresh. Use `{target}` for the actual recipient. A landed cast with `burst_dots` consumes the listed effects on that recipient, reducing each remaining scheduled tick before applying one packet per effect. Use the cast's Mindgames state and credit the packet to its damage and resource gains.
+Attached DoTs can supply `dot.log` on application and refresh. Use `{actor}` for the caster and `{target}` for the actual recipient. A landed cast with `burst_dots` consumes the listed effects on that recipient, reducing each remaining scheduled tick before applying one packet per effect. `burst_log` beside it fills the same two names and replaces the full stop after the ability name, only when at least one listed effect bursts. One sentence at the end of the cast line then names every burst effect and its damage. Use the cast's Mindgames state and credit the packet to its damage and resource gains.
 
 `ability["dot"]` describes a DoT, so never branch on a DoT's ID. `effects.apply_ability_dot()` puts it on a champion or pet and `effects.advance_dot_tick()` moves it by one turn:
 
@@ -781,10 +785,23 @@ Attached DoTs can supply `dot.log` on application and refresh. Use `{target}` fo
 * A DoT attached to a hit applies whenever that hit lands, also when a shield absorbs all of it or Mindgames turns it into healing. A miss or an immune hit applies nothing. `from_dealt_damage` still needs damage past the shield.
 * `skip_first_tick` starts the ticks on the next turn without losing one, and `log` replaces the "applies" text. `reject_if_active` on the ability refuses a recast while the DoT runs.
 * On the effect template, `tick_ramp` (`step`, `max`) raises every tick, `ignore_mitigation` skips all mitigation and `lifesteal_pct` heals the caster.
+* `mitigate_dot_tick()` reduces every tick, on champions, on pets and in a burst. A tick never drops below 1 there. Only immunity stops it completely.
+
+## Stolen abilities
+
+An ability with `steals_ability` holds a copy of what the enemy casts this turn in the effect `effect_id`, except what is listed in `never`. `log` or `nothing_log` replaces the full stop after the ability name.
+
+* It resolves before the enemy's cast, but crowd control cast on its user this turn stops it like any other spell. A cast that is denied or refused can't be stolen, but the enemy's cast otherwise goes on as usual.
+* While the effect runs, the button and command cast the stolen ability. Submissions keep the button's ID. `button_for_command()` also accepts the stolen ability's command or name, unless the player has that ability from their own class or weapon. Ask `castable_ability()` for the ability behind it and never look the submitted ID up in `ABILITIES`.
+* `_STOLEN_ABILITY_DROPS` lists what only the original class can have, such as costs, forms and required procs. HP limits, pet requirements and pet commands stay, so a stolen Kill Command heals the thief's own pet and forces its special. As for a Hunter, a denied cast forces nothing after actions. Damage and healing use the thief's own stats.
+* `spends_effect` is the price of a stolen cast. It is used up when the cast is committed, also when it misses, and never when it is denied.
+* An ability that spends a whole resource sets `spends_all`, and the stolen one counts as if it spent what the enemy did.
 
 ## Pets, totems, redirects, and AoE
 
-A `transform_pet` action names the source template (`from`), destination (`to`) and `duration`. It resolves with other actions on owned pets. Preserve pet ID, effects and missing HP, with a minimum of one HP when a living pet changes form. Revert after the last turn's attack. `requires_pet_template` and `blocked_by_living_pets` test living forms at selection and resolution.
+A `transform_pet` action names the source template (`from`), destination (`to`) and `duration`, with `log` for the cast line and `end_log` for the line when the pet turns back. `end_log` fills `{actor}` with the owner. It resolves with other actions on owned pets. Preserve pet ID, effects and missing HP, with a minimum of one HP when a living pet changes form. Revert after the last turn's attack. `requires_pet_template` and `blocked_by_living_pets` test living forms at selection and resolution.
+A `sacrifice_pet` cast uses up the caster's living pet from `templates`, as its price. It heals the caster for the HP the pet had left and grants `resource_gain` for the HP actually healed, before anything can stop the hit. `log` replaces the full stop after the ability name and fills `{pet}`. The heal never crits, and Mindgames turns it into self-damage without a gain.
+
 A pet special with an `attack` profile supplies stat, scaling, die and school to the normal attack path. Its `action_text` belongs on the special.
 
 Pets and totems are gameplay entities, but they do not automatically inherit all player item passives.

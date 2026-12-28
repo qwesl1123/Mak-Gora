@@ -773,6 +773,45 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "tags": ["damage_reduction"],
         "resolution_layer": "damage_modification",
     },
+    "icebound_fortitude": {
+        "type": "mitigation",
+        "name": "Icebound Fortitude",
+        "duration": 3,
+        "on_reapply": "refresh",
+        "value": 0.2,
+        "dispellable": False,
+        "flags": {"immune_stun": True},
+        "tags": ["damage_reduction"],
+        "resolution_layer": "damage_modification",
+    },
+    "dark_simulacrum": {
+        "type": "status",
+        "name": "Dark Simulacrum",
+        # The stolen ability is ready on the four turns after this one.
+        "duration": 5,
+        "stolen_name": "ability",
+        "dispellable": False,
+        "tags": ["proc"],
+        "resolution_layer": "action_selection_modifiers",
+    },
+    "lichborne": {
+        "type": "status",
+        "name": "Lichborne",
+        "duration": 2,
+        "on_reapply": "refresh",
+        "entity_type": "undead",
+        "heal_damage_dealt_pct": 50,
+        "dispellable": False,
+        "flags": {"immune_fear": True},
+        "tags": ["immune_part"],
+        "display": {
+            "war_council": True,
+            "label": "Undead",
+            "color": "#C41E3A",
+            "priority": 75,
+        },
+        "resolution_layer": "pre_resolution_protection",
+    },
     "ironfur": {
         "type": "stat_mods",
         "name": "Ironfur",
@@ -835,6 +874,32 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "school": "magical",
         "subschool": "fire",
         "dispellable": True,
+        "tick_damage": 1,
+        "tags": ["dot"],
+        "resolution_layer": "end_of_turn",
+    },
+    "frost_fever": {
+        "type": "dot",
+        "name": "Frost Fever",
+        "duration": 6,
+        "category": "dot",
+        "school": "magical",
+        "subschool": "frost",
+        "dispellable": True,
+        "dispel_kind": "disease",
+        "tick_damage": 1,
+        "tags": ["dot"],
+        "resolution_layer": "end_of_turn",
+    },
+    "blood_plague": {
+        "type": "dot",
+        "name": "Blood Plague",
+        "duration": 6,
+        "category": "dot",
+        "school": "magical",
+        "subschool": "shadow",
+        "dispellable": True,
+        "dispel_kind": "disease",
         "tick_damage": 1,
         "tags": ["dot"],
         "resolution_layer": "end_of_turn",
@@ -1056,6 +1121,8 @@ _EFFECT_PANEL_PHYSICAL_BUFF_NAMES = {
     "Evasion",
     "Frenzied Regeneration",
     "Barkskin",
+    "Icebound Fortitude",
+    "Lichborne",
     "Aspect of the Turtle",
     "Raptor Strike proc",
     "Rip proc",
@@ -1089,6 +1156,7 @@ _EFFECT_PANEL_MAGICAL_BUFF_NAMES = {
     "Healing Stream",
     "Ancestral Guidance Shield",
     "Astral Shield",
+    "Dark Simulacrum",
 }
 _EFFECT_PANEL_PHYSICAL_DEBUFF_NAMES = {
     "Dragon Roar",
@@ -1105,6 +1173,7 @@ _EFFECT_PANEL_MAGICAL_DEBUFF_NAMES = {
     "Unstable Affliction",
     "Fear",
     "Hammer of Justice",
+    "Asphyxiate",
     "Vampiric Touch",
     "Devouring Plague",
     "Mindgames",
@@ -1168,6 +1237,8 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Killing Frenzy": "Able to cast Raptor Strike (if not on cooldown).",
     "Fire Burn": "Deals Fire damage each turn.",
     "Wildfire Burn": "Deals Fire damage each turn.",
+    "Frost Fever": "Deals Frost damage each turn. Can't be removed by Mass Dispel.",
+    "Blood Plague": "Deals Shadow damage each turn. Can't be removed by Mass Dispel.",
     "Ring of Ice": "Frozen and cannot act. Breaks on damage.",
     "Crusader's Might": "Next offensive ability deals {damage_mult}% more damage.",
     "Hot Streak": "Able to cast Pyroblast (if not on cooldown).",
@@ -1183,6 +1254,9 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Thistle Tea": "Restores Energy at the end of every turn.",
     "Ambush": "Able to cast Ambush (if not on cooldown).",
     "Barkskin": "Reduces all damage taken by 35%.",
+    "Icebound Fortitude": "Reduces all damage taken by 20%. Immune to stuns.",
+    "Lichborne": "Undead. Immune to fear. Heals for half of the damage dealt to HP each turn.",
+    "Dark Simulacrum": "Able to cast the stolen {stolen_name} once for free.",
     "Frenzied Regeneration": "Healing over time every turn.",
     "Maim": "Stunned and cannot act.",
     "Sharpened Claws": "Able to cast Rip (if not on cooldown).",
@@ -1196,6 +1270,7 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Unending Resolve": "Immune to all damage (can be dispelled).",
     "Fear": "Feared and cannot act. Breaks on damage.",
     "Hammer of Justice": "Stunned and cannot act.",
+    "Asphyxiate": "Stunned and cannot act.",
     "Divine Shield": "Immune to all damage (can be dispelled).",
     "Shield of Vengeance": "Absorb shield that deals Holy damage when it explodes.",
     "Avenging Wrath": "Increases outgoing damage by 20%. Also empowers Crusader Strike and Judgment.",
@@ -1652,7 +1727,7 @@ def build_champion_mouseover_payload(ps: PlayerState) -> Dict[str, Any]:
         }
 
     payload: Dict[str, Any] = {
-        "entity_type": ps.entity_type,
+        "entity_type": current_entity_type(ps),
         "stats": {stat: payload_entry(stat) for stat in stat_fields},
         "mitigations": {stat: payload_entry(stat) for stat in mitigation_fields},
         "subschool_resist": {subschool: payload_entry(f"{subschool}_resist") for subschool in subschools},
@@ -1749,6 +1824,11 @@ def is_crowd_control_effect(effect: Dict[str, Any]) -> bool:
     """Whether an effect stops its target from acting."""
     flags = effect.get("flags", {}) or {}
     return bool(flags.get("stunned") or effect.get("cant_act_reason"))
+
+
+def current_entity_type(target: PlayerState | PetState) -> Optional[str]:
+    """What ``target`` is right now. An effect such as Lichborne can change it for a while."""
+    return next((fx["entity_type"] for fx in reversed(target.effects) if fx.get("entity_type")), target.entity_type)
 
 
 def ignores_crowd_control(target, effect: Dict[str, Any]) -> bool:
@@ -2009,14 +2089,14 @@ def cannot_act(target) -> bool:
     return get_cant_act_reason(target) is not None
 
 
-def get_cant_act_reason(target, *, ignore_stuns=False) -> Optional[str]:
+def get_cant_act_reason(target, *, ignore_reason: Optional[str] = None) -> Optional[str]:
     priority = {"stunned": 0, "frozen": 1, "feared": 2, "terrified": 3}
     best_reason: Optional[str] = None
     best_rank = len(priority)
 
     for effect in target.effects:
         reason = effect.get("cant_act_reason")
-        if ignore_stuns and reason == "stunned":
+        if reason and reason == ignore_reason:
             continue
         if not reason and effect.get("flags", {}).get("stunned"):
             reason = "stunned"
@@ -2074,6 +2154,10 @@ def single_target_redirect_pet(target) -> Optional[PetState]:
     return None
 
 
+# The flag that makes its bearer immune to one kind of crowd control.
+_CROWD_CONTROL_IMMUNITIES = {"stunned": "immune_stun", "feared": "immune_fear"}
+
+
 def harmful_effect_block(
     target,
     effect: Dict[str, Any],
@@ -2089,7 +2173,7 @@ def harmful_effect_block(
     who would receive the effect after a redirect and owns the immunities.
     """
     recipient = target if recipient is None else recipient
-    if effect.get("cant_act_reason") == "stunned" and has_flag(recipient, "immune_stun"):
+    if has_flag(recipient, _CROWD_CONTROL_IMMUNITIES.get(effect.get("cant_act_reason"))):
         return "Immune!"
     if ignores_crowd_control(recipient, effect):
         return "Immune!"
@@ -3175,6 +3259,17 @@ def advance_dot_tick(effect: Dict[str, Any]) -> int:
     return raw_damage
 
 
+def mitigate_dot_tick(raw_damage: int, target: PlayerState | PetState, effect: Mapping[str, Any]) -> int:
+    """Reduce one tick for whoever carries the DoT. It never rounds down to nothing.
+
+    Immunity is the caller's check, because it does stop a tick completely.
+    """
+    if effect.get("ignore_mitigation"):
+        return raw_damage
+    school = normalize_school(effect.get("school") or "physical") or "physical"
+    return max(1, mitigate_damage(raw_damage, target, school, subschool=effect.get("subschool")))
+
+
 def remaining_dot_damage(target, effect):
     """Price each remaining tick at the recipient's current mitigation before combining them."""
     schedule = dict(effect)
@@ -3182,8 +3277,7 @@ def remaining_dot_damage(target, effect):
     for _ in range(effect["duration"]):
         raw = advance_dot_tick(schedule)
         if raw:
-            damage += raw if effect.get("ignore_mitigation") else mitigate_damage(
-                raw, target, effect["school"], subschool=effect.get("subschool"))
+            damage += mitigate_dot_tick(raw, target, effect)
     return damage
 
 
@@ -3203,15 +3297,7 @@ def tick_dots(ps: PlayerState, log: List[str], label: str) -> list[dict[str, Any
             continue
 
         school = normalize_school(effect.get("school") or "physical") or "physical"
-        if effect.get("ignore_mitigation"):
-            reduced = raw_damage
-        else:
-            reduced = mitigate_damage(
-                raw_damage,
-                ps,
-                school,
-                subschool=effect.get("subschool"),
-            )
+        reduced = mitigate_dot_tick(raw_damage, ps, effect)
         if school == "physical" and is_damage_immune(ps, "physical"):
             reduced = 0
         if school == "magical" and is_damage_immune(ps, "magic"):
@@ -3410,7 +3496,7 @@ def end_of_turn_pet(pet, log: List[str], label: str) -> dict[str, Any]:
             if raw_damage > 0:
                 damage_source = {
                     "source_sid": effect.get("source_sid"),
-                    "incoming": raw_damage,
+                    "incoming": mitigate_dot_tick(raw_damage, pet, effect),
                     "source_kind": (
                         effect.get("source_kind") or DAMAGE_SOURCE_DOT_TICK
                     ),
@@ -3419,8 +3505,6 @@ def end_of_turn_pet(pet, log: List[str], label: str) -> dict[str, Any]:
                     "school": effect.get("school", "magical"),
                     "subschool": effect.get("subschool"),
                     "lifesteal_pct": float(effect.get("lifesteal_pct", 0) or 0),
-                    # Pet packets are mitigated once, when the resolver applies them.
-                    "ignore_mitigation": bool(effect.get("ignore_mitigation")),
                 }
                 if effect.get("mindgames_player_produced"):
                     damage_source["mindgames_player_produced"] = True
