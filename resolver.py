@@ -95,7 +95,7 @@ def is_entity_type(target: PlayerState | PetState | None, entity_type: str) -> b
         return False
     return entity_type_of(target) == expected
 
-from .pet_ai import change_pet_template, run_pet_phase, cleanup_pets, living_pet_labels, prepare_pet_pre_action_effects, trigger_pre_action_special, apply_pet_resource_regen
+from .pet_ai import balance_linked_hp, change_pet_template, run_pet_phase, cleanup_pets, living_pet_labels, prepare_pet_pre_action_effects, trigger_pre_action_special, apply_pet_resource_regen
 
 # Centralized mechanics (passives/DoTs/mitigation/regen) live here.
 from .effects import (
@@ -2359,6 +2359,9 @@ def resolve_end_of_turn_stage(
                     "source_name": effect_name(effect["id"]),
                     "source_id": effect.get("id"),
                 })
+
+    # After the turn's last damage and healing, before pets expire and the winner is checked.
+    balance_linked_hp(match)
 
     if periodic_activations:
         # The post-periodic explosion can itself trigger deferred reactions;

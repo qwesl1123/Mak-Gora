@@ -38,6 +38,7 @@ from . import (
     test_content,
     test_combat_metadata,
     test_death_knight,
+    test_spirit_link,
     test_combat_smoke,
 )
 from .test_combat_metadata import (
@@ -84,6 +85,19 @@ from .test_death_knight import (
     scenario_death_knight_against_dodges_stealth_and_cyclone,
     scenario_death_knight_items_and_double_ko,
     scenario_death_knight_codex,
+)
+from .test_spirit_link import (
+    scenario_spirit_link_totem_definition_and_codex,
+    scenario_spirit_link_splits_evenly,
+    scenario_spirit_link_balances_three_times,
+    scenario_spirit_link_takes_hp_as_a_cost,
+    scenario_spirit_link_comes_after_damage_and_healing,
+    scenario_spirit_link_cannot_save_the_dying,
+    scenario_spirit_link_totem_under_area_attacks,
+    scenario_spirit_link_with_cyclone_and_mindgames,
+    scenario_spirit_link_after_astral_shift,
+    scenario_stolen_spirit_link_serves_the_thief,
+    scenario_spirit_link_log_line_and_cue,
 )
 from .test_content import (
     scenario_content_declarations,
@@ -667,6 +681,7 @@ _DOMAIN_MODULES = (
     test_content,
     test_combat_metadata,
     test_death_knight,
+    test_spirit_link,
     test_combat_smoke,
 )
 
@@ -1232,6 +1247,17 @@ SCENARIOS = [
     scenario_death_knight_against_dodges_stealth_and_cyclone,
     scenario_death_knight_items_and_double_ko,
     scenario_death_knight_codex,
+    scenario_spirit_link_totem_definition_and_codex,
+    scenario_spirit_link_splits_evenly,
+    scenario_spirit_link_balances_three_times,
+    scenario_spirit_link_takes_hp_as_a_cost,
+    scenario_spirit_link_comes_after_damage_and_healing,
+    scenario_spirit_link_cannot_save_the_dying,
+    scenario_spirit_link_totem_under_area_attacks,
+    scenario_spirit_link_with_cyclone_and_mindgames,
+    scenario_spirit_link_after_astral_shift,
+    scenario_stolen_spirit_link_serves_the_thief,
+    scenario_spirit_link_log_line_and_cue,
     scenario_all_playable_matchups_smoke,
 ]
 

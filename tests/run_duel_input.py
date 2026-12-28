@@ -138,10 +138,22 @@ if __name__ == "__main__":
     turns = resource_turns[match.room_id] = [SOCKETS.snapshot_for(match, viewer)]
     submit_turn(match, "pass_turn", "pass_turn")
     turns.append(SOCKETS.snapshot_for(match, viewer))
+    # The Shaman gives HP to the totem, then takes some on the totem's last turn.
+    match = make_match("shaman", "warrior")
+    match.room_id = "link"
+    viewer = match.players[0]
+    submit_turn(match, "spirit_link_totem", "pass_turn")
+    link_turns = [SOCKETS.snapshot_for(match, viewer)]
+    for hp, totem_hp in ((70, 20), (15, 45)):
+        shaman = match.state[viewer]
+        shaman.res.hp = hp
+        shaman.pets["p1_spirit_link_totem"].hp = totem_hp
+        submit_turn(match, "pass_turn", "pass_turn")
+        link_turns.append(SOCKETS.snapshot_for(match, viewer))
     prep = MatchState(room_id="prep", players=["p1", "p2"])
     fixture = Path(__file__).with_name("duel_input.js").read_text(encoding="utf-8")
     data = json.dumps({
-        "statusTurns": status_turns, "resourceTurns": resource_turns,
+        "statusTurns": status_turns, "resourceTurns": resource_turns, "linkTurns": link_turns,
         "snapshots": snapshots, "forms": forms, "prep": SOCKETS.snapshot_for(prep, "p1"),
         "streak": streak, "short": short, "execute": execute, "circle": circle, "stolen": stolen,
         "options": {"classes": options, "items": SOCKETS.ITEMS, "abilities": ABILITIES},

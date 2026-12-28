@@ -2043,6 +2043,7 @@
     <link rel="stylesheet" href="{{ versioned_static('css/duel-playback.css') }}" />
     <link rel="stylesheet" href="{{ versioned_static('css/duel-bar-fx.css') }}" />
     <link rel="stylesheet" href="{{ versioned_static('css/duel-bar-looks.css') }}" />
+    <link rel="stylesheet" href="{{ versioned_static('css/duel-spirit-link.css') }}" />
   </head>
 
   <body>
@@ -3322,6 +3323,12 @@
             <p>Summons a 5 HP totem that charges after it is placed. The next turn opens with its discharge of Nature magic, which breaks stealth and stuns the enemy champion and all their pets for 2 turns, then it disappears. A Blink, Vanish or boar guard used that turn comes too late. Immunity, Cloak of Shadows, Aspect of the Turtle or an already active dodge such as Blink protects the champion, but not their pets. Totems are immune to crowd control.</p>
           </div>
           <div class="doc-item">
+            <h4>Spirit Link Totem</h4>
+            <p><span class="stat">Cost: 10 Mana</span> | <span class="stat">Cooldown: 25</span></p>
+            <p><span class="stat">Command: <span class="kbd">spirit_link_totem</span></span></p>
+            <p>Summons a 3-turn totem with 100 HP. At the end of each turn, your HP and the totem's are added up and split evenly, so HP can flow either way. Shields are not shared. It cannot save you once you are at 0 HP. Totems are immune to crowd control.</p>
+          </div>
+          <div class="doc-item">
             <h4>Astral Explosion</h4>
             <p><span class="stat">Cost: 15 Mana</span> | <span class="stat">Type: Arcane</span> | <span class="stat">Cooldown: 20</span></p>
             <p><span class="stat">Command: <span class="kbd">astral_explosion</span></span></p>
@@ -3473,6 +3480,7 @@
     <script src="{{ versioned_static('js/duel-bar-fx-resources.js') }}"></script>
     <script src="{{ versioned_static('js/duel-bar-looks.js') }}"></script>
     <script src="{{ versioned_static('js/duel-bar-effects.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-spirit-link.js') }}"></script>
     <script src="{{ versioned_static('js/duel-shadowmourne.js') }}"></script>
     <script src="{{ versioned_static('js/duel-playback.js') }}"></script>
     <script>
@@ -3778,11 +3786,11 @@
         "AoE": ["Dragon Roar", "Cleave", "Swipe", "Shield of Vengeance", "Psychic Scream", "Multi-Shot", "Chain Lightning", "Astral Explosion", "Divine Storm", "Blood Boil", "Sacrificial Pact"],
         "Crowd Control": ["Ring of Ice", "Cheap Shot", "Kidney Shot", "Maim", "Cyclone", "Typhoon", "Fear", "Hammer of Justice", "Psychic Scream", "Freezing Trap", "Capacitor Totem", "Asphyxiate"],
         "Immunity": ["Ice Block", "Unending Resolve", "Divine Shield"],
-        "Defensive": ["Die by the Sword", "Ignore Pain", "Ice Barrier", "Vanish", "Cloak of Shadows", "Evasion", "Prowl", "Frenzied Regeneration", "Barkskin", "Dark Pact", "Shield of Vengeance", "Power Word: Shield", "Pain Suppression", "Mindgames", "Aspect of the Turtle", "Ancestral Guidance", "Icebound Fortitude", "Lichborne"],
+        "Defensive": ["Die by the Sword", "Ignore Pain", "Ice Barrier", "Vanish", "Cloak of Shadows", "Evasion", "Prowl", "Frenzied Regeneration", "Barkskin", "Dark Pact", "Shield of Vengeance", "Power Word: Shield", "Pain Suppression", "Mindgames", "Aspect of the Turtle", "Ancestral Guidance", "Spirit Link Totem", "Icebound Fortitude", "Lichborne"],
         "Mobility": ["Blink", "Demonic Gateway", "Demonic Circle: Teleport", "Disengage"],
-        "Healing": ["Wild Growth", "Regrowth", "Victory Rush", "Healthstone", "Drain Life", "Holy Light", "Lay on Hands", "Vampiric Touch", "Devouring Plague", "Penance", "Flash Heal", "Healing Stream", "Kill Command", "Death Strike", "Sacrificial Pact", "Lichborne"],
+        "Healing": ["Wild Growth", "Regrowth", "Victory Rush", "Healthstone", "Drain Life", "Holy Light", "Lay on Hands", "Vampiric Touch", "Devouring Plague", "Penance", "Flash Heal", "Healing Stream", "Spirit Link Totem", "Kill Command", "Death Strike", "Sacrificial Pact", "Lichborne"],
         "Utility": ["Thistle Tea", "Innervate", "Demonic Circle", "Mass Dispel", "Flare", "Astral Shift", "Mana Tide Totem", "Kill Command", "Dark Simulacrum"],
-        "Summon": ["Summon Imp", "Shadowfiend", "Frostsaber", "Emerald Serpent", "Barrens Boar", "Mana Tide Totem", "Capacitor Totem", "Raise Dead", "Dark Transformation", "Summon Gargoyle"],
+        "Summon": ["Summon Imp", "Shadowfiend", "Frostsaber", "Emerald Serpent", "Barrens Boar", "Mana Tide Totem", "Capacitor Totem", "Spirit Link Totem", "Raise Dead", "Dark Transformation", "Summon Gargoyle"],
         "Empowerment": ["Avenging Wrath"],
       };
 
@@ -4486,7 +4494,7 @@
         // Keep shield tooltips, but let absorption notes inherit the line color.
         let output = escapeHtml(textWithoutFx)
           .replace(/\(?\b\d+ absorbed by [^.)\n]+[.)]?/g, '<span class="log-absorb">$&</span>')
-          .replace(/\b(restores|heals|drains|recovers|healing|for|and) (\d+) HP\b/gi,
+          .replace(/\b(restores|heals|drains|recovers|healing|for|and|Spirit Link Totem transfers) (\d+) HP\b/gi,
             '$1 <span class="log-heal"><span class="n">$2</span> HP</span>');
         output = output.replace(classPattern, name =>
           `<span class="log-class-${classIdsByName.get(name)}">${name}</span>`);
@@ -4496,7 +4504,7 @@
         [
           { names: ["Frostsaber", "Emerald Serpent", "Barrens Boar"], className: "log-class-hunter" },
           { names: ["Imp"], className: "log-class-warlock" },
-          { names: ["Mana Tide Totem", "Capacitor Totem"], className: "log-class-shaman" },
+          { names: ["Mana Tide Totem", "Capacitor Totem", "Spirit Link Totem"], className: "log-class-shaman" },
           { names: ["Ghoul", "Monstrosity", "Gargoyle"], className: "log-class-death_knight" },
         ].forEach(({ names, className }) => {
           names.forEach((petName) => {
@@ -4663,6 +4671,7 @@
         }
         if (following) logDiv.scrollTop = logDiv.scrollHeight;
       }, cue => {
+        if (cue.event?.link) return playLink(cue);
         if (cue.res) renderChampionResources(cue, "cue");
         else renderChampionStatus(cue, "cue");
       }) ?? {
@@ -4781,10 +4790,17 @@
         }
         continueLogSync(batch);
         if (batch) {
+          const links = batch.flatMap(({ cues }) => cues || []).filter(cue => cue.event?.link);
           sync.pendingChampions = data;
+          renderPets(data, links);
           playback.play(batch, skipped => {
-            renderSnapshotChampions(sync.pendingChampions, skipped ? "instant" : "boundary");
+            const final = sync.pendingChampions;
+            if (skipped) window.spiritLink?.stop();
+            renderSnapshotChampions(final, skipped ? "instant" : "boundary");
             sync.pendingChampions = null;
+            if (!links.length) return;
+            if (window.spiritLink) spiritLink.after(() => renderPets(final));
+            else renderPets(final);
           });
         }
       }
@@ -5190,6 +5206,7 @@
         "shadowfiend":      "var(--priest-color)",
         "mana tide totem":  "var(--shaman-color)",
         "capacitor totem":  "var(--shaman-color)",
+        "spirit link totem": "var(--shaman-color)",
         "ghoul":            "var(--death_knight-color)",
         "monstrosity":      "var(--death_knight-color)",
         "gargoyle":         "var(--death_knight-color)",
@@ -5249,6 +5266,7 @@
         list.forEach((pet) => {
           const name = nameOf(pet);
           const row = append(container, "div", "pet-row");
+          if (pet?.id) row.dataset.petId = pet.id;
           const nameLine = append(row, "div", "pet-name-line");
           const nameEl = append(nameLine, "strong", "", name);
           const petColor = petColorForName(name);
@@ -5289,6 +5307,46 @@
         countEl.textContent = hasPets ? `${petCount} active` : "";
       }
 
+      // The page draws pets before the log plays. A pet that shares its HP with its owner in this
+      // turn shows the HP from before that until its cue, also when the snapshot no longer has it.
+      function renderPets(data, links = []) {
+        window.spiritLink?.stop();
+        const petsOf = side => {
+          const pets = data[`${side}_pets`] || [];
+          const linked = links.filter(cue => cue.side === side).map(({ event: { link } }) => (
+            { ...pets.find(pet => pet.id === link.id), id: link.id, name: link.name, hp: link.hp[0], hp_max: link.hp_max }));
+          if (!linked.length) return pets;
+          return [...pets.filter(pet => !linked.some(({ id }) => id === pet.id)), ...linked]
+            .sort((a, b) => (a.id < b.id ? -1 : 1)); // The server's order.
+        };
+        updatePetPanel(friendlyPetClip, friendlyPetCount, renderPetList(friendlyPets, petsOf("you")));
+        updatePetPanel(enemyPetClip, enemyPetCount, renderPetList(enemyPets, petsOf("enemy")));
+        alignPetPanels();
+      }
+
+      // One movement for the whole exchange. What the pet gains, its owner gives, and the reverse.
+      // Answers how long the log holds back the number, in ms.
+      function playLink(cue) {
+        const { side, res, event } = cue, { id, hp: [from, to], hp_max: max } = event.link;
+        const pets = side === "you" ? friendlyPets : enemyPets, ownerGains = to < from;
+        const bar = [...pets.children].find(row => row.dataset.petId === id)?.querySelector(".pet-hpbar");
+        const showOwner = () => renderChampionResources(
+          ownerGains ? cue : { ...cue, event: { kind: "damage", by: "link" } }, "cue");
+        if (!bar || !window.spiritLink) return void showOwner();
+        const showPet = () => {
+          bar.querySelector(".bar-text").textContent = `${to} / ${max}`;
+          bar.querySelector(".bar-fill").style.width = `${barPercent(to, max)}%`;
+          window.barFx?.play(bar, ownerGains ? "linkdraw" : barEffects.effectFor(event), { from: from / max, to: to / max });
+        };
+        const pet = { bar, from, to, max };
+        const owner = { bar: championBars[side].hpContainer, from: res.hp + to - from, to: res.hp, max: res.hp_max };
+        return 1000 * spiritLink.play({
+          giver: ownerGains ? pet : owner, taker: ownerGains ? owner : pet,
+          leave: ownerGains ? showPet : showOwner, land: ownerGains ? showOwner : showPet,
+          card: side === "you" ? friendlyCard : enemyCard, pets: pets.closest(".pet-panel-inner"),
+        });
+      }
+
       function isCurrentSnapshot(data) {
         return logSync && data?.match_id === logSync.matchId &&
           Number.isSafeInteger(data.turn) && data.turn >= (currentTurn ?? 0) &&
@@ -5323,19 +5381,16 @@
           setFriendlyItemLabel(enemyTrinket, data.enemy_items.trinket);
         }
 
-        const friendlyPetTotal = renderPetList(friendlyPets, data.you_pets);
-        const enemyPetTotal = renderPetList(enemyPets, data.enemy_pets);
-        updatePetPanel(friendlyPetClip, friendlyPetCount, friendlyPetTotal);
-        updatePetPanel(enemyPetClip, enemyPetCount, enemyPetTotal);
-        alignPetPanels();
-
         renderFriendlyCooldowns(data.friendly_cooldowns, data.ability_meta);
         
         const duplicate = data.log_length === lastLogLength && !liveTurn;
         receiveCombatLog(data, false, liveTurn);
         // Duplicate snapshots can refresh the final state without revealing it early.
         if (logSync.pendingChampions) logSync.pendingChampions = data;
-        else renderSnapshotChampions(data, duplicate ? "snapshot" : "instant");
+        else {
+          renderPets(data);
+          renderSnapshotChampions(data, duplicate ? "snapshot" : "instant");
+        }
 
         lockBtn.disabled = data.phase !== "prep" || data.you_locked_in;
       });
@@ -5735,7 +5790,7 @@
       const tipDesc = document.getElementById("tipDesc");
 
       (function buildTooltipDataFromDocs() {
-        const PET_NAMES = new Set(["Frostsaber", "Emerald Serpent", "Barrens Boar", "Imp", "Mana Tide Totem", "Capacitor Totem"]);
+        const PET_NAMES = new Set(["Frostsaber", "Emerald Serpent", "Barrens Boar", "Imp", "Mana Tide Totem", "Capacitor Totem", "Spirit Link Totem"]);
         // Pets whose text is on the card of the ability that brings them.
         const SUMMON_CARDS = {
           "Summon Imp": "Imp", "Raise Dead": "Ghoul", "Dark Transformation": "Monstrosity", "Summon Gargoyle": "Gargoyle",
@@ -5800,7 +5855,7 @@
         abilityTipData["Penance (Self)"] = abilityTipData["Penance"];
         for (const pet of ["Frostsaber", "Emerald Serpent", "Barrens Boar"]) abilityTipData["Call " + pet] = petTipData[pet];
         // A totem and the ability that summons it share a name and a card.
-        for (const totem of ["Mana Tide Totem", "Capacitor Totem"]) abilityTipData[totem] = petTipData[totem];
+        for (const totem of ["Mana Tide Totem", "Capacitor Totem", "Spirit Link Totem"]) abilityTipData[totem] = petTipData[totem];
         const fury = itemTooltips["Twin Blades of Azzinoth"].lines.find(line => line.type === "active");
         abilityTipData["Fury of Azzinoth"] = { meta: "", desc: fury.text.replace("Fury of Azzinoth — ", "") };
       })();

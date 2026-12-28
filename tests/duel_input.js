@@ -298,7 +298,7 @@ function testButtonStates() {
     .filter(([id, ability]) => !never.includes(id) && !ability.tags.includes("passive") && !abilityTipData[ability.name]?.desc);
   check(!bare.length, "stealable abilities without a tooltip: " + bare.map(([id]) => id));
   start("shaman");
-  for (const name of ["mana_tide_totem", "capacitor_totem"].map(cmd => tile(cmd).shown)) {
+  for (const name of ["mana_tide_totem", "capacitor_totem", "spirit_link_totem"].map(cmd => tile(cmd).shown)) {
     showAbilityTip(name, "log-ability-shaman", { clientX: 20, clientY: 20 });
     check(tipName.textContent === name && tipMeta.textContent.includes("Cooldown:") &&
       mkgTooltip.classList.contains("tip-visible"), "own tooltip " + name);
@@ -1285,7 +1285,7 @@ async function testBarLooks() {
   const second = friendlyPets.children[1].querySelector(".pet-name-line").textContent;
   check(second === "Imp2Stunned" && friendlyPets.scrollHeight === height, "pet number or status: " + second);
   // Totems show their type like any other pet, on the same single line.
-  for (const name of ["Mana Tide Totem", "Capacitor Totem"]) {
+  for (const name of ["Mana Tide Totem", "Capacitor Totem", "Spirit Link Totem"]) {
     renderPetList(friendlyPets, [{ ...imp, name, entity_type: "totem" }, imp]);
     const [totem, other] = friendlyPets.querySelectorAll(".pet-name-line");
     check(totem.querySelector(".pet-type")?.textContent === "Totem", name + " misses its type");
@@ -1338,6 +1338,61 @@ async function testBarLooks() {
   check(String(RED) === look && label() === orange, "restored looks miss their colors");
 }
 
+// A totem and its owner share HP. Both bars move at one cue, and the log waits for the health to land.
+async function testSpiritLink() {
+  const real = window.setTimeout;
+  const until = async (ready, label) => {
+    for (let i = 0; i < 600 && !ready(); i++) await new Promise(resolve => real(resolve, 15));
+    check(ready(), label);
+  };
+  const totem = () => friendlyPets.querySelector(".bar-text")?.textContent;
+  const line = () => logDiv.lastElementChild.textContent;
+  const settled = () => !logSync.pendingChampions && !spiritLink.playing;
+  function final(turn, label) {
+    const [pet] = turn.you_pets;
+    check(friendlyHpText.textContent === turn.you.hp + " / " + turn.you.hp_max, label + " HP " + friendlyHpText.textContent);
+    check(totem() === (pet && pet.hp + " / " + pet.hp_max), label + " totem " + totem());
+    check(!document.querySelector(".spirit-link, .link-bar, .link-even"), label + " left something behind");
+  }
+  const [initial, gives, last] = fixture.linkTurns;
+  function begin() {
+    receive("duel_role", "P1", "link");
+    receive("duel_snapshot", initial);
+    final(initial, "link initial");
+  }
+  // The log runs ahead to the link, which plays at its own speed.
+  window.setTimeout = (run, ms, ...args) => real(run, spiritLink.playing ? ms : ms / 20, ...args);
+  try {
+    begin();
+    for (const turn of [gives, last]) {
+      const { hp, hp_max } = Object.values(turn.log_resources).flat().find(cue => cue.event?.link).event.link;
+      receive("duel_snapshot", turn);
+      receive("duel_snapshot", turn); // Duplicates must not reveal the result.
+      // Also the totem that this turn takes away is still there.
+      check(totem() === hp[0] + " / " + hp_max, "the totem is ahead of the log");
+      await until(() => line().includes("transfers"), "no transfer line");
+      check(!spiritLink.playing || !/transfers \d/.test(line()), "the number is ahead of its health");
+      await until(() => /transfers \d/.test(line()), "no number");
+      // Green only for HP that the champion gains.
+      check(Boolean(logDiv.lastElementChild.querySelector(".log-heal")) === hp[1] < hp[0], "color of the number");
+      await until(settled, "the link does not end");
+      final(turn, "link of turn " + turn.turn);
+    }
+    // A link that is skipped or overtaken by the next turn leaves the final numbers.
+    for (const turn of [gives, last]) {
+      begin();
+      receive("duel_snapshot", gives);
+      await until(() => line().includes("transfers"), "no second transfer line");
+      if (turn === gives) window.dispatchEvent(new Event("pagehide"));
+      else receive("duel_snapshot", last);
+      await until(settled, "the turn does not end");
+      final(turn, "cut short at turn " + turn.turn);
+    }
+  } finally {
+    window.setTimeout = real;
+  }
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
   try {
     testInput();
@@ -1345,6 +1400,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     testPlayback("text");
     testPlayback("buttons");
     await testBarLooks();
+    await testSpiritLink();
     start("druid");
     document.title = "PASS - combat input";
   } catch (error) {
