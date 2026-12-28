@@ -1291,6 +1291,17 @@ async function testBarLooks() {
     check(totem.querySelector(".pet-type")?.textContent === "Totem", name + " misses its type");
     check(totem.offsetHeight === other.offsetHeight, name + " and its type need two lines");
   }
+  // A long name gives way to a status, and even a pile of statuses stays on one line.
+  const serpent = { ...imp, name: "Emerald Serpent", entity_type: "beast" };
+  renderPetList(friendlyPets, [serpent]);
+  const single = friendlyPets.scrollHeight;
+  for (const labels of [["Stunned"], ["Feared", "Stunned", "Freezing Trap", "Cyclone"]]) {
+    renderPetList(friendlyPets, [{ ...serpent, statuses: labels.map(label => ({ label })) }]);
+    const line = friendlyPets.querySelector(".pet-name-line"), status = line.querySelector(".pet-type");
+    check(friendlyPets.scrollHeight === single, labels + " makes the pet box taller");
+    check(line.scrollWidth <= line.clientWidth && line.querySelector("strong").offsetWidth > 20, labels + " pushes the name out");
+    check(labels.length > 1 || status.scrollWidth <= status.clientWidth, labels + " is cut short");
+  }
   renderPetList(friendlyPets, []);
   clip.classList.remove("has-pets");
 
