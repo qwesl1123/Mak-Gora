@@ -1,0 +1,17 @@
+/* The canvas of the class special effects. duel-fx-stage.js draws on it. */
+.fx-stage { position: absolute; z-index: 30; max-width: none; pointer-events: none; }
+
+/* A copy of a bar's number, over the canvas. The real one is hidden meanwhile. */
+.fx-numbers { position: absolute; z-index: 31; width: 0; height: 0; pointer-events: none; }
+.fx-numbers > div { position: absolute; }
+.fx-numbers .bar-text {
+  transition: none;
+  text-shadow: 0 0 2px #000, 0 0 2px #000, 1px 1px 1px #000, -1px -1px 1px rgba(0, 0, 0, .8),
+    1px -1px 1px rgba(0, 0, 0, .8), -1px 1px 1px rgba(0, 0, 0, .8);
+}
+.fx-lifted .bar-text { visibility: hidden; }
+
+/* The box of a card and its two sides lie at the same depth. While an effect tilts the card, the browser finds now the
+   one, now the other under the mouse. Only the sides are there to be pressed. */
+.card-inner { pointer-events: none; }
+.card-inner > .card-face { pointer-events: auto; }

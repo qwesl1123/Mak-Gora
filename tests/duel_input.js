@@ -381,6 +381,9 @@ function testLayout() {
 function testStatusTransitions() {
   const frames = new Map();
   const request = window.requestAnimationFrame, cancel = window.cancelAnimationFrame;
+  // Mindgames also turns the HP bar inside out. Only the status text's own frames count here.
+  const { mindgames } = window;
+  window.mindgames = null;
   const colors = new Set();
   const addStop = CanvasGradient.prototype.addColorStop;
   CanvasGradient.prototype.addColorStop = function(offset, color) {
@@ -465,6 +468,7 @@ function testStatusTransitions() {
     show([], "instant");
     check(!canvas() && !frames.size, "reset cleanup");
   } finally {
+    window.mindgames = mindgames;
     CanvasGradient.prototype.addColorStop = addStop;
     window.requestAnimationFrame = request;
     window.cancelAnimationFrame = cancel;
