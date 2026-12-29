@@ -407,6 +407,55 @@ async function testLastingEffects() {
   }
 }
 
+// ---- the browser takes the picture away, and gives it back ------------------------------------------------------
+async function testLostPicture() {
+  if (!drawn) return;
+  const lose = async label => {
+    const canvas = stageOf(), gone = canvas.getContext("webgl").getExtension("WEBGL_lose_context");
+    const happens = event => new Promise(done => canvas.addEventListener(event, done, { once: true }));
+    let told = happens("webglcontextlost");
+    gone.loseContext();
+    await told;
+    await wait(20); // The browser only gives it back once the event is over.
+    check(!stageOf() && !document.querySelector(".fx-lifted, .fx-numbers .bar-text"), label + ": an empty picture stays on the page");
+    for (const el of [friendlyPetClip, enemyPetClip, ...document.querySelectorAll(".card-inner")]) check(!el.style.translate, label + ": a box stays where the wave threw it");
+    return async () => { told = happens("webglcontextrestored"); gone.restoreContext(); await told; };
+  };
+  for (const [name, seats] of Object.entries(fixture.lasting)) for (const [seat, [snapshot]] of seats.entries()) {
+    const label = `Lost, ${name}, seat ${seat + 1}`;
+    begin(snapshot);
+    toTheCards();
+    pass(2600, 25);
+    const back = await lose(label);
+    pass(1500, 25);
+    agrees(snapshot, label);
+    check(!stageOf(), label + ": it draws without a picture");
+    await back();
+    pass(300, 25);
+    check(stageOf(), label + ": the effect does not come back");
+    agrees(snapshot, label + ", back again");
+    receive("disconnect");
+    pass(500, 25);
+    clean(label);
+  }
+  // In the middle of a wave the log goes on, and the pets still change at their own numbers.
+  for (const [seat, [before, after]] of fixture.roar["an old pet"].entries()) {
+    const label = `Lost, a wave, seat ${seat + 1}`, clip = seat ? friendlyPetClip : enemyPetClip;
+    begin(before);
+    clip.scrollIntoView({ block: "center" });
+    const { look } = watchCourse(before, after, label);
+    receive("duel_snapshot", after);
+    until(() => clip.style.translate, label + ": no wave", 25, look);
+    const back = await lose(label);
+    until(settled, label + ": no end", 25, look);
+    agrees(after, label);
+    await back();
+    pass(2500, 25);
+    agrees(after, label + ", back again");
+    clean(label);
+  }
+}
+
 function toTheCards() {
   const [a, b] = [friendlyCard, enemyCard].map(card => card.getBoundingClientRect());
   scrollTo(0, scrollY + (Math.min(a.top, b.top) + Math.max(a.bottom, b.bottom)) / 2 - innerHeight / 2);
@@ -525,7 +574,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.head.append(Object.assign(document.createElement("style"), { textContent: ".card-inner { transition-duration: .12s; }" }));
     takeTheClock();
     const only = new URLSearchParams(location.search).get("only");
-    for (const [name, test] of Object.entries({ testApocalypse, testMindgames, testOrigin, testDragonRoar, testLastingEffects, testFonts })) if (!only || only === name) await test();
+    for (const [name, test] of Object.entries({ testApocalypse, testMindgames, testOrigin, testDragonRoar, testLastingEffects, testLostPicture, testFonts })) if (!only || only === name) await test();
     check(!warnings.length, "a drawing failed: " + warnings[0]);
     document.title = "PASS - class effects" + (drawn ? "" : " (without WebGL)");
     if (inFrame) window.parent.postMessage({ result: document.title }, "*");
