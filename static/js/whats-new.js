@@ -1,7 +1,7 @@
 // Draws the What's new page from whats-new-data.js. Every text goes in as text, never as markup.
 (() => {
   "use strict";
-  const root = document.getElementById("whatsNew"), updates = window.WHATS_NEW || [];
+  const root = document.getElementById("whatsNew"), updates = window.WHATS_NEW || [], labels = window.WHATS_NEW_LABELS;
   if (!root) return;
 
   const el = (tag, name, ...kids) => {
@@ -26,9 +26,9 @@
 
   function ability({ name, cost, wait, text }) {
     const price = el("div", "wn-cost");
-    if (cost === "Free") price.append("Free");
-    else price.append(el("b", "", /^\d+$/.test(cost) ? `${cost} Runic Power` : cost));
-    price.append(wait ? `, cooldown ${wait}` : ", no cooldown");
+    if (cost === "Free") price.append(labels.free);
+    else price.append(el("b", "", /^\d+$/.test(cost) ? `${cost} ${labels.resource}` : cost));
+    price.append(", ", wait ? `${labels.cooldown} ${wait}` : labels.noCooldown);
     return el("div", "wn-ability", el("h4", "", name), price, el("p", "", text));
   }
 
@@ -39,11 +39,11 @@
       return td;
     };
     return el("table", "wn-changes",
-      el("thead", "", el("tr", "", ["Ability", "What", "Before", "Now"].map(text => el("th", "", text)))),
+      el("thead", "", el("tr", "", labels.changes.map(text => el("th", "", text)))),
       el("tbody", "", list.map(({ name, who, what, was, now }) => {
         const title = cell("name", name);
         if (who) title.style.color = `var(--${who})`;
-        return el("tr", "", title, cell("what", what), cell("was", was, "Before"), cell("now", now, "Now"));
+        return el("tr", "", title, cell("what", what), cell("was", was, labels.changes[2]), cell("now", now, labels.changes[3]));
       })));
   }
 
@@ -53,7 +53,7 @@
       const soul = el("div", "wn-soul");
       soul.style.setProperty("--share", (share / top) * 100);
       soul.style.setProperty("--i", i);
-      return el("li", "", el("div", "wn-pillar", soul), el("strong", "", `+${share}%`), el("span", "", turn), el("span", "", `${value} Attack`));
+      return el("li", "", el("div", "wn-pillar", soul), el("strong", "", `+${share}%`), el("span", "", turn), el("span", "", `${value} ${labels.attack}`));
     }));
     return el("div", "wn-harvest",
       el("div", "", turns, el("p", "wn-hint", base)),
@@ -64,7 +64,7 @@
   function linked({ owner, totem, from, to, max }) {
     const bar = (name, kind, before) => {
       const fill = el("i"), value = el("b", "", "");
-      return { fill, value, node: el("div", "", el("div", "wn-bar-name", el("span", "", name, el("small", "", `from ${before} HP`)), value), el("div", `wn-bar ${kind}`, fill)) };
+      return { fill, value, node: el("div", "", el("div", "wn-bar-name", el("span", "", name, el("small", "", `${labels.from} ${before} ${labels.hp}`)), value), el("div", `wn-bar ${kind}`, fill)) };
     };
     const a = bar(owner, "", from[0]), b = bar(totem, "totem", from[1]);
     const space = "http://www.w3.org/2000/svg", flow = document.createElementNS(space, "svg");
@@ -86,7 +86,7 @@
       [a, b].forEach((it, i) => {
         const hp = from[i] + (to[i] - from[i]) * share;
         it.fill.style.transform = `scaleX(${hp / max[i]})`;
-        it.value.textContent = `${Math.round(hp)} HP`;
+        it.value.textContent = `${Math.round(hp)} ${labels.hp}`;
       });
     };
     show(1);
@@ -156,7 +156,7 @@
       if (wear(span, data.legendary)) {
         band.classList.add("wn-legendary");
         heading.replaceChildren(span);
-        words.append(el("p", "wn-hint", "Tap the name to swing it."));
+        words.append(el("p", "wn-hint", labels.swing));
       }
     }
     if (data.facts) words.append(facts(data.facts));
@@ -180,7 +180,7 @@
     const canvas = el("canvas", "wn-ground");
     canvas.setAttribute("aria-hidden", "true");
     const name = el(first ? "div" : "h2", ""), number = el("p", "wn-number", data.number, data.date && el("span", "", data.date));
-    const box = el("header", "wn-hero", canvas, first && el("h1", "", "What's new"), name, number, data.intro && el("p", "wn-intro", data.intro));
+    const box = el("header", "wn-hero", canvas, first && el("h1", "", labels.title), name, number, data.intro && el("p", "wn-intro", data.intro));
     // Sizes are known only once it stands on the page.
     queueMicrotask(() => {
       window.expansionFx?.ground(canvas, data);
@@ -202,14 +202,14 @@
         return link;
       }));
       if (updates.length > 1) {
-        const link = el("a", "", "Earlier updates");
+        const link = el("a", "", labels.earlier);
         link.href = expansions[1] ? `#${slug(expansions[1].name)}` : "#earlier-updates";
         jump.append(link);
       }
       top.append(jump);
       root.append(top, ...bands);
     } else {
-      top.append(el("p", "wn-open", "Show all of it"));
+      top.append(el("p", "wn-open", labels.showAll));
       const old = el("details", "wn-old", el("summary", "", top), ...bands);
       old.id = key;
       root.append(old);
@@ -217,13 +217,13 @@
   });
 
   const ledger = el("section", "wn-band wn-ledger", inside(
-    small.length ? el("h2", "", "Earlier updates") : null,
+    small.length ? el("h2", "", labels.earlier) : null,
     small.map(data => el("article", "wn-entry",
       el("p", "wn-number", data.number, data.date && el("span", "", data.date)),
       el("div", "", el("h3", "", data.name), lines(data.lines))))));
   ledger.id = "earlier-updates";
   ledger.style.background = "#0f0a08";
-  const home = el("a", "", "Back to the main page");
+  const home = el("a", "", labels.home);
   home.href = "/";
   ledger.firstChild.append(el("p", "wn-end", home));
   breakEdge(ledger, 77713);

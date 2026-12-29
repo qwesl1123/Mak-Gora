@@ -1,4 +1,4 @@
-// Everything the What's new page says, newest first.
+// Everything the What's new page says, newest first. The fixed labels around the updates are at the end.
 //
 // A new expansion is one new entry at the top. Only number, name and one part are needed:
 //
@@ -216,3 +216,20 @@ window.WHATS_NEW = [
     ],
   },
 ];
+
+// The labels that stay the same with every update.
+window.WHATS_NEW_LABELS = {
+  title: "What's new",
+  earlier: "Earlier updates",
+  showAll: "Show all of it",
+  home: "Back to the main page",
+  swing: "Tap the name to swing it.",
+  changes: ["Ability", "What", "Before", "Now"],
+  free: "Free",
+  resource: "Runic Power",
+  cooldown: "cooldown",
+  noCooldown: "no cooldown",
+  attack: "Attack",
+  from: "from",
+  hp: "HP",
+};
