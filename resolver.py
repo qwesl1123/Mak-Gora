@@ -667,17 +667,41 @@ def _resolve_target_post_damage_reactions_stage(
         deferred_break_on_damage_logs.append(f"{effect_name} on {_entity_log_label(target_entity)} breaks on damage.")
 
 
+def _resolve_backlash(
+    actor: PlayerState,
+    ability: Mapping[str, Any],
+    damage: int,
+    *,
+    apply_damage: Callable[..., Dict[str, Any]],
+    absorb_suffix: Callable[[int, list[Dict[str, Any]] | None], str],
+) -> str:
+    """Hit the caster with their own ability's ``backlash_from_damage``, and return the log line."""
+    result = apply_damage(
+        actor,
+        actor,
+        damage,
+        actor.sid,
+        f"{ability['name']} backlash",
+        mindgames_flip_damage=False,
+        damage_instances=[damage],
+        school=ability["school"],
+        subschool=ability["subschool"],
+        allow_redirect=False,
+        source_kind=DAMAGE_SOURCE_SELF,
+    )
+    return (
+        f"{participant_ref(actor.sid)} suffers {damage_phrase(damage, result)}{result.get('resource_cue', '')} "
+        f"from the backlash of {ability['name']}.{absorb_suffix(result['absorbed'], result['absorbed_breakdown'])}"
+    )
+
+
 def _resolve_actor_post_damage_reactions_stage(
     *,
     actor_sid: str,
-    target_sid: str,
     dealt: int,
     ability_id: str,
     ability: Dict[str, Any],
     actor: PlayerState,
-    target: PlayerState,
-    apply_damage: Callable[..., Dict[str, Any]],
-    absorb_suffix: Callable[[int, list[Dict[str, Any]] | None], str],
     resolve_player_produced_healing: Callable[..., PlayerHealingApplicationResult],
     grant_resource: Callable[..., int],
     combat_totals: Dict[str, Dict[str, int]],
@@ -705,29 +729,6 @@ def _resolve_actor_post_damage_reactions_stage(
             log.append(str(healing_result.get("log") or ""))
         elif gained > 0:
             log.append(f"{participant_ref(actor_sid)} heals {gained} HP{healing_result.get('resource_cue', '')} from {source_name}.")
-
-    if ability_id == "death" and target.res.hp > 0 and dealt > 0:
-        backlash = int(dealt * 1.0)
-        if backlash > 0:
-            backlash_result = apply_damage(
-                actor,
-                actor,
-                backlash,
-                actor_sid,
-                "Shadow Word: Death backlash",
-                mindgames_flip_damage=False,
-                damage_instances=[backlash],
-                school=ability["school"],
-                subschool=ability["subschool"],
-                allow_redirect=False,
-                source_kind=DAMAGE_SOURCE_SELF,
-            )
-            log.append(
-                f"{participant_ref(actor_sid)} suffers {damage_phrase(backlash, backlash_result)}"
-                f"{backlash_result.get('resource_cue', '')} "
-                f"from the backlash of Shadow Word: Death."
-                f"{absorb_suffix(backlash_result['absorbed'], backlash_result['absorbed_breakdown'])}"
-            )
 
     lifesteal = float(ability.get("heal_from_damage", 0) or 0)
     if dealt > 0 and lifesteal > 0 and actor.res:
@@ -5772,19 +5773,15 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     # These reactions use damage from both completed casts, including procs.
     # Showing them earlier can hide an HP change or spend a shield out of order.
     post_damage_logs: dict[str, list[str]] = {sid: [] for sid in sids}
-    for actor_sid, target_sid, result in ((sids[0], sids[1], result1), (sids[1], sids[0], result2)):
+    for actor_sid, result in ((sids[0], result1), (sids[1], result2)):
         ability_id = str(result.get("ability_id", "") or "")
         ability = ABILITIES.get(ability_id, {})
         _resolve_actor_post_damage_reactions_stage(
             actor_sid=actor_sid,
-            target_sid=target_sid,
             dealt=int(total_dealt_by_actor.get(actor_sid, 0) or 0),
             ability_id=ability_id,
             ability=ability,
             actor=match.state[actor_sid],
-            target=match.state[target_sid],
-            apply_damage=apply_damage,
-            absorb_suffix=absorb_suffix,
             resolve_player_produced_healing=resolve_current_player_produced_healing,
             grant_resource=grant_resource,
             combat_totals=match.combat_totals,
@@ -5795,11 +5792,24 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             resource_challenger_mode=result.get("resource_challenger_mode"),
         )
 
+    # Decide for both casters before either backlash lands, and after a drain may
+    # have saved its target. Otherwise the result would depend on who is player 1.
+    backlash_by_actor = {}
+    for actor_sid, target_sid, result in ((sids[0], sids[1], result1), (sids[1], sids[0], result2)):
+        ability = ABILITIES.get(str(result.get("ability_id") or ""), {})
+        backlash = int(total_dealt_by_actor.get(actor_sid, 0) * ability.get("backlash_from_damage", 0))
+        if backlash > 0 and match.state[target_sid].res.hp > 0:
+            backlash_by_actor[actor_sid] = (ability, backlash)
+    backlash_logs = {
+        sid: _resolve_backlash(match.state[sid], ability, backlash, apply_damage=apply_damage, absorb_suffix=absorb_suffix)
+        for sid, (ability, backlash) in backlash_by_actor.items()
+    }
+
     def display_priority(sid: str) -> int:
         defenses = turn_ctx.immediate_contexts[sid].get("pre_resolved_self_effects", {})
         if any((sid, effect_id) in blocked_by for effect_id in defenses):
             return 0
-        return _action_log_priority(ABILITIES.get(cast_ids[sid], {}), has_reaction=bool(post_damage_logs[sid]))
+        return _action_log_priority(ABILITIES.get(cast_ids[sid], {}), has_reaction=bool(post_damage_logs[sid]) or sid in backlash_logs)
 
     # The casts enter the log only now, because their hits show the gains above.
     # Casts with a fixed order are shown in it, so a dodge comes before the
@@ -5813,6 +5823,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     match.log.extend(deferred_dispel_logs)
     for sid in sids:
         match.log.extend(post_damage_logs[sid])
+    match.log.extend(backlash_logs.values())
 
     end_of_turn_result = resolve_end_of_turn_stage(
         match=match,

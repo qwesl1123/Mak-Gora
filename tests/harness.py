@@ -248,7 +248,7 @@ def make_match(p1_class, p2_class, p1_items=None, p2_items=None, seed=123, *, pl
     return match
 
 
-def submit_turn(match, p1_ability_id, p2_ability_id):
+def submit_turn(match, p1_ability_id, p2_ability_id, *, allow_overkill=False):
     s1, s2 = match.players
     prior_turn, prior_log_sequence = match.turn, match.log.sequence
     # Resolver fixtures include deliberately invalid commitments to exercise
@@ -258,7 +258,7 @@ def submit_turn(match, p1_ability_id, p2_ability_id):
         match.submitted[sid] = resolver.normalize_player_action({"ability_id": ability_id})
     resolve_turn(match)
     if match.turn == prior_turn + 1:
-        _assert_invariants(match, prior_turn, prior_log_sequence)
+        _assert_invariants(match, prior_turn, prior_log_sequence, allow_overkill=allow_overkill)
     else:
         raise AssertionError("turn did not resolve")
     return state_extract(match)

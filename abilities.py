@@ -1184,6 +1184,7 @@ ABILITIES = {
         "tags": ["spell", "attack", "magic"],
         "cooldown": 5,
         "classes": ["priest"],
+        "backlash_from_damage": 1.0,
     },
     "shadowfiend": {
         "name": "Shadowfiend",

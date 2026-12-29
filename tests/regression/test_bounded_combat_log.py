@@ -1098,15 +1098,14 @@ def scenario_resource_reveal_post_damage_healing() -> bool:
             assert f"cast {expected[0]}." in first and f"cast {expected[1]}." in second
             assert "drains 8 HP." in heal
 
-    # Reordering the casts must never reorder the two post-damage reactions.
+    # The drain always comes before the backlash, whoever is player 1.
     for match, actions, priest, warlock in _both_player_orders(("priest", "death"), ("warlock", "drain_life")):
         submit_turn(match, *actions)
         death, drain, *reactions = _turn_lines(match, 1)
         assert "cast Shadow Word: Death." in death and "cast Drain Life." in drain
         assert len(reactions) == 2
-        for sid, reaction in zip(match.players, reactions):
-            assert reaction.startswith(participant_ref(sid))
-            assert ("backlash" if sid == priest.sid else "drains") in reaction
+        for sid, reaction, text in zip((warlock.sid, priest.sid), reactions, ("drains", "backlash")):
+            assert reaction.startswith(participant_ref(sid)) and text in reaction
     return True
 
 
