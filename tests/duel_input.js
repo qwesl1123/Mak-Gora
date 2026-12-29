@@ -876,6 +876,7 @@ function testResourcePlayback(timers) {
       multihit: "power spend,enemy HP unmaking,enemy HP unmaking",
       drain: "enemy power spend,HP smolder,power spend,enemy HP blacktide,HP siphon",
       mirror: "power spend,enemy HP blacktide,enemy power spend,HP blacktide,HP siphon,enemy HP siphon",
+      backlash: "enemy power spend,HP smolder,power spend,enemy HP blacktide,HP blacktide",
       rescue: "enemy power spend,HP smolder,power spend,HP vigil",
       lethal: "enemy power spend,HP smolder",
       form: "enemy power spend,HP smolder,power gain",

@@ -12,6 +12,8 @@ from .effects import (
     modify_stat,
     has_flag,
     get_cant_act_reason,
+    damage_immunity_source,
+    immunity_log,
     is_damage_immune,
     apply_ability_dot,
     apply_effect_by_id,
@@ -177,8 +179,9 @@ def _resolve_pet_damage_and_log(
 ) -> dict:
     normalized_school = "magical" if school == "magic" else school
     guard = single_target_redirect_pet(enemy)
-    if is_damage_immune(guard or enemy, "physical" if normalized_school == "physical" else "magic"):
-        match.log.append(_pet_log(owner_sid, pet, action_text, "Immune!"))
+    immunity = damage_immunity_source(guard or enemy, "physical" if normalized_school == "physical" else "magic")
+    if immunity is not None:
+        match.log.append(_pet_log(owner_sid, pet, action_text, immunity_log(immunity)))
         return {"hp_damage": 0, "absorbed": 0, "total_incoming": 0, "source_kind": DAMAGE_SOURCE_PET}
     # apply_damage() mitigates a redirected packet for the guarding pet, so the
     # champion's own armor must not reduce it first.

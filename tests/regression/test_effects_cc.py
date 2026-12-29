@@ -146,7 +146,7 @@ def scenario_physical_stuns_land_through_physical_protection() -> bool:
     # Die by the Sword and Evasion stop physical damage only. Giving a stun the
     # physical school must not make either of them stop it.
     stuns = (("rogue", "cheap_shot"), ("rogue", "kidney_shot"), ("druid", "maim"))
-    protections = (("warrior", "die_by_sword", "Immune!"), ("rogue", "evasion", "Evaded!"))
+    protections = (("warrior", "die_by_sword", "Immune due to Die by the Sword!"), ("rogue", "evasion", "Evaded!"))
 
     def attack(attacker_class: str, action: str, defender_class: str, first: str, second: str, order: int) -> tuple[Any, list[str]]:
         """Return the defender and the lines of turn 2, where ``action`` meets ``second``."""

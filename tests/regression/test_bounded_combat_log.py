@@ -287,7 +287,7 @@ def scenario_control_and_protection_log_priority() -> bool:
 
     for ability, name, outcome, duration in (
         ("blink", "Blink", "Target blinks away — Miss.", 1),
-        ("iceblock", "Ice Block", "Immune!", 2),
+        ("iceblock", "Ice Block", "Immune due to Ice Block!", 2),
     ):
         for match, actions, caster, defender in _both_player_orders(("mage", "fireball"), ("mage", ability)):
             submit_turn(match, *actions)
@@ -296,6 +296,19 @@ def scenario_control_and_protection_log_priority() -> bool:
             assert match.log[2].endswith(outcome)
             assert caster.res.mp == 72 and defender.res.hp == defender.res.hp_max
             assert effects.get_effect(defender, ability)["duration"] == duration
+
+    # A full immunity wins over a school-specific ward. Every hit gets a
+    # result, but each viewer should only read the name once in the cast.
+    for match, actions, mage, paladin in _both_player_orders(("mage", "arcane_barrage"), ("paladin", "divine_shield")):
+        effects.apply_effect_by_id(paladin, "cloak_of_shadows")
+        submit_turn(match, *actions)
+        assert paladin.res.hp == paladin.res.hp_max
+        for viewer in match.players:
+            snap = SOCKETS.snapshot_for(match, viewer)
+            line = snap["log"][2]
+            assert "cast Arcane Barrage." in line and line.count("Immune due to Divine Shield!") == 1, line
+            assert line.count("Immune!") == 2 and "Cloak" not in line, line
+            assert snap["log"] == SOCKETS._combat_log_payload(match, viewer, after=0)["log"]
     return True
 
 
@@ -1107,7 +1120,9 @@ def scenario_resource_reveal_backlash_after_shield_break() -> bool:
             submit_turn(match, *(("shield", "fireball") if priest_first else ("fireball", "shield")))
             assert effects.absorb_total(priest) == (13 if gear else 5)
             submit_turn(match, *actions)
-            assert "backlash of Shadow Word: Death" in _turn_lines(match, 2)[-1]
+            *earlier, cast, backlash = _turn_lines(match, 2)
+            assert any("cast Fireball." in line for line in earlier)
+            assert "cast Shadow Word: Death." in cast and "backlash of Shadow Word: Death" in backlash
             if gear:
                 expected = [(95, 6), (95, 0), (87, 0)] if priest_first else [(95, 3), (90, 0), (82, 0)]
             else:
@@ -1117,6 +1132,15 @@ def scenario_resource_reveal_backlash_after_shield_break() -> bool:
                 side = "you" if viewer == priest.sid else "enemy"
                 cues = _bar_cues(match, viewer, side)
                 assert [(res["hp"], res["absorb"]) for text, res, _ in cues if text.endswith(" damage")] == expected
+
+    # Both Priests' hits must still precede either backlash.
+    match = make_match("priest", "priest")
+    submit_turn(match, "death", "death")
+    lines = _turn_lines(match, 1)
+    assert len(lines) == 4
+    for index, sid in enumerate(match.players):
+        assert lines[index].startswith(participant_ref(sid)) and "cast Shadow Word: Death." in lines[index]
+        assert lines[index + 2].startswith(participant_ref(sid)) and "backlash" in lines[index + 2]
     return True
 
 

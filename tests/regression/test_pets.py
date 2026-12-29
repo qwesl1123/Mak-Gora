@@ -614,7 +614,7 @@ def scenario_guarding_boar_takes_on_hit_effects() -> bool:
         entity.effects.append({"id": "test_ward", "name": "Test Ward", "duration": 5, "flags": {"immune_physical": True}})
         submit_turn(match, "basic_attack", _DEF_PASS)
         assert (boar.hp < boar.hp_max) is damaged and hunter.res.hp == hunter.res.hp_max, f"{immune} immune"
-        assert any("Immune!" in line for line in match.log) is not damaged, f"{immune} immune"
+        assert any("Immune due to Test Ward!" in line for line in match.log) is not damaged, f"{immune} immune"
     return True
 
 
@@ -1038,7 +1038,7 @@ def scenario_imp_firebolt_immunity_logs_under_cloak() -> bool:
     effects.remove_effect(rogue, "stealth")
     submit_turn(match, "summon_imp", "cloak")
     latest_turn = _turn_lines(match, 1)
-    assert any("Imp casts Firebolt. Immune!" in line for line in latest_turn), "Imp Firebolt should log immunity when Cloak blocks magical damage"
+    assert any("Imp casts Firebolt. Immune due to Cloak of Shadows!" in line for line in latest_turn)
     assert not any("Imp casts Firebolt for" in line for line in latest_turn), "Imp should not log damage when fully immune"
     assert _has_effect(rogue, "cloak_of_shadows"), "Cloak should still be active"
     return True
@@ -1049,7 +1049,7 @@ def scenario_imp_firebolt_target_check_ordering() -> bool:
     submit_turn(stealth_then_immunity, "summon_imp", "cloak")
     stealth_turn = _turn_lines(stealth_then_immunity, 1)
     assert any("Imp casts Firebolt. Target is stealthed — Miss!" in line for line in stealth_turn), "Stealth should be checked before immunity for Imp Firebolt"
-    assert not any("Imp casts Firebolt. Immune!" in line for line in stealth_turn), "Stealth+immunity overlap should not log immunity first"
+    assert not any("Imp casts Firebolt. Immune" in line for line in stealth_turn), "Stealth+immunity overlap should not log immunity first"
 
     blink_then_immunity = make_match("warlock", "mage", seed=123)
     mage = blink_then_immunity.state[blink_then_immunity.players[1]]
@@ -1057,12 +1057,12 @@ def scenario_imp_firebolt_target_check_ordering() -> bool:
     submit_turn(blink_then_immunity, "summon_imp", "blink")
     blink_turn = _turn_lines(blink_then_immunity, 1)
     assert any("Imp casts Firebolt. Target blinks away — Miss." in line for line in blink_turn), "Blink-like untargetable should be checked before immunity for Imp Firebolt"
-    assert not any("Imp casts Firebolt. Immune!" in line for line in blink_turn), "Blink+immunity overlap should not log immunity first"
+    assert not any("Imp casts Firebolt. Immune" in line for line in blink_turn), "Blink+immunity overlap should not log immunity first"
 
     pure_immunity = make_match("warlock", "paladin", seed=123)
     submit_turn(pure_immunity, "summon_imp", "divine_shield")
     immune_turn = _turn_lines(pure_immunity, 1)
-    assert any("Imp casts Firebolt. Immune!" in line for line in immune_turn), "Pure immunity should still log Immune for Imp Firebolt"
+    assert any("Imp casts Firebolt. Immune due to Divine Shield!" in line for line in immune_turn)
     return True
 
 
@@ -2281,7 +2281,7 @@ def scenario_pet_attack_logs_on_miss_and_immune_consistently() -> bool:
         submit_turn(boar_immune, "call_boar", "iceblock")
         submit_turn(boar_immune, _DEF_PASS, _DEF_PASS)
         boar_immune_turn = _turn_lines(boar_immune, 2)
-        assert any("Barrens Boar melees the target. Immune!" in line for line in boar_immune_turn), "Barrens Boar should keep a readable action log when champion target is immune"
+        assert any("Barrens Boar melees the target. Immune due to Ice Block!" in line for line in boar_immune_turn)
 
         boar_miss = make_match("hunter", "rogue", seed=9062)
         submit_turn(boar_miss, "call_boar", "vanish")
@@ -2296,7 +2296,7 @@ def scenario_pet_attack_logs_on_miss_and_immune_consistently() -> bool:
         saber.energy = 20
         hunter.pending_pet_command = "special"
         submit_turn(saber_immune, _DEF_PASS, _DEF_PASS)
-        assert any("Frostsaber bites the target. Immune!" in line for line in _turn_lines(saber_immune, 2)), "Frostsaber special should log immune outcomes with action text"
+        assert any("Frostsaber bites the target. Immune due to Ice Block!" in line for line in _turn_lines(saber_immune, 2))
 
         serpent_immune = make_match("hunter", "rogue", seed=9064)
         effects.remove_effect(serpent_immune.state[serpent_immune.players[1]], "stealth")
@@ -2306,12 +2306,13 @@ def scenario_pet_attack_logs_on_miss_and_immune_consistently() -> bool:
         assert serpent is not None, "Emerald Serpent should be active for forced-special immunity logging"
         serpent_owner.pending_pet_command = "special"
         submit_turn(serpent_immune, _DEF_PASS, _DEF_PASS)
-        assert any("Emerald Serpent breathes lightning. Immune!" in line for line in _turn_lines(serpent_immune, 2)), "Emerald Serpent special should log cloak/magic immunity outcomes"
+        assert any("Emerald Serpent breathes lightning. Immune due to Cloak of Shadows!" in line
+                   for line in _turn_lines(serpent_immune, 2))
 
         fiend_immune = make_match("priest", "paladin", seed=9065)
         submit_turn(fiend_immune, "shadowfiend", "divine_shield")
         submit_turn(fiend_immune, _DEF_PASS, _DEF_PASS)
-        assert any("Shadowfiend melees the target. Immune!" in line for line in _turn_lines(fiend_immune, 2)), "Shadowfiend should keep melee action logs on immune outcomes"
+        assert any("Shadowfiend melees the target. Immune due to Divine Shield!" in line for line in _turn_lines(fiend_immune, 2))
 
         imp_miss = make_match("mage", "warlock", seed=9066)
         submit_turn(imp_miss, "blink", "summon_imp")

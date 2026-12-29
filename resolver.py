@@ -133,6 +133,8 @@ from .effects import (
     get_cant_act_reason,
     is_stealthed,
     is_immune_all,
+    damage_immunity_source,
+    immunity_log,
     is_damage_immune,
     is_crowd_control_effect,
     is_harmful_effect,
@@ -2455,7 +2457,7 @@ def is_crowd_control_effect_entry(entry: Dict[str, Any]) -> bool:
     return is_crowd_control_effect(build_effect(effect_id, overrides=entry.get("overrides")))
 
 
-def _action_log_priority(ability: Mapping[str, Any]) -> int:
+def _action_log_priority(ability: Mapping[str, Any], *, has_reaction: bool) -> int:
     """Rank the submitted cast for display, including attempts denied before resolution."""
     target_effects = ability.get("target_effects") or ()
     if ability.get("priority_control") or any(is_crowd_control_effect_entry(entry) for entry in target_effects):
@@ -2478,11 +2480,11 @@ def _action_log_priority(ability: Mapping[str, Any]) -> int:
             }
         ):
             return 2
-    # Put a drain next to its heal when possible. Two drains still show
-    # both hits before either heal, with stable player order for each pair.
+    # Keep a cast close to its post-damage line without moving the reaction
+    # ahead of incoming damage. Drains keep the last slot even at full HP.
     if ability.get("heal_from_damage") or ability.get("heal_from_dealt_damage"):
-        return 4
-    return 3
+        return 5
+    return 4 if has_reaction else 3
 
 
 def can_cast_while_crowd_control(
@@ -3909,6 +3911,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         )
 
         ability_hit_landed = False
+        reported_immunity = None
         had_flame_dance_at_cast_start = has_effect(actor, "flame_dance")
         on_hit_base_damage = 0
         per_hit_damage_values: list[int] = []
@@ -4097,10 +4100,14 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     challenger_mode=turn_ctx.challenger_mode_by_sid.get(target_sid),
                 )
 
-            if is_damage_immune(hit_recipient or target, "physical" if ability_school == "physical" else "magic"):
+            immunity = damage_immunity_source(hit_recipient or target, "physical" if ability_school == "physical" else "magic")
+            if immunity is not None:
                 reduced = 0
                 on_hit_effects_allowed = False
-                log_parts.append(f"{prefix}Immune!")
+                # Keep the outcome of each hit, naming the same protection once per cast.
+                reason = "Immune!" if immunity is reported_immunity else immunity_log(immunity)
+                log_parts.append(f"{prefix}{reason}")
+                reported_immunity = immunity
             else:
                 reduced = incoming_for_hit
                 on_hit_effects_allowed = hit_recipient is not None
@@ -5710,14 +5717,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     finalize_actor_result(sids[0], sids[1], result1, dealt1_data)
     finalize_actor_result(sids[1], sids[0], result2, dealt2_data)
 
-    def display_priority(sid: str) -> int:
-        # A priority defense that went off comes before the crowd control or
-        # debuff that it stopped. What landed anyway keeps its usual place.
-        defenses = turn_ctx.immediate_contexts[sid].get("pre_resolved_self_effects", {})
-        if any((sid, effect_id) in blocked_by for effect_id in defenses):
-            return 0
-        return _action_log_priority(ABILITIES.get(cast_ids[sid], {}))
-
     deferred_dispel_logs: list[str] = []
     if result1.get("deferred"):
         result1 = resolve_action(sids[0], sids[1], a1)
@@ -5772,7 +5771,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
     # These reactions use damage from both completed casts, including procs.
     # Showing them earlier can hide an HP change or spend a shield out of order.
-    post_damage_logs: list[str] = []
+    post_damage_logs: dict[str, list[str]] = {sid: [] for sid in sids}
     for actor_sid, target_sid, result in ((sids[0], sids[1], result1), (sids[1], sids[0], result2)):
         ability_id = str(result.get("ability_id", "") or "")
         ability = ABILITIES.get(ability_id, {})
@@ -5789,12 +5788,18 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             resolve_player_produced_healing=resolve_current_player_produced_healing,
             grant_resource=grant_resource,
             combat_totals=match.combat_totals,
-            log=post_damage_logs,
+            log=post_damage_logs[actor_sid],
             gain_cues=gain_cues_by_actor[actor_sid],
             absorbed=absorbed_by_actor[actor_sid],
             shield_gain_cues=shield_gain_cues[actor_sid],
             resource_challenger_mode=result.get("resource_challenger_mode"),
         )
+
+    def display_priority(sid: str) -> int:
+        defenses = turn_ctx.immediate_contexts[sid].get("pre_resolved_self_effects", {})
+        if any((sid, effect_id) in blocked_by for effect_id in defenses):
+            return 0
+        return _action_log_priority(ABILITIES.get(cast_ids[sid], {}), has_reaction=bool(post_damage_logs[sid]))
 
     # The casts enter the log only now, because their hits show the gains above.
     # Casts with a fixed order are shown in it, so a dodge comes before the
@@ -5806,7 +5811,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         match.log.extend(secondary_logs.pop(sid))
     # Deferred dispels must follow the same-turn effects they can remove.
     match.log.extend(deferred_dispel_logs)
-    match.log.extend(post_damage_logs)
+    for sid in sids:
+        match.log.extend(post_damage_logs[sid])
 
     end_of_turn_result = resolve_end_of_turn_stage(
         match=match,

@@ -2138,14 +2138,25 @@ def is_immune_all(target) -> bool:
     return has_flag(target, "immune_all")
 
 
-def is_damage_immune(target: PlayerState, damage_type: str) -> bool:
-    if is_immune_all(target):
-        return True
-    if damage_type == "physical" and has_flag(target, "immune_physical"):
-        return True
-    if damage_type == "magic" and has_flag(target, "immune_magic"):
-        return True
-    return False
+def damage_immunity_source(target: PlayerState | PetState, damage_type: str) -> Dict[str, Any] | None:
+    """Full immunity takes precedence over protection against one damage type."""
+    source = flag_source(target, "immune_all")
+    if source is not None:
+        return source
+    if damage_type == "physical":
+        return flag_source(target, "immune_physical")
+    if damage_type == "magic":
+        return flag_source(target, "immune_magic")
+    return None
+
+
+def is_damage_immune(target: PlayerState | PetState, damage_type: str) -> bool:
+    return damage_immunity_source(target, damage_type) is not None
+
+
+def immunity_log(source: Mapping[str, Any]) -> str:
+    name = source.get("source_ability_name") or source.get("name")
+    return f"Immune due to {name}!" if name else "Immune!"
 
 
 EVADED_MISS_LOG = "Target evades the attack — Miss!"
@@ -2190,10 +2201,8 @@ class EffectBlock:
 def block_from_flag(target: PlayerState | PetState, flag: str, miss_log: str | None = None) -> EffectBlock:
     """Describe a resolved block. A snapshot dodge may no longer have a live source."""
     source = flag_source(target, flag) or {}
-    name = source.get("source_ability_name") or source.get("name")
-    log = miss_log or (f"Immune due to {name}!" if name else "Immune!")
     return EffectBlock(
-        log=log,
+        log=miss_log or immunity_log(source),
         champion_sid=target.sid if isinstance(target, PlayerState) else None,
         effect_id=source.get("id"),
         missed=miss_log is not None,

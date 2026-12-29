@@ -758,6 +758,7 @@ unless the object type is explicit and constrained.
 
 * `target` is who the source aimed at. Their `incoming_cc_miss` and `untargetable` flags are dodges.
 * `recipient` is who receives the effect after a redirect. Their `immune_all` and `immune_magic` flags are immunities.
+* For champion and pet attacks, `damage_immunity_source()` checks the actual recipient, with full immunity taking precedence over school-specific immunity. Use `immunity_log()` for the same wording as blocked control and debuffs. Name the protection on the first blocked hit and keep each later hit's outcome short. Misses and absorbs retain their own messages.
 * An effect only counts as harmful when its template says so (a `debuff`, `dot` or `cc` category, or `harmful`). The effect-tag suite checks this for everything abilities and pet specials put on enemies.
 * Every harmful effect that an ability or pet special puts on an enemy is `physical`, or `magical` with a subschool, and so is its ability. The shared `stunned` effect has no school of its own, so an ability that uses it, such as Kidney Shot or Hammer of Justice, sets the school in that entry's `overrides` too. The effect-tag suite checks this as well.
 * The effect's own school decides whether magic immunity stops it. Physical immunity, such as Die by the Sword, stops physical damage only, never a physical stun.
@@ -996,9 +997,11 @@ before the next action is chosen.
    an effect applied by that cast. Prediction, an older immunity, a pet's
    protection and a denied defense cannot promote the new cast.
 2. Otherwise show crowd control, then protection and immediate forced misses,
-   then ordinary actions including heals. Within ordinary actions, show casts
-   with `heal_from_damage` or `heal_from_dealt_damage` last. Preserve player
-   order for ties. On-hit forced misses do not interrupt committed attacks.
+   then ordinary actions including heals. Within ordinary actions, put casts
+   with a recorded post-damage reaction (such as Shadow Word: Death backlash)
+   after those without one. Casts with `heal_from_damage` or
+   `heal_from_dealt_damage` keep the last slot. Preserve player order for ties.
+   On-hit forced misses do not interrupt committed attacks.
 3. Keep redirects, attached DoTs, weapon procs, duplicates and pet hits with
    their cast. Show deferred dispels once after both groups, with no blank row.
 4. Append `_resolve_actor_post_damage_reactions_stage` messages in player
