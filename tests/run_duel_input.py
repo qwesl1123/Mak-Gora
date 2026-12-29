@@ -106,6 +106,8 @@ if __name__ == "__main__":
     for name, left, right, setup, *actions in (
         ("multihit", "mage", "warrior", "shield", ("arcane_barrage", "pass_turn"), ("fireball", "pass_turn")),
         ("drain", "warlock", "mage", 40, ("drain_life", "fireball")),
+        ("mirror", "warlock", "warlock", None, ("drain_life", "drain_life")),
+        ("backlash", "priest", "mage", None, ("death", "fireball")),
         ("rescue", "priest", "mage", 5, ("flash_heal", "fireball")),
         ("lethal", "priest", "mage", 3, ("pass_turn", "fireball")),
         ("form", "druid", "mage", None, ("bear", "fireball")),

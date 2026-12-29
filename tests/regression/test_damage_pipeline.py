@@ -529,18 +529,20 @@ def scenario_dragonwrath_duplicate_log_follows_its_cast() -> bool:
     first, second = (assert_below_cast(match, lines, sid, "Fireball") for sid in match.players)
     assert second == first + 2, "Each cast should be followed by its own duplicate"
 
-    # Other weapon procs still follow both casts.
-    for seed in range(1, 900):
-        match = make_match("warrior", "warrior", p1_items={"weapon": "twin_blades_azzinoth"}, seed=seed)
-        submit_turn(match, "basic_attack", "basic_attack")
-        lines = _turn_lines(match, 1)
-        proc_idx = next((i for i, line in enumerate(lines) if "strikes again with" in line), None)
-        if proc_idx is not None:
-            break
-    else:
-        raise AssertionError("Could not find a deterministic strike-again seed in range")
-    casts = [i for i, line in enumerate(lines) if "Basic Attack." in line]
-    assert len(casts) == 2 and max(casts) < proc_idx, "Strike-again stays with the triggered events"
+    # Other weapon procs stay with their cast too, whoever is player 1.
+    for seat in (0, 1):
+        for seed in range(1, 900):
+            items = {f"p{seat + 1}_items": {"weapon": "twin_blades_azzinoth"}}
+            match = make_match("warrior", "warrior", seed=seed, **items)
+            submit_turn(match, "basic_attack", "basic_attack")
+            lines = _turn_lines(match, 1)
+            proc_idx = next((i for i, line in enumerate(lines) if "strikes again with" in line), None)
+            if proc_idx is not None:
+                break
+        else:
+            raise AssertionError("Could not find a deterministic strike-again seed in range")
+        casts = [i for i, line in enumerate(lines) if "Basic Attack." in line]
+        assert len(casts) == 2 and proc_idx == casts[seat] + 1, f"Strike-again should be below its cast: {lines}"
     return True
 
 
@@ -2052,8 +2054,8 @@ def scenario_weapon_damage_school_resolution() -> bool:
         expected = 5 if resistance == "shadow_resist" else 10
         lines = _turn_lines(blades, 1)
         assert lines[0].endswith("Deals 5 Physical damage.")
-        assert "cast Pass Turn." in lines[1]
-        assert lines[2].endswith(f"Deals {expected} Shadow damage.")
+        assert lines[1].endswith(f"Deals {expected} Shadow damage.")
+        assert "cast Pass Turn." in lines[2]
         assert before - target.res.hp == blades.combat_totals[actor.sid]["damage"] == 5 + expected
 
     for weapon in ("void_blades", "wand_of_fire"):

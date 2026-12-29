@@ -146,7 +146,8 @@ def scenario_stun_only_cast_immunity_and_removal():
                 assert effects.has_effect(actor, "test_ward") == cast, (existing, line)
                 assert effects.has_effect(actor, "stunned") != cast
                 if cast:
-                    assert effects.harmful_effect_block(actor, effects.build_effect("capacitor_totem_stun")) == "Immune!"
+                    block = effects.harmful_effect_block(actor, effects.build_effect("capacitor_totem_stun"))
+                    assert block == effects.EffectBlock("Immune due to Test Ward!", actor.sid, "test_ward")
                     for other in ("feared", "ring_of_ice_freeze", "cyclone"):
                         assert effects.harmful_effect_block(actor, effects.build_effect(other)) is None
             for cls, incoming, denied in (("paladin", "hammer_of_justice", False), ("warlock", "fear", True),

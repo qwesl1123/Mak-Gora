@@ -1607,7 +1607,7 @@ ABILITIES = {
             "subschool": "frost",
             "scaling": {"atk": 0.1},
             "dice": {"type": "d2", "power_on": "roll"},
-            "log": "{actor} infects {target} with Frost Fever.",
+            "log": "Infects {target} with Frost Fever.",
         },
     },
     "blood_boil": {
@@ -1631,7 +1631,7 @@ ABILITIES = {
             "subschool": "shadow",
             "scaling": {"atk": 0.2},
             "dice": {"type": "d2", "power_on": "roll"},
-            "log": "{actor} infects {target} with Blood Plague.",
+            "log": "Infects {target} with Blood Plague.",
         },
     },
     "runic_strike": {

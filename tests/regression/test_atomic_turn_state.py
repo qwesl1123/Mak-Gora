@@ -753,7 +753,7 @@ def scenario_atomic_turn_rejection_preserves_concurrent_commitment() -> bool:
 def scenario_atomic_turn_combat_failures_remain_committed() -> bool:
     for opponent, action, seed, outcome in (
         ("rogue", "kidney_shot", 123, "stunned and cannot act"),
-        ("mage", "iceblock", 0, "Immune!"),
+        ("mage", "iceblock", 0, "Immune due to Ice Block!"),
         ("mage", "blink", 123, "blinks away"),
         ("mage", "pass_turn", 46, "Roll d6 = 2. Miss!"),
     ):

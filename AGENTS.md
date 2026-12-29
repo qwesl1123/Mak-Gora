@@ -754,10 +754,11 @@ unless the object type is explicit and constrained.
 
 ## Harmful effect protection
 
-`effects.harmful_effect_block()` alone decides whether a harmful effect can land. Abilities, on-hit item effects, pets and totems all ask it, and it returns the log text when the effect is blocked. Never repeat its checks or look for a protection by effect ID:
+`effects.harmful_effect_block()` decides whether a harmful effect can land for abilities, on-hit item effects, pets and totems. It returns `None` on success or an `EffectBlock` with the log text, miss status and, when available, the protecting champion and effect IDs. Use `block.log` for the message. Name the source of immunity from the effect that supplied the winning flag, even if it expires this turn. Never repeat the protection checks or infer a block from the ability name.
 
 * `target` is who the source aimed at. Their `incoming_cc_miss` and `untargetable` flags are dodges.
 * `recipient` is who receives the effect after a redirect. Their `immune_all` and `immune_magic` flags are immunities.
+* For champion and pet attacks, `damage_immunity_source()` checks the actual recipient, with full immunity taking precedence over school-specific immunity. Use `immunity_log()` for the same wording as blocked control and debuffs. Name the protection on the first blocked hit and keep each later hit's outcome short. Misses and absorbs retain their own messages.
 * An effect only counts as harmful when its template says so (a `debuff`, `dot` or `cc` category, or `harmful`). The effect-tag suite checks this for everything abilities and pet specials put on enemies.
 * Every harmful effect that an ability or pet special puts on an enemy is `physical`, or `magical` with a subschool, and so is its ability. The shared `stunned` effect has no school of its own, so an ability that uses it, such as Kidney Shot or Hammer of Justice, sets the school in that entry's `overrides` too. The effect-tag suite checks this as well.
 * The effect's own school decides whether magic immunity stops it. Physical immunity, such as Die by the Sword, stops physical damage only, never a physical stun.
@@ -778,7 +779,7 @@ Disease and poison use `dispel_kind` for the panel and typed dispels. Damage and
 
 ## Damage-over-time data
 
-Attached DoTs can supply `dot.log` on application and refresh. Use `{actor}` for the caster and `{target}` for the actual recipient. A landed cast with `burst_dots` consumes the listed effects on that recipient, reducing each remaining scheduled tick before applying one packet per effect. `burst_log` beside it fills the same two names and replaces the full stop after the ability name, only when at least one listed effect bursts. One sentence at the end of the cast line then names every burst effect and its damage. Use the cast's Mindgames state and credit the packet to its damage and resource gains.
+Attached DoTs can supply `dot.log` on application and refresh, such as `Infects {target} with Frost Fever.` It ends the cast line, once per cast. `{target}` is the actual recipient. For an area attack it reads "enemies", or names the pets it landed on when the champion got away. `{actor}` is the caster. A landed cast with `burst_dots` consumes the listed effects on that recipient, reducing each remaining scheduled tick before applying one packet per effect. `burst_log` beside it fills the same two names and replaces the full stop after the ability name, only when at least one listed effect bursts. One sentence at the end of the cast line then names every burst effect and its damage. Use the cast's Mindgames state and credit the packet to its damage and resource gains.
 
 `ability["dot"]` describes a DoT, so never branch on a DoT's ID. `effects.apply_ability_dot()` puts it on a champion or pet and `effects.advance_dot_tick()` moves it by one turn:
 
@@ -989,14 +990,28 @@ of a pet special aimed at `enemies` come next, above every action. The Astral
 Shift, Execute and Shadow Word: Death reminders depend on HP. Check them after
 the end-of-turn stage and keep them at the end of the turn, so that they appear
 before the next action is chosen.
-Among actions, show crowd control first, then Blink, protection and immediate forced misses,
-then ordinary actions including heals. A dodge that stops a same-turn debuff
-comes before it. On-hit forced misses leave committed attacks in player order.
-Keep redirects, direct DoT applications and damage events with `log_with_cast`,
-such as the spell Dragonwrath duplicates, with their casts.
-Show other triggered events in player order before end-of-turn processing. Preserve
-causal exceptions such as pre-action interceptions and deferred dispels.
+
+1. Keep fixed ordering for steals, pre-action interceptions and dodges that
+   prevent a debuff. Show a priority defense before the control or debuff it
+   stopped only when the resolved block belongs to that champion and matches
+   an effect applied by that cast. Prediction, an older immunity, a pet's
+   protection and a denied defense cannot promote the new cast.
+2. Otherwise show crowd control, then protection and immediate forced misses,
+   then ordinary actions including heals. Within ordinary actions, put casts
+   with a recorded post-damage reaction (such as Shadow Word: Death backlash)
+   after those without one. Casts with `heal_from_damage` or
+   `heal_from_dealt_damage` keep the last slot. Preserve player order for ties.
+   On-hit forced misses do not interrupt committed attacks.
+3. Keep redirects, attached DoTs, weapon procs, duplicates and pet hits with
+   their cast. Show deferred dispels once after both groups, with no blank row.
+4. Append `_resolve_actor_post_damage_reactions_stage` messages in player
+   order before end-of-turn processing. This puts both hits before either
+   heal in a Drain Life mirror and shows shield consumption before backlash.
+   Keep the HP and shield cues on the numbers that caused each change.
+
 Never infer priority from log text or reorder an already sequenced entry.
+Check both seats and both viewers, including capped healing and shields
+exhausted by a weapon proc. Verify intermediate bar values and the final snapshot.
 
 ### Combat log playback
 

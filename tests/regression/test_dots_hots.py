@@ -1436,7 +1436,7 @@ def scenario_agony_application_and_immunity() -> bool:
     assert not _has_effect(paladin, "corruption")
     submit_turn(match, _DEF_PASS, "agony")
     assert not _has_effect(paladin, "agony")
-    assert any("Agony. Target is immune!" in line for line in _turn_lines(match, 3))
+    assert any("Agony. Immune due to Divine Shield!" in line for line in _turn_lines(match, 3))
 
     # Model immunity gained after a successful application, before the turn ends.
     match = make_match("paladin", "warlock", seed=446)
