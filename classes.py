@@ -25,7 +25,7 @@ CLASSES = {
     "rogue": {
         "name": "Rogue",
         "color": "#FFF468",
-        "description": "Elusive striker with exceptional evasion. Uses Energy and excels at stealthy burst damage.",
+        "description": "Elusive striker with exceptional evasion. Uses Energy and excels at stealthy burst damage. Starts every duel in Stealth for 3 turns.",
         "doc_order": 30,
         "base_stats": {"atk": 10, "int": 1, "def": 4, "crit": 8, "acc": 97, "eva": 9, "spirit": 0},
         "resources": {"hp": 95, "mp": 0, "energy": 100, "rage": 0, "rage_max": 0},

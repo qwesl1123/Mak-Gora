@@ -2742,28 +2742,28 @@
             <h4>Cheap Shot</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 3</span></p>
             <p><span class="stat">Command: <span class="kbd">cheap_shot</span></span></p>
-            <p>Stuns the enemy for 1 turn.</p>
+            <p>Stuns the enemy for 1 turn. Breaks your Stealth, even if it misses.</p>
           </div>
 
           <div class="doc-item">
             <h4>Kidney Shot</h4>
             <p><span class="stat">Cost: 5 Energy</span> | <span class="stat">Cooldown: 10</span></p>
             <p><span class="stat">Command: <span class="kbd">kidney_shot</span></span></p>
-            <p>Stuns the enemy for 2 turns.</p>
+            <p>Stuns the enemy for 2 turns. Breaks your Stealth, even if it misses.</p>
           </div>
 
           <div class="doc-item">
             <h4>Vanish</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 15</span></p>
             <p><span class="stat">Command: <span class="kbd">vanish</span></span></p>
-            <p>Enter Stealth for 3 turns, restoring 16% of max HP and 5 Energy each turn. Stealth breaks if total damage taken in a turn exceeds 5.</p>
+            <p>Enter Stealth for 3 turns, restoring 16% of max HP and 5 Energy each turn. Stealth breaks if total damage taken in a turn exceeds 5. If you are already stealthed, the 3 turns start over.</p>
           </div>
 
           <div class="doc-item">
             <h4>Cloak of Shadows</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 20</span></p>
             <p><span class="stat">Command: <span class="kbd">cloak</span></span></p>
-            <p>Become immune to magic damage and harmful magic effects for 2 turns and dispel all magical DoTs and diseases (physical bleeds/poisons remain). Stuns it does not block, such as Kidney Shot, still land on the same turn but do not stop it.</p>
+            <p>Become immune to magic damage and harmful magic effects for 2 turns and dispel all magical DoTs and diseases (physical bleeds/poisons remain). Stuns it does not block, such as Kidney Shot, still land on the same turn but do not stop it. Does not break your Stealth.</p>
           </div>
 
           <div class="doc-item">
@@ -2777,14 +2777,14 @@
             <h4>Evasion</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 20</span></p>
             <p><span class="stat">Command: <span class="kbd">evasion</span></span></p>
-            <p>For 2 turns, incoming single-target physical damage abilities automatically miss (<span class="stat">Evaded!</span>). Does not affect magical attacks, AoE abilities, DoTs, or non-damage effects.</p>
+            <p>For 2 turns, incoming single-target physical damage abilities automatically miss (<span class="stat">Evaded!</span>). Does not affect magical attacks, AoE abilities, DoTs, or non-damage effects. Does not break your Stealth.</p>
           </div>
 
           <div class="doc-item">
             <h4>Thistle Tea</h4>
             <p><span class="stat">Cost: 30 Energy</span> | <span class="stat">Cooldown: 15</span></p>
             <p><span class="stat">Command: <span class="kbd">thistle_tea</span></span></p>
-            <p>Restore 30 Energy at the end of each turn for 3 turns.</p>
+            <p>Restore 30 Energy at the end of each turn for 3 turns. Does not break your Stealth.</p>
           </div>
 
           <div class="doc-item">
@@ -3148,7 +3148,7 @@
             <h4>Mass Dispel</h4>
             <p><span class="stat">Cost: 8 Mana</span> | <span class="stat">Cooldown: 20</span></p>
             <p><span class="stat">Command: <span class="kbd">mass_dispel</span></span></p>
-            <p>Dispels all negative magical effects on self, and dispels all beneficial magical effects on the enemy. Diseases and poisons are not removed.</p>
+            <p>Dispels all negative magical effects on self, and dispels all beneficial magical effects on the enemy. Diseases and poisons are not removed. Neither is Stealth.</p>
           </div>
           <div class="doc-item">
             <h4>Shadow Word: Death</h4>
@@ -3457,7 +3457,7 @@
           
           <p><strong>Resource Regeneration:</strong> Mana regenerates 2 per turn. Energy regenerates 5 per turn.</p>
 
-          <p><strong>Stealth:</strong> Stealthed targets cannot be hit until they attack or take more than 5 damage. Flare and a Capacitor Totem stun also reveal them.</p>
+          <p><strong>Stealth:</strong> Single-target attacks, spells and crowd control miss a stealthed target. AoE still hits. Attacking or using a harmful ability on the enemy breaks your Stealth, even if it misses. So does losing more than 5 HP to damage in one turn. Flare and a Capacitor Totem stun also reveal a stealthed target. Mass Dispel does not.</p>
         </div>
       </div>
 
