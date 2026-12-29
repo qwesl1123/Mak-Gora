@@ -1005,8 +1005,11 @@ before the next action is chosen.
 3. Keep redirects, attached DoTs, weapon procs, duplicates and pet hits with
    their cast. Show deferred dispels once after both groups, with no blank row.
 4. Append `_resolve_actor_post_damage_reactions_stage` messages in player
-   order before end-of-turn processing. This puts both hits before either
-   heal in a Drain Life mirror and shows shield consumption before backlash.
+   order before end-of-turn processing, then Shadow Word: Death's backlash in
+   player order. This puts both hits before either heal in a Drain Life mirror
+   and shows shield consumption before backlash. Combat runs in the same order.
+   A target saved by a damage-based heal counts as a survivor, and both
+   survival checks come before either backlash lands.
    Keep the HP and shield cues on the numbers that caused each change.
 
 Never infer priority from log text or reorder an already sequenced entry.

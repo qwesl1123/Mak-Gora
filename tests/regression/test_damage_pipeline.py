@@ -1929,7 +1929,7 @@ def scenario_death_backlash_absorption_log() -> bool:
     return True
 
 
-def _cast_from_both_seats(caster_class, ability_id, target_class, reply, *, hp, items=None, caster_hp=1000):
+def _cast_from_both_seats(caster_class, ability_id, target_class, reply, *, hp, items=None, target_items=None, caster_hp=1000, lethal=False):
     """Play one turn with the caster in each seat and return the result both must share.
 
     Both champions have 1000 max HP. Rolls are fixed because the seats draw
@@ -1938,7 +1938,7 @@ def _cast_from_both_seats(caster_class, ability_id, target_class, reply, *, hp, 
     results = []
     for order in (("caster", "target"), ("target", "caster")):
         classes = {"caster": caster_class, "target": target_class}
-        worn = {"caster": items, "target": None}
+        worn = {"caster": items, "target": target_items}
         match = make_match(*(classes[sid] for sid in order), *(worn[sid] for sid in order), seed=20, players=order)
         caster, target = match.state["caster"], match.state["target"]
         for champion, current in ((caster, caster_hp), (target, hp)):
@@ -1948,11 +1948,40 @@ def _cast_from_both_seats(caster_class, ability_id, target_class, reply, *, hp, 
         caster.res.rage = caster.res.rage_max
         actions = {"caster": ability_id, "target": reply}
         with patch.object(resolver, "roll", return_value=3), patch.object(resolver, "hit_chance", return_value=100):
-            submit_turn(match, *(actions[sid] for sid in order))
+            submit_turn(match, *(actions[sid] for sid in order), allow_overkill=lethal)
         results.append((state_extract(match)["players"], match.combat_totals, sorted(_turn_lines(match, 1))))
     assert results[0] == results[1], f"{ability_id} against {reply} must not depend on the seat"
     players, totals, lines = results[0]
     return players["caster"], players["target"], totals, "\n".join(lines)
+
+
+def scenario_death_backlash_ignores_seat_order() -> bool:
+    backlash = "from the backlash of Shadow Word: Death"
+    blades = {"weapon": "twin_blades_azzinoth"}
+
+    # Death deals 46 to a target below 20%. A heal from damage saves them, so the Priest pays.
+    for target_class, reply, items in (("warlock", "drain_life", None), ("warrior", "fury_of_azzinoth", blades)):
+        # The bonus strikes are random, and each seat would get a different number.
+        with patch.dict(SOCKETS.ITEMS["twin_blades_azzinoth"]["passive"], {"chance": 0}):
+            priest, target, totals, log = _cast_from_both_seats("priest", "death", target_class, reply, hp=45, target_items=items)
+        assert totals["caster"]["damage"] == 46 and totals["target"]["healing"] > 0, reply
+        assert target["hp"] == 45 - 46 + totals["target"]["healing"] > 0, reply
+        assert priest["hp"] == 1000 - totals["target"]["damage"] - 46 and log.count(backlash) == 1, reply
+
+    # Without enough healing the target dies, and there is no backlash.
+    priest, target, totals, log = _cast_from_both_seats("priest", "death", "warlock", "drain_life", hp=10, lethal=True)
+    assert target["hp"] < 0 < totals["target"]["healing"] and backlash not in log
+    assert priest["hp"] == 1000 - totals["target"]["damage"]
+
+    # A Priest who dies to their own backlash survived the other Priest's hit.
+    for caster_hp, outcome in ((1000, "wins the duel."), (50, "Double KO. No winner.")):
+        priest, target, totals, log = _cast_from_both_seats(
+            "priest", "death", "priest", "death", hp=50, caster_hp=caster_hp, lethal=True,
+        )
+        reply = totals["target"]["damage"]
+        assert target["hp"] == 50 - 46 - reply < 0 and priest["hp"] == caster_hp - reply - 46, caster_hp
+        assert log.count(backlash) == 2 and outcome in log, log
+    return True
 
 
 def scenario_execute_reads_turn_start_hp() -> bool:
