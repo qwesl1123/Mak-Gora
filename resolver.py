@@ -537,7 +537,7 @@ def _active_live_pet(owner: PlayerState) -> PetState | None:
 
 def _can_reapply_effect(target: PlayerState | PetState, effect_id: str) -> bool:
     template = effect_template(effect_id)
-    if template.get("stackable"):
+    if template.get("stackable") or template.get("on_reapply") == "refresh":
         return True
     return not has_effect(target, effect_id)
 

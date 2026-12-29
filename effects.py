@@ -409,6 +409,7 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "type": "status",
         "name": "Ambush",
         "duration": 3,
+        "on_reapply": "refresh",
         "flags": {"ambush_ready": True},
         "tags": ["proc"],
         "resolution_layer": "action_selection_modifiers",

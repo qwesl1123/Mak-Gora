@@ -233,14 +233,12 @@ def scenario_crimson_vial_denial_and_suppression():
 def scenario_ambush_two_turn_window():
     for seat in SEATS:
         for use in (True, False):
-            match, rogue, enemy, turn = _duel(seat)
+            match, rogue, _, turn = _duel(seat, seed=0)
             assert "Has Ambush!" in turn("shadowstrike")[0]
             assert effects.get_effect(rogue, "ambush")["duration"] == 2
-            # A second guaranteed proc cannot refresh the running one.
-            effects.apply_effect_by_id(rogue, "stealth")
-            enemy.res.hp = enemy.res.hp_max = 500
+            # The second hit misses its 20% proc roll, so the original timer keeps ticking.
             second = turn("shadowstrike")
-            assert "Empowered by stealth." in second[0] and "Deals" in second[0], second
+            assert "Roll d6 = 2." in second[0] and "Deals" in second[0], second
             assert not any("Has Ambush!" in line for line in second)
             assert effects.get_effect(rogue, "ambush")["duration"] == 1
             assert SOCKETS.snapshot_for(match, rogue.sid)["ability_buttons"]["ambush"]["usable"]
@@ -250,6 +248,48 @@ def scenario_ambush_two_turn_window():
                 turn()
             assert not effects.has_effect(rogue, "ambush")
             assert not SOCKETS.snapshot_for(match, rogue.sid)["ability_buttons"]["ambush"]["usable"]
+
+
+def scenario_ambush_refresh_on_successful_proc():
+    for seat in SEATS:
+        # From Stealth the second proc is guaranteed on the old timer's last turn.
+        # Outside Stealth, seed 1 succeeds on the 20% roll a turn earlier.
+        for vanish, seed in ((True, 123), (False, 1)):
+            match, rogue, enemy, turn = _duel(seat, seed=seed)
+            enemy.res.hp = enemy.res.hp_max = 500
+            reminder = f"{participant_ref(rogue.sid)} Has Ambush!"
+            assert turn("shadowstrike")[0] == reminder
+            if vanish:
+                turn("vanish")
+                assert effects.get_effect(rogue, "ambush")["duration"] == 1
+            lines = turn("shadowstrike")
+            assert lines[0] == reminder and lines.count(reminder) == 1, lines
+            assert ("Empowered by stealth." in lines[1]) == vanish, lines
+            assert [fx["duration"] for fx in rogue.effects if fx["id"] == "ambush"] == [2]
+            button = SOCKETS.snapshot_for(match, rogue.sid)["ability_buttons"]["ambush"]
+            assert button["usable"] and button["proc"] == "class"
+            if vanish:
+                assert "cast Ambush." in turn("ambush")[0]
+            else:
+                turn()
+                assert effects.get_effect(rogue, "ambush")["duration"] == 1
+                turn()
+            assert not effects.has_effect(rogue, "ambush")
+            assert not SOCKETS.snapshot_for(match, rogue.sid)["ability_buttons"]["ambush"]["usable"]
+
+        _, rogue, _, turn = _duel(seat)
+        turn("shadowstrike")
+        turn("vanish")
+        effects.apply_effect_by_id(rogue, "stunned", overrides={"duration": 1})
+        assert "tries to use Shadowstrike but is stunned" in turn("shadowstrike")[0]
+        assert not effects.has_effect(rogue, "ambush")
+
+        # Fire Blast also guarantees a proc, but Hot Streak does not opt into refresh.
+        _, mage, _, turn = _duel(seat, "mage")
+        effects.apply_effect_by_id(mage, "hot_streak", overrides={"duration": 2})
+        lines = turn("fire_blast")
+        assert "Deals" in lines[0] and not any("Has HOT STREAK!" in line for line in lines), lines
+        assert [fx["duration"] for fx in mage.effects if fx["id"] == "hot_streak"] == [1]
 
 
 def scenario_shot_in_the_dark_window_and_consumption():
@@ -530,6 +570,7 @@ def scenario_rogue_warrior_codex_and_icons():
         ),
         "Cheap Shot": "With Shot in the Dark, the stun lasts 2 turns.",
         "Vanish": "Grants Shot in the Dark for 4 turns: your next Cheap Shot stuns for 2 turns.",
+        "Shadowstrike": "Each Ambush proc restarts its 2-turn timer.",
         "Ambush": "Ambush expires if not used within your next 2 turns.",
     }
     headings = re.findall(r"<h4>([^<]+)</h4>", html)

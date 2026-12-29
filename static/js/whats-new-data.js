@@ -155,7 +155,7 @@ window.WHATS_NEW = [
           "Mass Dispel no longer removes Stealth.",
           "Rogues get Venom Flask, a poison for every enemy in range, and Crimson Vial, which heals 30% of max HP over 4 turns.",
           "Vanish now grants Shot in the Dark: the next Cheap Shot stuns for 2 turns.",
-          "An Ambush proc now lasts 2 turns instead of 1.",
+          "An Ambush proc now lasts 2 turns instead of 1. Each new proc restarts the timer.",
           "Warriors get Storm Bolt, a free hammer throw that stuns for 1 turn and gives Rage for the damage it deals.",
           "Dragon Roar's bleed and Wildfire Bomb's burn land even when a shield takes the whole hit.",
           "Damage over time always deals at least 1, unless the target is immune.",
