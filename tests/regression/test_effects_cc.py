@@ -956,8 +956,8 @@ def scenario_vanish_always_lasts_three_turns() -> bool:
 
 def scenario_rogue_abilities_that_keep_or_break_stealth() -> bool:
     """Every Rogue ability keeps or breaks Stealth on purpose, and the Codex says which."""
-    keeps = {"vanish", "cloak", "evasion", "thistle_tea"}
-    breaks = {"cheap_shot", "kidney_shot", "eviscerate", "shadowstrike", "ambush"}
+    keeps = {"vanish", "cloak", "evasion", "thistle_tea", "crimson_vial"}
+    breaks = {"cheap_shot", "kidney_shot", "eviscerate", "shadowstrike", "ambush", "venom_flask"}
     rogue_abilities = {ability_id for ability_id, ability in ABILITIES.items() if "rogue" in ability.get("classes", ())}
     assert rogue_abilities == keeps | breaks, f"Decide whether these break Stealth: {sorted(rogue_abilities ^ (keeps | breaks))}"
 

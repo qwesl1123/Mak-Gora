@@ -225,6 +225,7 @@ def scenario_ability_button_reminders() -> bool:
     for champion, form, effect, highlighted in (
         ("mage", None, "hot_streak", {"pyroblast"}),
         ("rogue", None, "ambush", {"ambush"}),
+        ("rogue", None, "shot_in_the_dark", {"cheap_shot"}),
         ("druid", "cat_form", "rip_ready", {"rip"}),
         ("druid", "moonkin_form", "starfire_ready", {"starfire"}),
         ("paladin", None, "paladin_final_verdict_empowered", {"final_verdict"}),

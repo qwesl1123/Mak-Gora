@@ -1564,11 +1564,11 @@ def scenario_death_knight_codex() -> None:
     for disease in ("Frost Fever", "Blood Plague", "Virulent Plague"):
         assert f'["{disease}", "death_knight"]' in html
     for text in (
-        "Also dispels your magical DoTs and diseases (does not remove physical bleeds/poisons).",
-        "dispel all magical DoTs and diseases (physical bleeds/poisons remain).",
-        "dispels magical DoTs and diseases on cast.",
+        "Also dispels your magical DoTs, diseases and poisons (does not remove physical bleeds).",
+        "dispel all magical DoTs, diseases and poisons (physical bleeds remain).",
+        "dispels magical DoTs, diseases and poisons on cast.",
         "dispels all beneficial magical effects on the enemy. Diseases and poisons are not removed.",
-        "Diseases deal magical damage but are a type of their own: Ice Block, Cloak of Shadows and Divine Shield "
+        "Diseases and poisons deal magical damage but are types of their own: Ice Block, Cloak of Shadows and Divine Shield "
         "remove them, Mass Dispel does not.",
     ):
         assert html.count(text) == 1, text

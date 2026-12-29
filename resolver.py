@@ -184,7 +184,7 @@ class ActionResult(TypedDict, total=False):
     ``pre_logs`` / ``extra_logs``; only the full damage-resolution path
     returns the complete shape. ``finalize_action()`` may also hand back a
     resolved immediate-action context, which reuses this shape plus internal
-    bookkeeping keys (``resolved`` / ``ability`` / ``immediate_only``).
+    bookkeeping keys (``resolved`` / ``ability`` / ``immediate``).
     """
 
     damage: int
@@ -954,7 +954,12 @@ def _apply_effect_entries_stage(
                 effect=effect,
             )
             if blocked_log:
-                if not ignores_crowd_control(resolved_target, effect):
+                # The damage roll will name a shared immunity once, on the hit.
+                shared_immunity = (
+                    ability.get("priority_control") and ability_has_direct_damage(ability)
+                    and is_immune_all(resolved_target)
+                )
+                if not shared_immunity and not ignores_crowd_control(resolved_target, effect):
                     log_parts.append(blocked_log)
                 continue
             if entry["id"] in FORM_EFFECT_IDS:
@@ -3228,6 +3233,11 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return None
         return forced_single_target_miss_log(actor)
 
+    def attack_forced_miss_log(actor: PlayerState, ability: Dict[str, Any]) -> str | None:
+        return single_target_forced_miss_log(actor.sid, actor, ability) or (
+            "Miss!" if has_flag_ignoring_committed_on_hit_riders(actor.sid, actor, "forced_miss") else None
+        )
+
     def _normalized_hunter_pet_memory_entry(memory_value: Any) -> dict[str, int]:
         if isinstance(memory_value, dict):
             hp_value = max(0, int(memory_value.get("hp", 0) or 0))
@@ -3487,8 +3497,10 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
         weapon_name = ITEMS.get(weapon_id, {}).get("name", "their bare hands")
 
-        actor_runtime_locked = cannot_act_ignoring_committed_on_hit_riders(actor_sid, actor)
-        if actor_runtime_locked:
+        committed_hit = turn_ctx.immediate_contexts[actor_sid].get("committed_hit")
+        if committed_hit:
+            ability = {**ability, "target_effects": []}
+        elif cannot_act_ignoring_committed_on_hit_riders(actor_sid, actor):
             through = ability.get("cast_through")
             reason = cant_act_reason_ignoring_committed_on_hit_riders(actor_sid, actor, ignore_reason=through)
             denied = bool(reason) if through else not can_cast_while_crowd_control(ability, actor, reason=reason)
@@ -3538,6 +3550,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         mindgames_flip_damage = bool(has_effect(actor, "mindgames"))
 
         log_parts[0] += pay_for_cast(actor, ability, action_challenger_mode)
+        if ability.get("cast_log"):
+            log_parts.append(ability["cast_log"])
         clarity_consumed = _consume_clarity_of_mind_on_cast(actor, ability_id)
         # The stack is already spent by the committed cast, so the log belongs
         # here — it must survive an ordinary miss or an immune target too.
@@ -3603,38 +3617,23 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         aoe_champion_log_suffix: str | None = None
 
         if has_damage or has_target_effects or ability.get("dot"):
-            blocked, protection_log = resolve_action_pre_resolution_protection(
-                actor,
-                target,
-                ability,
-                stealth_snapshot=turn_ctx.stealth_targeting,
-            )
-            if blocked:
-                log_parts.append(protection_log or "Target is stealthed — Miss!")
-                set_cooldown(actor, ability_id, ability)
-                if ability.get("consume_effect"):
-                    remove_effect(actor, ability["consume_effect"])
-                    log_parts[0] += status_cue(actor, ability["consume_effect"])
-                if offensive_action and turn_ctx.stealth_start_at_turn_begin.get(actor_sid, False):
-                    remove_stealth(actor)
-                    log_parts[0] += status_cue(actor, "stealth")
-                if consumes_onslaught and onslaught_stacks > 0:
-                    remove_effect(actor, "onslaught")
-                    log_parts[onslaught_index] += status_cue(actor, "onslaught")
-                return {"damage": 0, "healing": 0, "log": " ".join(log_parts)}
-            missed, miss_log, skip_aoe_champion, aoe_immune_log = resolve_action_hit_resolution(
-                target,
-                ability,
-                has_damage=has_damage,
-                is_aoe=is_aoe,
-            )
-            if skip_aoe_champion:
-                aoe_skip_champion = True
-                aoe_champion_log_suffix = aoe_immune_log or untargetable_miss_log(target)
-            if not missed and not has_direct_damage:
-                # A hit misses at the accuracy stage, after its die is rolled. A pure DoT never gets there.
-                miss_log = single_target_forced_miss_log(actor_sid, actor, ability)
+            if committed_hit:
+                miss_log = committed_hit["miss"]
                 missed = miss_log is not None
+            else:
+                missed, miss_log = resolve_action_pre_resolution_protection(
+                    actor, target, ability, stealth_snapshot=turn_ctx.stealth_targeting,
+                )
+                if not missed:
+                    missed, miss_log, aoe_skip_champion, aoe_immune_log = resolve_action_hit_resolution(
+                        target, ability, has_damage=has_damage, is_aoe=is_aoe,
+                    )
+                    if aoe_skip_champion:
+                        aoe_champion_log_suffix = aoe_immune_log or untargetable_miss_log(target)
+                if not missed and not has_direct_damage:
+                    # A hit misses at the accuracy stage, after its die is rolled. A pure DoT never gets there.
+                    miss_log = single_target_forced_miss_log(actor_sid, actor, ability)
+                    missed = miss_log is not None
             if missed:
                 log_parts.append(miss_log or "Miss!")
                 set_cooldown(actor, ability_id, ability)
@@ -3790,23 +3789,44 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             # DoT is applied here instead of after a direct hit.
             dot_data = ability["dot"]
             dot_id = dot_data["id"]
-            blocked_log = record_block(harmful_effect_block(target, build_effect(dot_id), recipient=hit_recipient))
+            effect = build_effect(dot_id)
+            formula = dot_data if "tick_damage" in dot_data else ability
+            blocked_log = aoe_champion_log_suffix or record_block(
+                harmful_effect_block(target, effect, recipient=hit_recipient)
+            )
+            recipients = [] if blocked_log else [hit_recipient]
+            label = None
+            if ability_target_mode(ability) == "aoe_enemy":
+                # Check each living pet independently, even if the champion got away.
+                pets = {
+                    pid: name for pid, name in living_pet_labels(target).items()
+                    if not harmful_effect_block(target.pets[pid], effect)
+                }
+                recipients.extend(target.pets[pid] for pid in pets)
+                label = ", ".join(pets.values()) if blocked_log else "enemies"
+                if was_stealthed:
+                    remove_stealth(actor)
+                    log_parts[0] += status_cue(actor, "stealth")
+
+            if recipients:
+                cues = []
+                all_refreshed = True
+                for recipient in recipients:
+                    tick_damage = dot_tick_damage(actor, formula, r, action_passive_damage_multiplier)
+                    refreshed = apply_ability_dot(recipient, ability, tick_damage=tick_damage, source_sid=actor.sid)
+                    all_refreshed = all_refreshed and refreshed
+                    cues.append(status_cue(recipient, dot_id))
+                verb = "refreshes" if all_refreshed else "applies"
+                text = dot_data.get("log") or f"{verb} {effect_name(dot_id)}."
+                log_parts.append(dot_log_text(text, actor.sid, recipients[0], label) + "".join(cues))
+                if ability.get("consume_effect"):
+                    remove_effect(actor, ability["consume_effect"])
+                    log_parts[0] += status_cue(actor, ability["consume_effect"])
             if blocked_log:
                 log_parts.append(blocked_log)
-                set_cooldown(actor, ability_id, ability)
-                return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
-            formula = dot_data if "tick_damage" in dot_data else ability
-            tick_damage = dot_tick_damage(actor, formula, r, action_passive_damage_multiplier)
-            refreshed = apply_ability_dot(hit_recipient, ability, tick_damage=tick_damage, source_sid=actor.sid)
-            verb = "refreshes" if refreshed else "applies"
-            text = dot_data.get("log") or f"{verb} {effect_name(dot_id)}."
-            log_parts.append(dot_log_text(text, actor.sid, hit_recipient) + status_cue(hit_recipient, dot_id))
-            if ability.get("consume_effect"):
-                remove_effect(actor, ability["consume_effect"])
-                log_parts[0] += status_cue(actor, ability["consume_effect"])
             set_cooldown(actor, ability_id, ability)
             return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id,
-                    "redirect_log": redirect_log}
+                    "redirect_log": redirect_log if recipients else None}
 
         if ability_id == "penance_self":
             intellect = modify_stat(actor, "int", actor.stats.get("int", 0))
@@ -3944,9 +3964,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         if aoe_champion_log_suffix:
             aoe_prefix_length = len(log_parts)
         flame_dance_index = None
-        forced_miss_log = single_target_forced_miss_log(actor_sid, actor, ability) or (
-            "Miss!" if has_flag_ignoring_committed_on_hit_riders(actor_sid, actor, "forced_miss") else None
-        )
+        forced_miss_log = committed_hit["forced_miss"] if committed_hit else attack_forced_miss_log(actor, ability)
         for hit_index in range(1, hits + 1):
             prefix = f"Hit {hit_index}: " if hits > 1 else ""
             roll_power = 0
@@ -4265,6 +4283,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
             total_damage += reduced
 
+        if committed_hit:
+            log_parts.extend(committed_hit["control_logs"])
+
         def queue_passive_damage_events(events: list[PassiveDamageEvent]) -> None:
             for event in events:
                 incoming = int(event.get("raw_incoming", event.get("incoming", 0)) or 0)
@@ -4484,7 +4505,16 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         has_target_effects = bool(ability.get("target_effects"))
         has_self_effects = bool(ability.get("self_effects"))
         is_defensive = bool(ability.get("effect"))
-        immediate_effects_only = bool(ability.get("priority_control") or ability.get("steals_ability")) or is_defensive or (not has_damage and (has_self_effects or has_target_effects))
+        immediate = (
+            bool(ability.get("priority_control") or ability.get("steals_ability"))
+            or is_defensive or (not has_damage and (has_self_effects or has_target_effects))
+        )
+        # Predict the same target effects that will land. Only a cast that
+        # clears the immediate denial check can spend the empowering effect.
+        if immediate:
+            empowerment = active_ability_empowerment(actor, ability)
+            if empowerment and "target_effects_override" in empowerment:
+                ability = {**ability, "target_effects": empowerment["target_effects_override"]}
 
         return {
             "damage": 0,
@@ -4492,7 +4522,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             "resolved": False,
             "ability": ability,
             "ability_id": ability_id,
-            "immediate_only": immediate_effects_only,
+            "immediate": immediate,
+            "control_hit": bool(ability.get("priority_control") and ability_has_direct_damage(ability)),
         }
 
     turn_ctx.immediate_contexts = {
@@ -4588,9 +4619,19 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             include_immune_all=include_immune_all,
         )
 
+    def immediate_control_block(actor: PlayerState, target: PlayerState, ability: Dict[str, Any]) -> EffectBlock | None:
+        """Check the aimed-at champion. Immunity belongs to the final recipient, after redirects."""
+        protection = resolve_immediate_target_protection(
+            actor, target, ability, include_untargetable=True,
+            include_immune_all=False, include_single_target_miss=True,
+        )
+        if not protection and has_flag(target, "evade_all") and can_evasion_force_miss(ability, True):
+            return block_from_flag(target, "evade_all", "Evaded!")
+        return protection
+
     def immediate_cc_reason(actor_sid: str, target_sid: str, ctx: Dict[str, Any]) -> str | None:
         """Why the target will be unable to act once this context resolves, or None."""
-        if ctx.get("resolved") or not ctx.get("immediate_only"):
+        if ctx.get("resolved") or not ctx.get("immediate"):
             return None
         ability = ctx.get("ability") or {}
         target_effects = ability.get("target_effects") or []
@@ -4598,16 +4639,21 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return None
         target = turn_ctx.match.state[target_sid]
         actor = turn_ctx.match.state[actor_sid]
-        protection = resolve_immediate_target_protection(
-            actor,
-            target,
-            ability,
-            include_untargetable=True,
-            include_immune_all=True,
-            include_single_target_miss=True,
-        )
-        if protection or single_target_forced_miss_log(actor_sid, actor, ability):
-            return None
+        if ctx["control_hit"]:
+            if (attack_disabled(actor, ability) or immediate_control_block(actor, target, ability)
+                    or attack_forced_miss_log(actor, ability)):
+                return None
+        else:
+            protection = resolve_immediate_target_protection(
+                actor,
+                target,
+                ability,
+                include_untargetable=True,
+                include_immune_all=True,
+                include_single_target_miss=True,
+            )
+            if protection or single_target_forced_miss_log(actor_sid, actor, ability):
+                return None
         for entry in target_effects:
             effect_id = entry.get("id")
             if not effect_id:
@@ -4683,7 +4729,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         return continue_cast_line(line, ability, steal["log"].replace("{ability}", name)) + status_cue(actor, effect_id)
 
     def resolve_immediate_effects(actor_sid: str, target_sid: str, ctx: Dict[str, Any]) -> None:
-        if ctx.get("resolved") or not ctx.get("immediate_only"):
+        if ctx.get("resolved") or not ctx.get("immediate"):
             return
         actor = turn_ctx.match.state[actor_sid]
         target = turn_ctx.match.state[target_sid]
@@ -4712,8 +4758,33 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             deny_context(actor, ctx, denial)
             return
 
+        if ctx["control_hit"]:
+            if attack_disabled(actor, ability):
+                return  # The attack stage reports this refusal without paying.
+            # Commit before either champion's ordinary action. A returning stun
+            # or a dodge cast after the control cannot take the hit away.
+            hit = ctx["committed_hit"] = {
+                "miss": record_block(immediate_control_block(actor, target, ability)),
+                "forced_miss": attack_forced_miss_log(actor, ability),
+                "control_logs": [],
+            }
+            if not hit["miss"] and not hit["forced_miss"]:
+                # Only the hit will pay, log the interception and start the cooldown.
+                resolve_effect_application(
+                    actor_sid, actor, target, ability_id, {**ability, "self_effects": []},
+                    hit["control_logs"], has_target_effects=True, has_damage=True,
+                )
+            return
+
         action_challenger_mode = turn_ctx.challenger_mode_by_sid.get(actor_sid)
         log_parts[0] += pay_for_cast(actor, ability, action_challenger_mode)
+        empowerment = active_ability_empowerment(actor, ability)
+        if empowerment:
+            consume_ability_empowerment(actor, empowerment)
+            if empowerment.get("log"):
+                log_parts.append(empowerment["log"])
+            if empowerment.get("consume"):
+                log_parts[-1] += status_cue(actor, empowerment["effect_id"])
         if ability.get("steals_ability"):
             log_parts[0] = steal_ability(actor, target, ability_id, ability, log_parts[0])
 
@@ -4748,6 +4819,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             ability_id,
             ability,
             log_parts,
+            pre_log_parts=ctx.setdefault("pre_logs", []),
             extra_log_parts=extra_logs,
             pre_applied_cues=pre_applied_cues,
             apply_defensive_effect_template=True,
@@ -4803,7 +4875,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         ctx["log"] = " ".join(log_parts)
 
     def immediate_context_applies_crowd_control(ctx: Dict[str, Any]) -> bool:
-        if ctx.get("resolved") or not ctx.get("immediate_only"):
+        if ctx.get("resolved") or not ctx.get("immediate"):
             return False
         for entry in (ctx.get("ability") or {}).get("target_effects") or []:
             effect_id = entry.get("id")
@@ -4823,7 +4895,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         the phase-start prediction, so they are already part of the state the
         prediction and the pet brace were evaluated against.
         """
-        if ctx.get("resolved") or not ctx.get("immediate_only"):
+        if ctx.get("resolved") or not ctx.get("immediate"):
             return False
         ability = ctx.get("ability") or {}
         if ability.get("priority_defensive"):
@@ -4846,7 +4918,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     def immediate_context_applies_debuff(ctx: Dict[str, Any]) -> bool:
         """True when this context aims a harmful effect at the enemy that does
         not stop them from acting, such as Typhoon or Mindgames."""
-        if ctx.get("resolved") or not ctx.get("immediate_only") or immediate_context_applies_crowd_control(ctx):
+        if ctx.get("resolved") or not ctx.get("immediate") or immediate_context_applies_crowd_control(ctx):
             return False
         target_effects = (ctx.get("ability") or {}).get("target_effects") or []
         return any(is_harmful_target_effect_entry(entry) for entry in target_effects)

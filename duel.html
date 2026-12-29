@@ -2674,6 +2674,13 @@
             <p><span class="stat">Command: <span class="kbd">ignore_pain</span></span></p>
             <p>Gain an absorb shield equal to Attack (0.5x) + d4.</p>
           </div>
+
+          <div class="doc-item">
+            <h4>Storm Bolt</h4>
+            <p><span class="stat">Cost: 0 Rage</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 6</span></p>
+            <p><span class="stat">Command: <span class="kbd">storm_bolt</span></span></p>
+            <p>Hurls a hammer that deals [Attack (0.3x) + d4] Physical damage and stuns the enemy for 1 turn. Generates Rage equal to damage dealt on HP. Skips the accuracy roll, but an enemy who dodges the hammer is not stunned either.</p>
+          </div>
         </div>
 
         {{ class_heading("mage") }}
@@ -2718,7 +2725,7 @@
             <h4>Ice Block</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 20</span></p>
             <p><span class="stat">Command: <span class="kbd">iceblock</span></span></p>
-            <p>Become immune to all damage, crowd control and debuffs for 3 turns. Restores 11% of max HP and 25 Mana each turn, but you cannot act. Also dispels your magical DoTs and diseases (does not remove physical bleeds/poisons). Can cast while crowd controlled. This ends any stun, freeze, fear or Cyclone on you.</p>
+            <p>Become immune to all damage, crowd control and debuffs for 3 turns. Restores 11% of max HP and 25 Mana each turn, but you cannot act. Also dispels your magical DoTs, diseases and poisons (does not remove physical bleeds). Can cast while crowd controlled. This ends any stun, freeze, fear or Cyclone on you.</p>
           </div>
 
           <div class="doc-item">
@@ -2742,7 +2749,7 @@
             <h4>Cheap Shot</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 3</span></p>
             <p><span class="stat">Command: <span class="kbd">cheap_shot</span></span></p>
-            <p>Stuns the enemy for 1 turn. Breaks your Stealth, even if it misses.</p>
+            <p>Stuns the enemy for 1 turn. With Shot in the Dark, the stun lasts 2 turns. Breaks your Stealth, even if it misses.</p>
           </div>
 
           <div class="doc-item">
@@ -2756,14 +2763,14 @@
             <h4>Vanish</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 15</span></p>
             <p><span class="stat">Command: <span class="kbd">vanish</span></span></p>
-            <p>Enter Stealth for 3 turns, restoring 16% of max HP and 5 Energy each turn. Stealth breaks if total damage taken in a turn exceeds 5. If you are already stealthed, the 3 turns start over.</p>
+            <p>Enter Stealth for 3 turns, restoring 16% of max HP and 5 Energy each turn. Stealth breaks if total damage taken in a turn exceeds 5. If you are already stealthed, the 3 turns start over. Grants Shot in the Dark for 4 turns: your next Cheap Shot stuns for 2 turns.</p>
           </div>
 
           <div class="doc-item">
             <h4>Cloak of Shadows</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 20</span></p>
             <p><span class="stat">Command: <span class="kbd">cloak</span></span></p>
-            <p>Become immune to magic damage and harmful magic effects for 2 turns and dispel all magical DoTs and diseases (physical bleeds/poisons remain). Stuns it does not block, such as Kidney Shot, still land on the same turn but do not stop it. Does not break your Stealth.</p>
+            <p>Become immune to magic damage and harmful magic effects for 2 turns and dispel all magical DoTs, diseases and poisons (physical bleeds remain). Stuns it does not block, such as Kidney Shot, still land on the same turn but do not stop it. Does not break your Stealth.</p>
           </div>
 
           <div class="doc-item">
@@ -2798,7 +2805,21 @@
             <h4>Ambush</h4>
             <p><span class="stat">Cost: 15 Energy</span> | <span class="stat">Type: Physical</span></p>
             <p><span class="stat">Command: <span class="kbd">ambush</span></span></p>
-            <p>Powerful strike only usable after an Ambush proc. Physical damage scales with Attack (1.7x) and d6 power. Ambush expires if not used on your next turn.</p>
+            <p>Powerful strike only usable after an Ambush proc. Physical damage scales with Attack (1.7x) and d6 power. Ambush expires if not used within your next 2 turns.</p>
+          </div>
+
+          <div class="doc-item">
+            <h4>Venom Flask</h4>
+            <p><span class="stat">Cost: 10 Energy</span> | <span class="stat">Type: Nature</span> | <span class="stat">Cooldown: 20</span></p>
+            <p><span class="stat">Command: <span class="kbd">venom_flask</span></span></p>
+            <p>Throws a poison-filled flask at all enemies in range. Each takes [Attack (0.3x) + d2] Nature damage per turn for 5 turns. A blinked enemy is out of range, but their pets are not. Ice Block, Cloak of Shadows and Divine Shield remove the poison, Mass Dispel does not. Breaks your Stealth, even if it misses.</p>
+          </div>
+
+          <div class="doc-item">
+            <h4>Crimson Vial</h4>
+            <p><span class="stat">Cost: 10 Energy</span> | <span class="stat">Cooldown: 20</span></p>
+            <p><span class="stat">Command: <span class="kbd">crimson_vial</span></span></p>
+            <p>Heals 30% of max HP over 4 turns. Does not break your Stealth.</p>
           </div>
 
         </div>
@@ -3060,7 +3081,7 @@
             <h4>Divine Shield</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 25</span></p>
             <p><span class="stat">Command: <span class="kbd">divine_shield</span></span></p>
-            <p>Become immune to incoming damage, crowd control and debuffs for 3 turns, can still act, and dispels magical DoTs and diseases on cast. Can cast while crowd controlled. This ends any stun, freeze, fear or Cyclone on you.</p>
+            <p>Become immune to incoming damage, crowd control and debuffs for 3 turns, can still act, and dispels magical DoTs, diseases and poisons on cast. Can cast while crowd controlled. This ends any stun, freeze, fear or Cyclone on you.</p>
           </div>
           <div class="doc-item">
             <h4>Shield of Vengeance</h4>
@@ -3451,7 +3472,7 @@
           
           <p><strong>Accuracy & Evasion:</strong> Attacks can miss based on attacker's Accuracy vs defender's Evasion. The <span class="stat">Evasion</span> cooldown specifically forces misses only against single-target physical damage abilities.</p>
           
-          <p><strong>Damage over Time (DoT):</strong> DoTs are typed by school. Every tick deals at least 1 damage, unless the target is immune. Burn is a magical, dispellable DoT that deals Fire damage at the end of each turn and refreshes instead of stacking. Physical bleeds/poisons are not removed by magical dispels. Diseases deal magical damage but are a type of their own: Ice Block, Cloak of Shadows and Divine Shield remove them, Mass Dispel does not.</p>
+          <p><strong>Damage over Time (DoT):</strong> DoTs are typed by school. Every tick deals at least 1 damage, unless the target is immune. Burn is a magical, dispellable DoT that deals Fire damage at the end of each turn and refreshes instead of stacking. Physical bleeds are not removed by magical dispels. Diseases and poisons deal magical damage but are types of their own: Ice Block, Cloak of Shadows and Divine Shield remove them, Mass Dispel does not.</p>
           
           <p><strong>Passive Healing:</strong> Spirit Light Sword and Staff of Immortality heal automatically at turn end.</p>
           
@@ -3791,15 +3812,15 @@
       };
 
       const abilityIconCategories = {
-        "Physical": ["Overpower", "Victory Rush", "Rampage", "Mortal Strike", "Execute", "Dragon Roar", "Cleave", "Eviscerate", "Shadowstrike", "Ambush", "Maul", "Swipe", "Claw", "Shred", "Rip", "Crusader Strike", "Final Verdict", "Aimed Shot", "Raptor Strike", "Multi-Shot", "Cheap Shot", "Kidney Shot", "Maim", "Runic Strike", "Death Strike"],
-        "Magical": ["Fireball", "Fire Blast", "Arcane Barrage", "Pyroblast", "Wrath", "Starfire", "Agony", "Corruption", "Unstable Affliction", "Drain Life", "Judgment", "Shield of Vengeance", "Mind Flay", "Mind Blast", "Vampiric Touch", "Devouring Plague", "Penance", "Mindgames", "Shadow Word: Death", "Wildfire Bomb", "Arcane Shot", "Earth Shock", "Flame Shock", "Frost Shock", "Lightning Bolt", "Lava Lash", "Chain Lightning", "Astral Explosion", "Divine Storm", "Ring of Ice", "Cyclone", "Typhoon", "Fear", "Hammer of Justice", "Psychic Scream", "Freezing Trap", "Capacitor Totem", "Howling Blast", "Blood Boil", "Asphyxiate", "Apocalypse", "Death Coil", "Sacrificial Pact"],
-        "Single Target": ["Overpower", "Victory Rush", "Rampage", "Mortal Strike", "Execute", "Fireball", "Fire Blast", "Arcane Barrage", "Pyroblast", "Ring of Ice", "Eviscerate", "Shadowstrike", "Ambush", "Maul", "Claw", "Shred", "Rip", "Cheap Shot", "Kidney Shot", "Maim", "Wrath", "Starfire", "Cyclone", "Typhoon", "Agony", "Corruption", "Unstable Affliction", "Drain Life", "Fear", "Crusader Strike", "Judgment", "Final Verdict", "Hammer of Justice", "Mind Flay", "Mind Blast", "Vampiric Touch", "Devouring Plague", "Penance", "Shadow Word: Death", "Wildfire Bomb", "Arcane Shot", "Freezing Trap", "Aimed Shot", "Raptor Strike", "Earth Shock", "Flame Shock", "Frost Shock", "Lightning Bolt", "Lava Lash", "Howling Blast", "Runic Strike", "Asphyxiate", "Apocalypse", "Death Coil", "Death Strike"],
-        "AoE": ["Dragon Roar", "Cleave", "Swipe", "Shield of Vengeance", "Psychic Scream", "Multi-Shot", "Chain Lightning", "Astral Explosion", "Divine Storm", "Blood Boil", "Sacrificial Pact"],
-        "Crowd Control": ["Ring of Ice", "Cheap Shot", "Kidney Shot", "Maim", "Cyclone", "Typhoon", "Fear", "Hammer of Justice", "Psychic Scream", "Freezing Trap", "Capacitor Totem", "Asphyxiate"],
+        "Physical": ["Storm Bolt", "Overpower", "Victory Rush", "Rampage", "Mortal Strike", "Execute", "Dragon Roar", "Cleave", "Eviscerate", "Shadowstrike", "Ambush", "Maul", "Swipe", "Claw", "Shred", "Rip", "Crusader Strike", "Final Verdict", "Aimed Shot", "Raptor Strike", "Multi-Shot", "Cheap Shot", "Kidney Shot", "Maim", "Runic Strike", "Death Strike"],
+        "Magical": ["Venom Flask", "Fireball", "Fire Blast", "Arcane Barrage", "Pyroblast", "Wrath", "Starfire", "Agony", "Corruption", "Unstable Affliction", "Drain Life", "Judgment", "Shield of Vengeance", "Mind Flay", "Mind Blast", "Vampiric Touch", "Devouring Plague", "Penance", "Mindgames", "Shadow Word: Death", "Wildfire Bomb", "Arcane Shot", "Earth Shock", "Flame Shock", "Frost Shock", "Lightning Bolt", "Lava Lash", "Chain Lightning", "Astral Explosion", "Divine Storm", "Ring of Ice", "Cyclone", "Typhoon", "Fear", "Hammer of Justice", "Psychic Scream", "Freezing Trap", "Capacitor Totem", "Howling Blast", "Blood Boil", "Asphyxiate", "Apocalypse", "Death Coil", "Sacrificial Pact"],
+        "Single Target": ["Storm Bolt", "Overpower", "Victory Rush", "Rampage", "Mortal Strike", "Execute", "Fireball", "Fire Blast", "Arcane Barrage", "Pyroblast", "Ring of Ice", "Eviscerate", "Shadowstrike", "Ambush", "Maul", "Claw", "Shred", "Rip", "Cheap Shot", "Kidney Shot", "Maim", "Wrath", "Starfire", "Cyclone", "Typhoon", "Agony", "Corruption", "Unstable Affliction", "Drain Life", "Fear", "Crusader Strike", "Judgment", "Final Verdict", "Hammer of Justice", "Mind Flay", "Mind Blast", "Vampiric Touch", "Devouring Plague", "Penance", "Shadow Word: Death", "Wildfire Bomb", "Arcane Shot", "Freezing Trap", "Aimed Shot", "Raptor Strike", "Earth Shock", "Flame Shock", "Frost Shock", "Lightning Bolt", "Lava Lash", "Howling Blast", "Runic Strike", "Asphyxiate", "Apocalypse", "Death Coil", "Death Strike"],
+        "AoE": ["Venom Flask", "Dragon Roar", "Cleave", "Swipe", "Shield of Vengeance", "Psychic Scream", "Multi-Shot", "Chain Lightning", "Astral Explosion", "Divine Storm", "Blood Boil", "Sacrificial Pact"],
+        "Crowd Control": ["Storm Bolt", "Ring of Ice", "Cheap Shot", "Kidney Shot", "Maim", "Cyclone", "Typhoon", "Fear", "Hammer of Justice", "Psychic Scream", "Freezing Trap", "Capacitor Totem", "Asphyxiate"],
         "Immunity": ["Ice Block", "Unending Resolve", "Divine Shield"],
         "Defensive": ["Die by the Sword", "Ignore Pain", "Ice Barrier", "Vanish", "Cloak of Shadows", "Evasion", "Prowl", "Frenzied Regeneration", "Barkskin", "Dark Pact", "Shield of Vengeance", "Power Word: Shield", "Pain Suppression", "Mindgames", "Aspect of the Turtle", "Ancestral Guidance", "Spirit Link Totem", "Icebound Fortitude", "Lichborne"],
         "Mobility": ["Blink", "Demonic Gateway", "Demonic Circle: Teleport", "Disengage"],
-        "Healing": ["Wild Growth", "Regrowth", "Victory Rush", "Healthstone", "Drain Life", "Holy Light", "Lay on Hands", "Vampiric Touch", "Devouring Plague", "Penance", "Flash Heal", "Healing Stream", "Spirit Link Totem", "Kill Command", "Death Strike", "Sacrificial Pact", "Lichborne"],
+        "Healing": ["Crimson Vial", "Wild Growth", "Regrowth", "Victory Rush", "Healthstone", "Drain Life", "Holy Light", "Lay on Hands", "Vampiric Touch", "Devouring Plague", "Penance", "Flash Heal", "Healing Stream", "Spirit Link Totem", "Kill Command", "Death Strike", "Sacrificial Pact", "Lichborne"],
         "Utility": ["Thistle Tea", "Innervate", "Demonic Circle", "Mass Dispel", "Flare", "Astral Shift", "Mana Tide Totem", "Kill Command", "Dark Simulacrum", "Empower Rune Weapon"],
         "Summon": ["Summon Imp", "Shadowfiend", "Frostsaber", "Emerald Serpent", "Barrens Boar", "Mana Tide Totem", "Capacitor Totem", "Spirit Link Totem", "Raise Dead", "Dark Transformation", "Summon Gargoyle"],
         "Empowerment": ["Avenging Wrath"],
@@ -4635,7 +4656,7 @@
 
       const reminders = [
         ["logLineProc", "Has HOT STREAK!"],
-        ["logLineAmbush", "Has Ambush!"],
+        ["logLineAmbush", "Has Ambush!", "Has Shot in the Dark!"],
         ["logLinePaladinProc", "Has Final Verdict Empowered!"],
         ["logLineHunterProc", "has Arcane Surge!", "has Raptor Strike!"],
         ["logLineShamanProc", "has Flame Dance!", "has Lava Surge!", "can use Astral Shift!"],

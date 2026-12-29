@@ -173,6 +173,24 @@ ABILITIES = {
             {"id": "ignore_pain", "duration": 8, "log": "Fights through pain."}
         ],
     },
+    "storm_bolt": {
+        "name": "Storm Bolt",
+        "cost": {"rage": 0},
+        "dice": {"type": "d4", "power_on": "roll"},
+        "scaling": {"atk": 0.3},
+        "damage_type": "physical",
+        "school": "physical",
+        "tags": ["attack", "physical", "control"],
+        "cooldown": 6,
+        "classes": ["warrior"],
+        "cannot_miss": True,
+        "priority_control": True,
+        "cast_log": "hurls a storm-charged hammer.",
+        "target_effects": [
+            {"id": "stunned", "duration": 1, "overrides": {"school": "physical"}, "log": "Target stunned."}
+        ],
+        "resource_gain_on_dealt": {"rage": "damage"},
+    },
     "pyroblast": {
         "name": "Pyroblast",
         "cost": {"mp": 20},
@@ -266,6 +284,14 @@ ABILITIES = {
         "target_effects": [
             {"id": "stunned", "duration": 1, "overrides": {"school": "physical"}, "log": "Target stunned."}
         ],
+        "empowered_by": {
+            "effect_id": "shot_in_the_dark",
+            "target_effects_override": [
+                {"id": "stunned", "duration": 2, "overrides": {"school": "physical"}, "log": "Target stunned."}
+            ],
+            "log": "Empowered by Shot in the Dark!",
+            "consume": {"mode": "remove"},
+        },
     },
     "kidney_shot": {
         "name": "Kidney Shot",
@@ -297,7 +323,8 @@ ABILITIES = {
                     "healing_source_name": "Vanish",
                 },
                 "log": "vanishes into the shadows.",
-            }
+            },
+            {"id": "shot_in_the_dark", "log": "{actor} Has Shot in the Dark!", "separate_log": True},
         ],
     },
     "cloak": {
@@ -377,6 +404,32 @@ ABILITIES = {
         "classes": ["rogue"],
         "requires_effect": "ambush",
         "consume_effect": "ambush",
+    },
+    "venom_flask": {
+        "name": "Venom Flask",
+        "cost": {"energy": 10},
+        "dice": {"type": "d2", "power_on": "roll"},
+        "scaling": {"atk": 0.3},
+        "damage_type": "magic",
+        "school": "magical",
+        "subschool": "nature",
+        "target_mode": "aoe_enemy",
+        "tags": ["attack", "magic", "aoe"],
+        "cooldown": 20,
+        "classes": ["rogue"],
+        "dot": {"id": "venom_flask", "duration": 5, "log": "hurls a flask of seething venom."},
+        "direct_damage": False,
+    },
+    "crimson_vial": {
+        "name": "Crimson Vial",
+        "cost": {"energy": 10},
+        "dice": None,
+        "tags": ["buff"],
+        "cooldown": 20,
+        "classes": ["rogue"],
+        "self_effects": [
+            {"id": "crimson_vial", "log": "drinks from a Crimson Vial."}
+        ],
     },
     "fury_of_azzinoth": {
         "name": "Fury of Azzinoth",
