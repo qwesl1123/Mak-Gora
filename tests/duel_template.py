@@ -40,9 +40,10 @@ def write_page(data, *scripts):
     html = re.sub(r'<link\b[^>]*>|<script src=[^>]*></script>', "", render_duel())
     code = "\n".join(Path(__file__).with_name(name).read_text(encoding="utf-8") for name in scripts)
     html = html.replace("<script>", f"<script>const fixture = {json.dumps(data)};\n{code}</script><script>", 1)
-    css = (static / "css/duel-mobile.css").read_text(encoding="utf-8")
-    js = (static / "js/duel-mobile.js").read_text(encoding="utf-8")
-    html = html.replace("</head>", f"<style>{css}</style></head>").replace("</body>", f"<script>{js}</script></body>")
+    for name in ("duel-mobile", "duel-input"):
+        css = (static / "css" / f"{name}.css").read_text(encoding="utf-8")
+        js = (static / "js" / f"{name}.js").read_text(encoding="utf-8")
+        html = html.replace("</head>", f"<style>{css}</style></head>").replace("</body>", f"<script>{js}</script></body>")
     with NamedTemporaryFile("w", encoding="utf-8", suffix=".html", delete=False) as page:
         page.write(html)
     return Path(page.name).as_uri()

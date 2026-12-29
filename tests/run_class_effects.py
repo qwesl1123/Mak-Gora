@@ -6,12 +6,12 @@ from harness import SOCKETS, effects, make_match, submit_turn
 PASS = "pass_turn"
 
 
-def play(room, first, second, *turns, start=1, setup=None, seed=123, items=(None, None)):
-    """Both seats' snapshots, from the one before turn `start` on. Every hit lands, and none is critical."""
+def play(room, first, second, *turns, start=1, setup=None, seed=123, items=(None, None), natural=False):
+    """Both seats' snapshots, from the one before turn `start` on. Every hit lands and none is critical, unless `natural`."""
     match = make_match(first, second, *items, seed=seed)
     match.room_id = room
     players = [match.state[sid] for sid in match.players]
-    for player in players:
+    for player in () if natural else players:
         player.stats.update(acc=300, crit=0, eva=0)
         player.res.hp, player.res.hp_max = 400, 500
         player.res.rage = min(100, player.res.rage_max)
@@ -66,6 +66,8 @@ if __name__ == "__main__":
     data = {
         "apocalypse": {
             "two diseases": play("two", "death_knight", "mage", *diseases, *apocalypse, start=3, setup=wounded(12)),
+            # Nobody is changed here. The Fireball leaves the Death Knight at 105 of 110 HP, and there it has to stay.
+            "an ordinary duel": play("plain", "death_knight", "mage", *diseases, *apocalypse, start=3, natural=True),
             "three diseases": play("three", "death_knight", "mage", ("raise_dead", PASS), ("empower_rune_weapon", PASS),
                                    *diseases, *apocalypse, start=5, setup=wounded(2), seed=4),
         },

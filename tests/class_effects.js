@@ -38,6 +38,7 @@ function testApocalypse() {
       agrees(after, label);
       pass(4000, fps);
       agrees(after, label + " later");
+      if (name === "an ordinary duel") check(bars(knight).hpText.textContent === "105 / 110", `${label}: the Death Knight has ${bars(knight).hpText.textContent}`);
       clean(label);
       if (!drawn || fps < 10) continue;
       // Every stream brings its own part, a moment after its hit. A hit that a shield takes completely has no stream.

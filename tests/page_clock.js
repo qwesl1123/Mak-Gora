@@ -12,7 +12,11 @@ console.warn = (...args) => { warnings.push(args.map(String).join(" ")); warn.ap
 const browser = { setTimeout: window.setTimeout.bind(window), frame: window.requestAnimationFrame.bind(window) };
 const wait = ms => new Promise(done => browser.setTimeout(done, ms));
 const clock = { now: 0, id: 0, timers: new Map(), frames: new Map() };
+// ?input=text or ?input=buttons plays any test with that way of giving commands.
+const inputMode = value => document.querySelector(`#mgPrefs input[value="${value}"]`).click();
 function takeTheClock() {
+  const input = new URLSearchParams(location.search).get("input");
+  if (input) inputMode(input);
   clock.now = performance.now();
   performance.now = () => clock.now;
   window.setTimeout = (fn, ms = 0, ...args) => (clock.timers.set(++clock.id, { at: clock.now + ms, fn, args }), clock.id);

@@ -374,8 +374,15 @@ async function testOnce() {
 
 // ---- the panel around the rows ----
 async function testPanel() {
+  for (const input of ["buttons", "text"]) {
+    inputMode(input);
+    await panelKeepsItsPlace(input);
+  }
+}
+async function panelKeepsItsPlace(input) {
   const wide = document.documentElement, phone = matchMedia("(max-width: 600px)").matches;
-  for (const { list: [[before, after]], label } of turns(name => ["one of three Imps falls", "a Boar for a Frostsaber", "a Ghoul transforms", "Dragon Roar over three Imps"].includes(name))) {
+  for (const { list: [[before, after]], label: turn } of turns(name => ["one of three Imps falls", "a Boar for a Frostsaber", "a Ghoul transforms", "Dragon Roar over three Imps"].includes(name))) {
+    const label = `${turn}, ${input}`;
     await wait(0);
     begin(before);
     const side = SIDES.find(one => before[one + "_pets"].length), scroller = box(side, "list").closest(".pet-panel-scroll") || box(side, "list"), rows = rowsOf(side);
@@ -393,6 +400,10 @@ async function testPanel() {
       check(document.querySelector(".tip-visible"), label + ": no tooltip");
     }
     receive("duel_snapshot", after);
+    // Moving the page has always closed a tooltip, also when only the browser does it for a box that got lower.
+    let scrolled = false;
+    const moved = ({ target }) => { scrolled ||= target === document; };
+    document.addEventListener("scroll", moved, true);
     const removed = () => !last.isConnected || last.querySelector("strong").textContent !== name;
     for (; playing();) {
       frame(10);
@@ -400,7 +411,7 @@ async function testPanel() {
       check(wide.scrollWidth <= innerWidth, `${label}: the page is ${wide.scrollWidth} wide`);
       const tip = document.querySelector(".tip-visible");
       if (phone && removed()) check(!tip, label + ": the tooltip outlives its pet");
-      else if (phone) {
+      else if (phone && !(scrolled && !tip)) {
         check(tip, label + ": the tooltip closes without a reason");
         // The page places it again on a resize. If that moves it, it wasn't at its pet any more. While a roar shakes the box it stays.
         const { top } = tip.getBoundingClientRect();
@@ -410,6 +421,7 @@ async function testPanel() {
       // A row that goes above the reader takes its height along. Nothing else moves what they see.
       if (rows.every(row => row.isConnected)) check(scroller.scrollTop === kept, `${label}: the panel scrolls to ${scroller.scrollTop}`);
     }
+    document.removeEventListener("scroll", moved, true);
     scroller.style.maxHeight = "";
     document.body.click();
     ends(after, label);
