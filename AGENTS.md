@@ -18,6 +18,8 @@ Core files:
 * `pet_ai.py`: pet/totem action behavior and pet resource handling.
 * `sockets.py`: viewer-relative snapshot serialization and the post-combat summary line.
 * `duel.html`: frontend UI and player-facing static documentation.
+* `makgora-home.html`: the main hub. Its title is the current expansion's logo from `static/branding/`. Its background is `/static/art/mak-home-art.webp`, which exists only on the server: never replace it, restyle it or add a file with that name.
+* `whats-new.html` and `static/js/whats-new-data.js`: the What's new page. The data file holds every text on it, newest update first, and its first comment lists the fields. `whats-new.js` draws the page and `expansion-fx.js` the moving ground.
 * `static/css/duel-mobile.css`: phone layout, responsive spacing and tooltip sizing. Keep every rule inside the 600 CSS pixel maximum-width breakpoint.
 * `static/js/duel-bar-effects.js`: the one table from a hit or heal to its HP bar effect. `duel-bar-fx.js` is the drawing engine and the other `duel-bar-fx-*.js` files hold the effects.
 * `static/js/duel-bar-looks.js` and `static/css/duel-bar-looks.css`: the animated contents of the HP, mana, rage, energy and Runic Power bars, for champions and pets.
@@ -904,6 +906,8 @@ Run subschool validation when changing school/subschool behavior.
 ## Frontend and static docs
 
 When adding or changing an item, ability, pet, effect, or command, update `duel.html` if the player-facing docs or UI should expose it.
+
+When players would notice a change, add one plain sentence about it to the newest entry in `static/js/whats-new-data.js`. A new version number or expansion name comes from the owner, never from you.
 
 Define class names, colors, descriptions and primary resource display in
 `classes.py` under `CLASSES`. Use canonical registry keys in snapshots and

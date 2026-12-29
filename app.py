@@ -78,5 +78,10 @@ def home():
     return render_template("makgora-home.html")
 
 
+@app.route("/whats-new")
+def whats_new():
+    return render_template("whats-new.html")
+
+
 if __name__ == "__main__":
     socketio.run(app, host=bind_host, port=bind_port, debug=False, use_reloader=False)

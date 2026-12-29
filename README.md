@@ -75,21 +75,22 @@ have not been verified.
 ### Application layout
 
 Launch from the **deployed application root**. The source checkout is flat.
-Keep `app.py` at the root, both HTML files under `templates/`, and the duel
-package under `games/duel/`. In that package, put `abilities.py`, `balance.py`,
+Keep `app.py` at the root, the three HTML files under `templates/`, and the
+duel package under `games/duel/`. In that package, put `abilities.py`, `balance.py`,
 `classes.py`, `items.py` and `pets.py` under `content/`. Keep `__init__.py`,
 `availability.py`, `routes.py`, `sockets.py` and `state.py` at package level.
 The remaining game modules go under `engine/`.
 
 Copy everything in the `static/` folder into `static/` beside `app.py`, then
-copy `duel.html` to `templates/duel.html` from the same revision. Open `/duel`
-and check in the browser's network panel that each CSS and JavaScript file
-under `/static/` loads with HTTP 200.
+copy `duel.html`, `makgora-home.html` and `whats-new.html` into `templates/`
+from the same revision. Open `/`, `/whats-new` and `/duel` and check in the
+browser's network panel that each file under `/static/` loads with HTTP 200.
 
 Keep the server's own `static/art/` folder when you copy. The pages show
 `duel.webp`, `mak-home-art.webp` and `home-pvp-card.webp` from it, and these
 images are not in this repository yet. Without them the pages still work, but
-their artwork stays empty.
+their artwork stays empty. The logo and the tab icon are in `static/branding/`,
+so copying them never touches that folder.
 
 ### Static asset updates
 

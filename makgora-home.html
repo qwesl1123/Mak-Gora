@@ -6,6 +6,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1c100a" />
   <title>Mak'Gora — Home</title>
+  <link rel="icon" href="{{ versioned_static('branding/favicon.ico') }}" sizes="16x16 32x32 48x48" />
+  <link rel="icon" href="{{ versioned_static('branding/icon-192.png') }}" type="image/png" sizes="192x192" />
+  <link rel="apple-touch-icon" href="{{ versioned_static('branding/apple-touch-icon.png') }}" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -78,7 +81,7 @@
        ═══════════════════════════════════════════════════════ */
     .hero {
       text-align: center;
-      padding: 18px 20px 22px;
+      padding: 6px 20px 0;
       position: relative;
     }
 
@@ -109,97 +112,32 @@
       }
     }
 
-    .hero-title {
-      font-family: 'Cinzel', serif;
-      font-weight: 900;
-      font-size: clamp(3rem, 7.5vw, 6.2rem);
-      letter-spacing: 0.28em;
-      line-height: 1;
-      margin: 0;
-      background: linear-gradient(180deg,
-          #fffbe0 0%,
-          #ffd700 25%,
-          #e8a800 55%,
-          #c87800 80%,
-          #6b3800 100%);
-      -webkit-background-clip: text;
-      background-clip: text;
-      -webkit-text-fill-color: transparent;
+    /* The expansion's logo is the page's title. */
+    .hero-logo {
       position: relative;
-      display: inline-block;
+      width: min(100%, 820px);
+      margin: 0 auto;
+      line-height: 0;
     }
 
-    .hero-title-glow {
-      position: absolute;
-      inset: 0;
-      font-family: 'Cinzel', serif;
-      font-weight: 900;
-      letter-spacing: 0.28em;
-      line-height: 1;
-      color: #ffd700;
-      -webkit-text-fill-color: #ffd700;
-      filter: blur(14px);
-      opacity: 0.35;
-      animation: glow-pulse 4s ease-in-out infinite;
-      pointer-events: none;
-      user-select: none;
-      will-change: opacity;
+    .hero-logo img {
+      position: relative;
+      width: 100%;
+      height: auto;
     }
 
-    /* flanking ornament lines */
-    .hero-title::before,
-    .hero-title::after {
+    /* Violet light from its flames, breathing as the gold title's did. */
+    .hero-logo::before {
       content: '';
       position: absolute;
-      top: 50%;
-      width: 100px;
-      height: 2px;
-      background: linear-gradient(90deg,
-          transparent 0%,
-          rgba(160, 110, 30, 0.5) 12%,
-          rgba(212, 175, 55, 0.9) 35%,
-          rgba(255, 225, 100, 1) 50%,
-          rgba(212, 175, 55, 0.9) 65%,
-          rgba(160, 110, 30, 0.5) 88%,
-          transparent 100%);
-      -webkit-text-fill-color: initial;
-    }
-
-    .hero-title::before {
-      right: 100%;
-      margin-right: 28px;
-      transform: translateY(-50%);
-    }
-
-    .hero-title::after {
-      left: 100%;
-      margin-left: 28px;
-      transform: translateY(-50%);
-    }
-
-    /* rune row above/below title */
-    .hero-runes {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 18px;
-      margin-bottom: 6px;
-      opacity: 0.55;
-      letter-spacing: 0.35em;
-      font-family: 'Cinzel', serif;
-      font-size: 0.75rem;
-      color: var(--gold-dark);
-      user-select: none;
-    }
-
-    .hero-runes span {
-      display: inline-block;
-    }
-
-    .hero-runes .sep {
-      width: 40px;
-      height: 1px;
-      background: linear-gradient(90deg, transparent, var(--gold-dark), transparent);
+      inset: 38% 0 -14%;
+      background: radial-gradient(ellipse at center,
+          rgba(168, 62, 255, 0.55) 0%,
+          rgba(110, 28, 190, 0.28) 42%,
+          rgba(70, 10, 130, 0) 72%);
+      animation: glow-pulse 4s ease-in-out infinite;
+      pointer-events: none;
+      will-change: opacity;
     }
 
     .hero-tagline {
@@ -214,13 +152,49 @@
       opacity: 0.8;
     }
 
+    /* The way to the changes. */
+    .whats-new-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      min-height: 44px;
+      margin-top: 6px;
+      padding: 0 8px;
+      font-family: 'Cinzel', serif;
+      font-weight: 700;
+      font-size: 1.1rem;
+      letter-spacing: 0.06em;
+      color: var(--gold-dark);
+      text-decoration: none;
+      text-shadow: 0 0 10px #000, 0 2px 4px #000;
+    }
+
+    .whats-new-link::before,
+    .whats-new-link::after {
+      content: '';
+      width: 46px;
+      height: 5px;
+      background: currentColor;
+      clip-path: polygon(0 50%, 78% 0, 100% 50%, 78% 100%);
+    }
+
+    .whats-new-link::after {
+      transform: scaleX(-1);
+    }
+
+    .whats-new-link:hover,
+    .whats-new-link:focus-visible {
+      color: var(--gold);
+      text-shadow: 0 0 16px rgba(255, 190, 40, 0.75), 0 2px 4px #000;
+    }
+
     /* ═══════════════════════════════════════════════════════
        MODE GRID
        ═══════════════════════════════════════════════════════ */
     .mode-grid {
       display: flex;
       gap: 16px;
-      margin-top: 250px;
+      margin-top: 32px;
       margin-bottom: 20px;
     }
 
@@ -552,30 +526,14 @@
         width: 100%;
       }
 
-      .hero-runes {
-        gap: 10px;
-        font-size: 0.65rem;
-      }
-
-      .hero-title {
-        font-size: clamp(2.2rem, 12vw, 5rem);
-        letter-spacing: 0.1em;
-        /* Cancel the space after the last letter so the title is centered. */
-        margin-right: -0.1em;
-      }
-
-      .hero-title-glow {
-        letter-spacing: inherit;
-      }
-
-      .hero-title::before,
-      .hero-title::after {
-        display: none;
-      }
-
       .hero-tagline {
         margin-top: 6px;
         font-size: 0.75rem;
+      }
+
+      .whats-new-link {
+        margin-top: 0;
+        font-size: 1rem;
       }
 
       .mode-grid {
@@ -650,8 +608,16 @@
         padding: 0 0 10px;
       }
 
-      .hero-title {
-        font-size: clamp(2.2rem, 13vh, 5rem);
+      .hero-logo {
+        width: min(100%, 78vh);
+      }
+
+      .hero-tagline {
+        margin-top: 2px;
+      }
+
+      .whats-new-link {
+        margin: -6px 0 -8px;
       }
 
       .mode-grid {
@@ -680,15 +646,13 @@
 
     <!-- ─── HERO ─── -->
     <div class="hero">
-      <div class="hero-runes">
-        <span class="sep"></span>
-        <span>⚔</span>
-        <span>ᚠ ᚢ ᚦ ᚨ ᚱ ᚲ</span>
-        <span>⚔</span>
-        <span class="sep"></span>
-      </div>
-      <h1 class="hero-title"><span class="hero-title-glow" aria-hidden="true">MAK'GORA</span>MAK'GORA</h1>
+      <h1 class="hero-logo">
+        <img src="{{ versioned_static('branding/death-and-decay.webp') }}"
+          srcset="{{ versioned_static('branding/death-and-decay-small.webp') }} 1100w, {{ versioned_static('branding/death-and-decay.webp') }} 2006w"
+          sizes="(max-width: 860px) 96vw, 820px" width="2006" height="784" alt="Mak'Gora: Death and Decay" fetchpriority="high" />
+      </h1>
       <p class="hero-tagline">Duel to the Death</p>
+      <a class="whats-new-link" href="/whats-new">What's new</a>
     </div>
 
     <!-- ─── MODE GRID ─── -->
