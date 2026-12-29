@@ -20,9 +20,9 @@ FILES = [f"duel-{name}.js" for name in (
     "fx-stage", "mindgames", "apocalypse", "plagues", "ice-block", "cyclone", "wildfire", "poison", "stealth", "dragon-roar")]
 
 
-def _duel(first: str, second: str, *turns):
+def _duel(first: str, second: str, *turns, weapon: str | None = None):
     """Play the turns and return both seats' snapshots, the first player's first."""
-    match = make_match(first, second)
+    match = make_match(first, second, {"weapon": weapon} if weapon else None)
     for player in _player_states(match):
         player.stats.update(acc=100, crit=0, eva=0, magic_resist=0, physical_reduction=0, **{"def": 0})
         player.res.hp, player.res.hp_max = 400, 500
@@ -70,6 +70,17 @@ def scenario_class_effects_agree_with_the_log() -> bool:
         assert torn and (torn[1] or "") == you, snapshot["log"]
     for snapshot in _duel("warrior", "mage", ("dragon_roar", "iceblock")):
         assert immune.search(_line(snapshot, " to cast Dragon Roar")[1]), snapshot["log"]
+
+    # Nobody sees the marks around a legendary weapon's name. The cues don't count them, so the page drops them first.
+    marks = pattern(r"\[\[(?:fx:\w+|\/fx)\]\]", "g")
+    for name, _ in SOCKETS.ITEM_FX_MARKUP:
+        weapon, = [item_id for item_id, item in SOCKETS.ITEMS.items() if item["name"] == name]
+        for snapshot in _duel("warrior", "mage", ("dragon_roar", PASS), weapon=weapon):
+            index, line = _line(snapshot, " to cast Dragon Roar. ")
+            assert "[[fx:" in line and "[[" not in marks.sub("", line), line
+            cue, = [cue for cue in snapshot["log_resources"][index] if (cue.get("event") or {}).get("kind") == "damage"]
+            assert marks.sub("", line)[:cue["end"]].endswith(" Physical damage"), (line, cue)
+            assert len(marks.sub("", line[:snapshot["log_damage"][index][0][1]])) < cue["end"], (line, cue)
 
     # The smoke is for a champion that the flask reached, not for one whose pet alone was hit.
     for snapshot in _duel("rogue", "hunter", ("venom_flask", PASS)):

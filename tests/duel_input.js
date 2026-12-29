@@ -945,6 +945,28 @@ function testResourcePlayback(timers) {
   receive("duel_role", "P1", "mage");
 }
 
+// The breath belongs to the name of the spell and the roar to the number, also after the name of a legendary
+// weapon, which has marks around it that nobody sees.
+function testClassEffectCues(timers) {
+  const { breathe, roar, rend } = dragonRoar, [initial, turn] = fixture.roarTurn, at = {};
+  for (const name of ["breathe", "roar", "rend"]) dragonRoar[name] = () => { at[name] = logDiv.lastElementChild.textContent; };
+  try {
+    receive("duel_role", "P1", "roar");
+    receive("duel_snapshot", initial);
+    receive("duel_snapshot", turn);
+    while (timers.size) {
+      const fn = timers.keys().next().value;
+      timers.delete(fn);
+      fn();
+    }
+    check(/uses Shadowmourne to cast Dragon Roar\.?$/.test(at.breathe), "the breath comes at: " + at.breathe);
+    check(/Deals \d+ Physical( damage\.)?$/.test(at.roar), "the roar comes at: " + at.roar);
+  } finally {
+    Object.assign(dragonRoar, { breathe, roar, rend });
+    receive("disconnect");
+  }
+}
+
 function testPlayback(input) {
   start("mage");
   mode(input);
@@ -1048,6 +1070,7 @@ function testPlayback(input) {
     check(!timers.size && row().textContent.includes("DUEL ENDED!"), "reconnected history replayed");
     testStatusPlayback(timers);
     testResourcePlayback(timers);
+    testClassEffectCues(timers);
     testBarPainting();
     testStatusTransitions();
   } finally {

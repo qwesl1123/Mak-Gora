@@ -5410,6 +5410,10 @@
       // the log, adds a cue where each begins, and lets the cue with the number land it.
       const otherSide = side => (side === "you" ? "enemy" : "you"), cardOf = side => (side === "you" ? friendlyCard : enemyCard);
       function markClassEffects(cues, text, ranges) {
+        // A cue counts the letters that the reader sees. The text and its ranges also hold the marks around a legendary item's name.
+        const marks = /\[\[(?:fx:\w+|\/fx)\]\]/g, seen = end => text.slice(0, end).replace(marks, "").length;
+        ranges = (ranges || []).map(([start, end, ...rest]) => [seen(start), seen(end), ...rest]);
+        text = text.replace(marks, "");
         const show = cue => renderChampionResources(cue, "cue"), hpBar = side => championBars[side].hpContainer, added = [];
         if (window.mindgames) {
           for (const cue of cues) {
