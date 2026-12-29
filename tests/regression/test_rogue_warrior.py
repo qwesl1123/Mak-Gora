@@ -3,7 +3,7 @@ import re
 from unittest.mock import patch
 
 from harness import (
-    ABILITIES, SOCKETS, _detect_duel_html_path, _player_states, _turn_lines, effects, make_match, resolver, submit_turn,
+    ABILITIES, PETS, SOCKETS, _detect_duel_html_path, _player_states, _turn_lines, effects, make_match, resolver, submit_turn,
 )
 from games.duel.engine.combat_log import participant_ref
 from .helpers import _add_pet, _guard_with_boar
@@ -456,6 +456,38 @@ def scenario_storm_bolt_interception_and_mindgames():
         assert "Target stunned." in lines[0] and "Mindgames flips 10 Physical damage" in lines[0]
         assert "cannot act" in lines[1] and target.res.hp == 60
         assert match.combat_totals[warrior.sid]["damage"] == warrior.res.rage == 0
+
+
+def scenario_storm_bolt_guarded_pet_swap():
+    for seat in SEATS:
+        with patch.dict(PETS["barrens_boar"], {"special_chance": 1.0}):
+            match, warrior, hunter, turn = _duel(seat, "warrior", "hunter")
+            turn(PASS, "call_boar")
+            boar, = hunter.pets.values()
+            boar.rage = boar.rage_max
+            lines = turn(BOLT, "call_saber")
+
+        assert any("Barrens Boar braces" in line for line in lines), lines
+        saber, = hunter.pets.values()
+        assert saber.template_id == "frostsaber" and saber.hp == saber.hp_max
+        assert boar.hp == boar.hp_max and not effects.has_effect(boar, "stunned")
+        assert all("intercepts Storm Bolt" not in line for line in lines)
+        assert hunter.res.hp_max - hunter.res.hp == warrior.res.rage == 9
+        assert warrior.cooldowns[BOLT] == [5]
+        for viewer in match.players:
+            snap = SOCKETS.snapshot_for(match, viewer)
+            index, = [i for i, line in enumerate(snap["log"]) if "cast Storm Bolt." in line]
+            assert snap["log"][index].endswith("Deals 9 Physical damage. Target stunned.")
+            stun, = snap["log_status"][index]
+            assert stun["side"] == ("you" if viewer == hunter.sid else "enemy")
+            assert sum(effect["id"] == "stunned" for effect in stun["effects"]) == 1
+            assert snap["log"][index][:stun["end"]].endswith("Target stunned.")
+
+        # Without a guard, the stun still stops the summon before it can resolve.
+        _, warrior, hunter, turn = _duel(seat, "warrior", "hunter")
+        lines = turn(BOLT, "call_saber")
+        assert not hunter.pets and "tries to use Call Frostsaber but is stunned" in lines[1], lines
+        assert hunter.res.hp_max - hunter.res.hp == warrior.res.rage == 10
 
 
 def scenario_dark_simulacrum_rogue_and_warrior_casts():

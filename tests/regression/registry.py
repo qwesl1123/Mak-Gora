@@ -68,6 +68,7 @@ from .test_rogue_warrior import (
     scenario_storm_bolt_misses_do_not_deny_actions,
     scenario_storm_bolt_immunities_and_defense_order,
     scenario_storm_bolt_interception_and_mindgames,
+    scenario_storm_bolt_guarded_pet_swap,
     scenario_dark_simulacrum_rogue_and_warrior_casts,
     scenario_rogue_warrior_codex_and_icons,
 )
@@ -1276,6 +1277,7 @@ SCENARIOS = [
     scenario_storm_bolt_misses_do_not_deny_actions,
     scenario_storm_bolt_immunities_and_defense_order,
     scenario_storm_bolt_interception_and_mindgames,
+    scenario_storm_bolt_guarded_pet_swap,
     scenario_dark_simulacrum_rogue_and_warrior_casts,
     scenario_rogue_warrior_codex_and_icons,
     scenario_death_knight_class_data_and_runic_power,

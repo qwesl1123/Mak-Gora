@@ -4728,6 +4728,18 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         steal_reminders.append(f"{participant_ref(actor.sid)} stole {name}!")
         return continue_cast_line(line, ability, steal["log"].replace("{ability}", name)) + status_cue(actor, effect_id)
 
+    def acts_on_own_pets(actor_sid: str) -> bool:
+        ability = ABILITIES.get(cast_ids[actor_sid], {})
+        return any(key in ability for key in ("summon_pet_id", "pet_heal", "transform_pet", "sacrifice_pet"))
+
+    def apply_hit_control(actor_sid: str, target_sid: str, ctx: Dict[str, Any]) -> None:
+        # Only the hit will pay, log the interception and start the cooldown.
+        resolve_effect_application(
+            actor_sid, match.state[actor_sid], match.state[target_sid], ctx["ability_id"],
+            {**ctx["ability"], "self_effects": []}, ctx["committed_hit"]["control_logs"],
+            has_target_effects=True, has_damage=True,
+        )
+
     def resolve_immediate_effects(actor_sid: str, target_sid: str, ctx: Dict[str, Any]) -> None:
         if ctx.get("resolved") or not ctx.get("immediate"):
             return
@@ -4769,11 +4781,12 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 "control_logs": [],
             }
             if not hit["miss"] and not hit["forced_miss"]:
-                # Only the hit will pay, log the interception and start the cooldown.
-                resolve_effect_application(
-                    actor_sid, actor, target, ability_id, {**ability, "self_effects": []},
-                    hit["control_logs"], has_target_effects=True, has_damage=True,
-                )
+                # A guard leaves the owner free to change pets. Let that action
+                # settle the recipient before applying either part of the hit.
+                if acts_on_own_pets(target_sid) and single_target_redirect_pet(target):
+                    ctx["control_after_pet_action"] = True
+                else:
+                    apply_hit_control(actor_sid, target_sid, ctx)
             return
 
         action_challenger_mode = turn_ctx.challenger_mode_by_sid.get(actor_sid)
@@ -4968,6 +4981,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 "ability_id": "mass_dispel",
                 "deferred": True,
             }
+        if ctx.get("control_after_pet_action"):
+            apply_hit_control(actor_sid, target_sid, ctx)
         return resolve_action(actor_sid, target_sid, action)
 
     def absorb_suffix(absorbed: int, absorbed_breakdown: list[Dict[str, Any]] | None = None) -> str:
@@ -5297,10 +5312,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     #
     # An action on the caster's own pets can end a boar's guard or start one, so
     # it goes before the enemy's attack, whoever is player 1.
-    def acts_on_own_pets(actor_sid: str) -> bool:
-        ability = ABILITIES.get(cast_ids[actor_sid], {})
-        return any(key in ability for key in ("summon_pet_id", "pet_heal", "transform_pet", "sacrifice_pet"))
-
     casts = [(sids[0], sids[1], a1), (sids[1], sids[0], a2)]
     results = {
         actor_sid: finalize_action(actor_sid, target_sid, action, turn_ctx.immediate_contexts[actor_sid])
