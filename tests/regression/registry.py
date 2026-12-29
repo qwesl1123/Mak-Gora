@@ -41,6 +41,7 @@ from . import (
     test_rogue_warrior,
     test_spirit_link,
     test_class_effects,
+    test_pet_playback,
     test_combat_smoke,
 )
 from .test_combat_metadata import (
@@ -127,6 +128,25 @@ from .test_spirit_link import (
 from .test_class_effects import (
     scenario_class_effects_agree_with_the_log,
     scenario_class_effect_files_load_in_order,
+)
+from .test_pet_playback import (
+    scenario_called_pet_is_there_before_its_first_hit,
+    scenario_pet_can_come_and_fall_in_one_turn,
+    scenario_two_pets_come_in_the_same_turn,
+    scenario_prevented_call_shows_no_pet,
+    scenario_guard_changes_before_the_hit_that_meets_it,
+    scenario_sacrifice_keeps_its_place_and_ends_the_pet,
+    scenario_pet_hits_are_told_one_by_one,
+    scenario_a_dot_with_a_label_would_be_told_too,
+    scenario_pet_heals_and_costs_are_told_as_gained_and_paid,
+    scenario_same_names_never_mix_up_pets,
+    scenario_who_takes_the_hit_is_who_changes,
+    scenario_pets_are_told_to_the_last_turn,
+    scenario_mindgames_tells_who_dealt_the_damage,
+    scenario_link_totem_lives_through_its_last_turn,
+    scenario_pet_cues_belong_to_one_live_turn,
+    scenario_every_pet_is_told_without_its_name,
+    scenario_random_duels_leave_no_pet_change_untold,
 )
 from .test_content import (
     scenario_content_declarations,
@@ -725,6 +745,7 @@ _DOMAIN_MODULES = (
     test_rogue_warrior,
     test_spirit_link,
     test_class_effects,
+    test_pet_playback,
     test_combat_smoke,
 )
 
@@ -1336,6 +1357,23 @@ SCENARIOS = [
     scenario_spirit_link_log_line_and_cue,
     scenario_class_effects_agree_with_the_log,
     scenario_class_effect_files_load_in_order,
+    scenario_called_pet_is_there_before_its_first_hit,
+    scenario_pet_can_come_and_fall_in_one_turn,
+    scenario_two_pets_come_in_the_same_turn,
+    scenario_prevented_call_shows_no_pet,
+    scenario_guard_changes_before_the_hit_that_meets_it,
+    scenario_sacrifice_keeps_its_place_and_ends_the_pet,
+    scenario_pet_hits_are_told_one_by_one,
+    scenario_a_dot_with_a_label_would_be_told_too,
+    scenario_pet_heals_and_costs_are_told_as_gained_and_paid,
+    scenario_same_names_never_mix_up_pets,
+    scenario_who_takes_the_hit_is_who_changes,
+    scenario_pets_are_told_to_the_last_turn,
+    scenario_mindgames_tells_who_dealt_the_damage,
+    scenario_link_totem_lives_through_its_last_turn,
+    scenario_pet_cues_belong_to_one_live_turn,
+    scenario_every_pet_is_told_without_its_name,
+    scenario_random_duels_leave_no_pet_change_untold,
     scenario_all_playable_matchups_smoke,
 ]
 
