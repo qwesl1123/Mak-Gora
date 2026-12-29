@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from contextlib import contextmanager
 from copy import copy
+from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, TypedDict
 
 from .combat_log import participant_ref, status_changes
@@ -2095,6 +2096,11 @@ def has_flag(target, flag: str) -> bool:
     return any(effect.get("flags", {}).get(flag) for effect in target.effects)
 
 
+def flag_source(target: PlayerState | PetState, flag: str) -> Dict[str, Any] | None:
+    """Use the newest effect supplying a flag when explaining it in the log."""
+    return next((fx for fx in reversed(target.effects) if (fx.get("flags") or {}).get(flag)), None)
+
+
 def is_stunned(target) -> bool:
     return has_flag(target, "stunned")
 
@@ -2172,14 +2178,36 @@ def single_target_redirect_pet(target) -> Optional[PetState]:
 _CROWD_CONTROL_IMMUNITIES = {"stunned": "immune_stun", "feared": "immune_fear"}
 
 
+@dataclass(frozen=True)
+class EffectBlock:
+    """Keep the actual protection with its message, even if it expires this turn."""
+    log: str
+    champion_sid: str | None = None
+    effect_id: str | None = None
+    missed: bool = False
+
+
+def block_from_flag(target: PlayerState | PetState, flag: str, miss_log: str | None = None) -> EffectBlock:
+    """Describe a resolved block. A snapshot dodge may no longer have a live source."""
+    source = flag_source(target, flag) or {}
+    name = source.get("source_ability_name") or source.get("name")
+    log = miss_log or (f"Immune due to {name}!" if name else "Immune!")
+    return EffectBlock(
+        log=log,
+        champion_sid=target.sid if isinstance(target, PlayerState) else None,
+        effect_id=source.get("id"),
+        missed=miss_log is not None,
+    )
+
+
 def harmful_effect_block(
     target,
     effect: Dict[str, Any],
     *,
     recipient=None,
     needs_visible_target: bool = False,
-) -> Optional[str]:
-    """Return the log text for why a hostile effect cannot land, or ``None`` if it can.
+) -> EffectBlock | None:
+    """Return what stopped a hostile effect, or ``None`` if it can land.
 
     Every source of hostile effects asks here (abilities, item procs, pets and
     totems), and only flags on the entities decide, so a new protection is data.
@@ -2187,20 +2215,21 @@ def harmful_effect_block(
     who would receive the effect after a redirect and owns the immunities.
     """
     recipient = target if recipient is None else recipient
-    if has_flag(recipient, _CROWD_CONTROL_IMMUNITIES.get(effect.get("cant_act_reason"))):
-        return "Immune!"
+    immunity = _CROWD_CONTROL_IMMUNITIES.get(effect.get("cant_act_reason"))
+    if immunity and has_flag(recipient, immunity):
+        return block_from_flag(recipient, immunity)
     if ignores_crowd_control(recipient, effect):
-        return "Immune!"
+        return EffectBlock("Immune!")
     if has_flag(target, "incoming_cc_miss") and is_crowd_control_effect(effect):
-        return EVADED_MISS_LOG
+        return block_from_flag(target, "incoming_cc_miss", EVADED_MISS_LOG)
     if has_flag(target, "untargetable"):
-        return untargetable_miss_log(target)
+        return block_from_flag(target, "untargetable", untargetable_miss_log(target))
     if is_immune_all(recipient):
-        return "Target is immune!"
+        return block_from_flag(recipient, "immune_all")
     if needs_visible_target and is_stealthed(recipient):
-        return "Target is stealthed — no valid target. Miss!"
+        return block_from_flag(recipient, "stealthed", "Target is stealthed — no valid target. Miss!")
     if has_flag(recipient, "immune_magic") and is_magical_harmful_effect(effect):
-        return "Immune!"
+        return block_from_flag(recipient, "immune_magic")
     return None
 
 

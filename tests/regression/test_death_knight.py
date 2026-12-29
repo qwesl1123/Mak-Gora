@@ -299,7 +299,7 @@ def scenario_weapon_proc_stays_with_blood_boil() -> None:
             lines = turn("blood_boil", "drain_life")
             boil = next(i for i, line in enumerate(lines) if "cast Blood Boil." in line)
             drain = next(i for i, line in enumerate(lines) if "cast Drain Life." in line)
-            assert (boil, drain) == ((0, 2) if lines[0].startswith(me) else (2, 0)), lines
+            assert (boil, drain) == (0, 2) and lines[boil].startswith(me), lines
             assert lines[boil].endswith(" Infects enemies with Blood Plague."), lines
             assert "blasts the target with lightning" in lines[boil + 1], lines
             assert lines[drain + 1].startswith(f"{them} drains "), lines
@@ -322,7 +322,8 @@ def scenario_asphyxiate_is_a_shadow_stun() -> None:
 
             _, knight, enemy, turn = _duel(seat, "rogue")
             lines = turn("asphyxiate", "cloak")
-            assert any("cast Asphyxiate. Immune!" in line for line in lines) and not effects.has_effect(enemy, "stunned"), lines
+            assert any("cast Asphyxiate. Immune due to Cloak of Shadows!" in line for line in lines), lines
+            assert not effects.has_effect(enemy, "stunned")
 
 
 def scenario_icebound_fortitude_beats_stuns_only() -> None:
@@ -392,7 +393,7 @@ def scenario_lichborne_beats_fears_only() -> None:
                 assert any(line.startswith(f"{me} uses their bare hands to cast Lichborne. transforms into an undead creature.")
                            for line in lines), lines
                 assert not effects.has_effect(knight, "feared"), lines
-                assert spell == PASS or any("Immune!" in line for line in lines), lines
+                assert spell == PASS or any("Immune due to Lichborne!" in line for line in lines), lines
                 row, = effects.build_effect_panel_payload(knight)["buffs_physical"]
                 assert (row["name"], row["duration"], row["description"]) == (
                     "Lichborne", 1, "Undead. Immune to fear. Heals for half of the damage dealt to HP each turn.")
@@ -615,7 +616,8 @@ def scenario_virulent_slash_infects_without_damage() -> None:
             # Dodges and magic immunity stop it. Physical immunity doesn't, because there is no damage to stop.
             for class_id, guard, result in (
                 ("mage", "blink", "Miss"), ("rogue", "evasion", "Miss"), ("rogue", "stealth", "Miss"),
-                ("rogue", "cloak_of_shadows", "Immune!"), ("paladin", "divine_shield", "immune!"), ("mage", "cyclone", ""),
+                ("rogue", "cloak_of_shadows", "Immune due to Cloak of Shadows!"),
+                ("paladin", "divine_shield", "Immune due to Divine Shield!"), ("mage", "cyclone", ""),
                 ("warrior", "die_by_sword", "Infects the enemy"),
             ):
                 _, knight, enemy, turn = _duel(seat, class_id)

@@ -754,7 +754,7 @@ unless the object type is explicit and constrained.
 
 ## Harmful effect protection
 
-`effects.harmful_effect_block()` alone decides whether a harmful effect can land. Abilities, on-hit item effects, pets and totems all ask it, and it returns the log text when the effect is blocked. Never repeat its checks or look for a protection by effect ID:
+`effects.harmful_effect_block()` decides whether a harmful effect can land for abilities, on-hit item effects, pets and totems. It returns `None` on success or an `EffectBlock` with the log text, miss status and, when available, the protecting champion and effect IDs. Use `block.log` for the message. Name the source of immunity from the effect that supplied the winning flag, even if it expires this turn. Never repeat the protection checks or infer a block from the ability name.
 
 * `target` is who the source aimed at. Their `incoming_cc_miss` and `untargetable` flags are dodges.
 * `recipient` is who receives the effect after a redirect. Their `immune_all` and `immune_magic` flags are immunities.
@@ -989,16 +989,26 @@ of a pet special aimed at `enemies` come next, above every action. The Astral
 Shift, Execute and Shadow Word: Death reminders depend on HP. Check them after
 the end-of-turn stage and keep them at the end of the turn, so that they appear
 before the next action is chosen.
-Among actions, show crowd control first, then Blink, protection and immediate forced misses,
-then ordinary actions including heals. A dodge that stops a same-turn debuff
-comes before it, and so does a `priority_defensive` that stops same-turn crowd
-control or a debuff, such as Unending Resolve against Asphyxiate. Crowd control
-or a debuff that lands anyway keeps its usual place. On-hit forced misses leave committed attacks in player order.
-Everything a cast triggers before end-of-turn processing goes right below it and
-above the other cast: redirects, DoT applications, weapon procs, duplicated
-spells, drains and the pets an area attack hits. Preserve causal exceptions such
-as pre-action interceptions and deferred dispels.
+
+1. Keep fixed ordering for steals, pre-action interceptions and dodges that
+   prevent a debuff. Show a priority defense before the control or debuff it
+   stopped only when the resolved block belongs to that champion and matches
+   an effect applied by that cast. Prediction, an older immunity, a pet's
+   protection and a denied defense cannot promote the new cast.
+2. Otherwise show crowd control, then protection and immediate forced misses,
+   then ordinary actions including heals. Within ordinary actions, show casts
+   with `heal_from_damage` or `heal_from_dealt_damage` last. Preserve player
+   order for ties. On-hit forced misses do not interrupt committed attacks.
+3. Keep redirects, attached DoTs, weapon procs, duplicates and pet hits with
+   their cast. Show deferred dispels once after both groups, with no blank row.
+4. Append `_resolve_actor_post_damage_reactions_stage` messages in player
+   order before end-of-turn processing. This puts both hits before either
+   heal in a Drain Life mirror and shows shield consumption before backlash.
+   Keep the HP and shield cues on the numbers that caused each change.
+
 Never infer priority from log text or reorder an already sequenced entry.
+Check both seats and both viewers, including capped healing and shields
+exhausted by a weapon proc. Verify intermediate bar values and the final snapshot.
 
 ### Combat log playback
 

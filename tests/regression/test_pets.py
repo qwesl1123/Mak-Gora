@@ -1452,11 +1452,11 @@ def scenario_capacitor_totem_aoe_timing_and_duration() -> bool:
 
 def scenario_capacitor_totem_respects_protection() -> bool:
     for defender, guard, reason in (
-        ("paladin", "divine_shield", "Target is immune!"),
-        ("mage", "iceblock", "Target is immune!"),
-        ("warlock", "unending_resolve", "Target is immune!"),
+        ("paladin", "divine_shield", "Immune due to Divine Shield!"),
+        ("mage", "iceblock", "Immune due to Ice Block!"),
+        ("warlock", "unending_resolve", "Immune due to Unending Resolve!"),
         ("hunter", "turtle", "Target evades the attack — Miss!"),
-        ("rogue", "cloak", "Immune!"),
+        ("rogue", "cloak", "Immune due to Cloak of Shadows!"),
     ):
         match = make_match("shaman", defender, seed=7012)
         shaman, champion = (match.state[sid] for sid in match.players)

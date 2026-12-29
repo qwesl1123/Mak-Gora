@@ -138,7 +138,7 @@ def scenario_hammer_of_justice_is_a_magical_stun() -> bool:
             # A stun that Cloak stops cannot trade with the Rogue's own stun.
             traded = rogue_action == "kidney_shot"
             assert _has_effect(paladin, "stunned") is traded, case
-            assert any("cast Hammer of Justice. Immune!" in line for line in lines) is (cloaked and not traded), case
+            assert any("cast Hammer of Justice. Immune due to Cloak of Shadows!" in line for line in lines) is (cloaked and not traded), case
     return True
 
 
@@ -193,7 +193,7 @@ def scenario_protection_reads_flags_not_effect_names() -> bool:
     def ward(flag: str) -> dict[str, Any]:
         return {"id": "test_ward", "name": "Test Ward", "type": "status", "duration": 5, "flags": {flag: True}}
 
-    for flag, reason in (("immune_magic", "Immune!"), ("immune_all", "Target is immune!")):
+    for flag in ("immune_magic", "immune_all"):
         for attacker, spell, effect_id in (
             ("warlock", "corruption", "corruption"),
             ("warlock", "agony", "agony"),
@@ -206,7 +206,7 @@ def scenario_protection_reads_flags_not_effect_names() -> bool:
             warrior.effects.append(ward(flag))
             submit_turn(match, spell, _DEF_PASS)
             assert not _has_effect(warrior, effect_id), f"{flag} should stop {spell}"
-            assert any(reason in line for line in _turn_lines(match, 1)), f"{spell} should say why it failed"
+            assert any("Immune due to Test Ward!" in line for line in _turn_lines(match, 1)), f"{spell} should say why it failed"
 
     # The damage pipeline names the effect that protected the champion.
     match = make_match("warrior", "paladin", seed=123)
@@ -495,9 +495,9 @@ def scenario_typhoon_respects_protection_and_redirect() -> bool:
         return match, target, _turn_lines(match, 2)
 
     for defender, guard, reason in (
-        ("rogue", "cloak", "Immune!"),
+        ("rogue", "cloak", "Immune due to Cloak of Shadows!"),
         ("hunter", "turtle", "Target evades the attack — Miss!"),
-        ("paladin", "divine_shield", "Target is immune!"),
+        ("paladin", "divine_shield", "Immune due to Divine Shield!"),
     ):
         _match, target, lines = cast(defender, guard)
         assert not _has_effect(target, "typhoon_disoriented"), f"{guard} should stop Typhoon"
@@ -562,7 +562,8 @@ def scenario_immunity_beats_crowd_control() -> bool:
                 for attacker_class, harmful in casts:
                     _match, defender, lines = defend(attacker_class, harmful, defender_class, immunity, held_by, order)
                     assert outcome(defender) == expected, f"{harmful} into {where}: {outcome(defender)} instead of {expected}"
-                    assert harmful == "capacitor_totem" or any("mmune!" in line for line in lines), f"{harmful} into {where}: {lines}"
+                    reason = f"Immune due to {ABILITIES[immunity]['name']}!"
+                    assert any(reason in line for line in lines), f"{harmful} into {where}: {lines}"
 
         # The data decides which casts end crowd control.
         with patch.dict(ABILITIES["divine_shield"], {"self_effects": [{"id": "divine_shield", "duration": 3}]}):
@@ -810,7 +811,7 @@ def scenario_hunter_freezing_trap_respects_cloak_same_turn() -> bool:
     assert not _has_effect(rogue, "freezing_trap_freeze"), "Freezing Trap should not apply through same-turn Cloak"
     latest_turn = match.log[match.log.index("Turn 1") + 1:]
     assert any("uses their bare hands to cast Cloak of Shadows. Becomes shrouded from magic." in line for line in latest_turn), "Cloak action should use updated shrouded wording"
-    assert any("uses their bare hands to cast Freezing Trap. Immune!" in line for line in latest_turn), "Freezing Trap should log immunity on same-turn Cloak"
+    assert any("uses their bare hands to cast Freezing Trap. Immune due to Cloak of Shadows!" in line for line in latest_turn), "Freezing Trap should log immunity on same-turn Cloak"
     return True
 
 
@@ -823,7 +824,7 @@ def scenario_hunter_freezing_trap_respects_active_cloak() -> bool:
     submit_turn(match, _DEF_PASS, "freezing_trap")
     assert not _has_effect(rogue, "freezing_trap_freeze"), "Freezing Trap should not apply while Cloak is already active"
     latest_turn = match.log[match.log.index("Turn 2") + 1:]
-    assert any("uses their bare hands to cast Freezing Trap. Immune!" in line for line in latest_turn), "Active Cloak should still produce the immunity log"
+    assert any("uses their bare hands to cast Freezing Trap. Immune due to Cloak of Shadows!" in line for line in latest_turn), "Active Cloak should still produce the immunity log"
     return True
 
 

@@ -259,7 +259,7 @@ def _apply_effect_to_enemies(enemy, effect_id: str, overrides: dict) -> tuple[st
             hits.append((enemy_pet, label))
     for target, _label in hits:
         apply_effect_by_id(target, effect_id, overrides=overrides)
-    return champion_blocked, hits
+    return champion_blocked.log if champion_blocked else None, hits
 
 
 def _apply_effect_special(
@@ -711,8 +711,10 @@ def _run_pet_special(
         dot = special["dot"]
         guard = single_target_redirect_pet(enemy)
         recipient = guard or enemy
-        result_text = harmful_effect_block(enemy, build_effect(dot["id"]), recipient=recipient)
-        if not result_text:
+        block = harmful_effect_block(enemy, build_effect(dot["id"]), recipient=recipient)
+        if block:
+            result_text = block.log
+        else:
             apply_ability_dot(recipient, special, tick_damage=owner_dot_tick(owner_sid, dot), source_sid=owner_sid)
             name = f"{participant_ref(enemy_sid)}'s {guard.name}" if guard else "the enemy"
             result_text = dot["log"].replace("{target}", name) + status_cue(recipient, dot["id"])

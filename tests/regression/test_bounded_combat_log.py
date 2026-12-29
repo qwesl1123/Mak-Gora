@@ -266,7 +266,7 @@ def scenario_control_and_protection_log_priority() -> bool:
             assert cast.startswith(f"{participant_ref(rogue.sid)} uses their bare hands to cast Cheap Shot.")
             assert rogue.cooldowns == {"cheap_shot": [2]} and mage.res.mp == 80
             if ability == "iceblock":
-                assert cast.endswith("Target is immune!") and "cast Ice Block." in response
+                assert cast.endswith("Immune due to Ice Block!") and "cast Ice Block." in response
                 assert effects.get_effect(mage, "iceblock")["duration"] == 2
             else:
                 assert cast.endswith("Target stunned.")
@@ -307,7 +307,35 @@ def scenario_defense_logs_before_the_control_it_stops() -> bool:
             defense, stopped = _turn_lines(match, 1)[:2]
             assert defense.startswith(f"{participant_ref(warlock.sid)} uses their bare hands to cast Unending Resolve.")
             assert stopped.startswith(f"{participant_ref(caster.sid)} uses their bare hands to cast {control}.")
-            assert "immune" in stopped.lower(), stopped
+            assert stopped.endswith("Immune due to Unending Resolve!"), stopped
+
+    # A protection carried over from turn one gets the credit, even if a
+    # different defense is cast on turn two and the old one expires that turn.
+    for match, actions, warlock, knight in _both_player_orders(
+        ("warlock", "fear"), ("death_knight", "icebound_fortitude"),
+    ):
+        setup = ("pass_turn", "lichborne") if match.players[0] == warlock.sid else ("lichborne", "pass_turn")
+        submit_turn(match, *setup)
+        after = match.log.sequence
+        submit_turn(match, *actions)
+        assert not effects.has_effect(knight, "lichborne") and not effects.has_effect(knight, "feared")
+        for viewer in match.players:
+            snapshot = SOCKETS.snapshot_for(match, viewer)
+            lines = snapshot["log"][after:]
+            assert lines == SOCKETS._combat_log_payload(match, viewer, after=after)["log"]
+            assert lines[1].endswith("cast Fear. Immune due to Lichborne!"), lines
+            assert "cast Icebound Fortitude." in lines[2], lines
+
+    # An attacker's forced miss takes precedence over an immunity check
+    # that would otherwise have blocked the stun.
+    for match, actions, knight, warlock in _both_player_orders(
+        ("death_knight", "asphyxiate"), ("warlock", "unending_resolve"),
+    ):
+        effects.apply_effect_by_id(knight, "earth_shock")
+        submit_turn(match, *actions)
+        miss, defense = _turn_lines(match, 1)[:2]
+        assert miss.endswith("cast Asphyxiate. Miss because of Earth Shock!"), miss
+        assert "cast Unending Resolve." in defense
 
     # These defenses don't stop Mindgames, so it keeps its place above them.
     for defense_id in ("icebound_fortitude", "lichborne"):
@@ -524,10 +552,7 @@ def scenario_secondary_log_priority_and_pet_ticks() -> bool:
         hunter.stats["acc"] = warlock.stats["acc"] = 999
         submit_turn(match, *actions)
         lines = _turn_lines(match, 1)
-        if match.players[0] == hunter.sid:
-            surge, bomb, burn, drain, healing = lines[:5]
-        else:
-            surge, drain, healing, bomb, burn = lines[:5]
+        surge, bomb, burn, drain, healing = lines[:5]
         assert "cast Wildfire Bomb." in bomb and "cast Drain Life." in drain
         assert burn == f"Wildfire Bomb applies Wildfire Burn on {participant_ref(warlock.sid)}."
         assert surge == f"{participant_ref(hunter.sid)} has Arcane Surge!"
@@ -850,8 +875,9 @@ def scenario_status_breaks_and_partial_lines() -> bool:
     snap = SOCKETS.snapshot_for(match, match.players[0])
     applied, removed = (row[0] for row in snap["log_status"].values())
     assert applied["effects"][0]["id"] == "avenging_wrath" and not removed["effects"]
-    assert snap["log"][2][applied["end"]:].startswith(" Shield of Vengeance")
-    assert snap["log"][3][removed["end"]:].startswith(" Dispels")
+    assert list(snap["log_status"]) == [1, 2]
+    assert snap["log"][1][applied["end"]:].startswith(" Shield of Vengeance")
+    assert snap["log"][2][removed["end"]:].startswith(" Dispels")
 
     match = make_match("shaman", "warrior")
     submit_turn(match, "frost_shock", "pass_turn")
@@ -966,15 +992,15 @@ def scenario_resource_reveal_healing() -> bool:
         ("cast Penance (Self).", 40), *((" HP", value) for value in hp), ("Physical damage", priest.res.hp),
     ])
 
-    # Lifesteal lands on its own line, right below its cast.
+    # Damage precedes the drain even when the Warlock has room for the whole heal.
     match = make_match("warlock", "mage")
     warlock, mage = (match.state[sid] for sid in match.players)
     warlock.res.hp = 40
     submit_turn(match, "drain_life", "fireball")
     values = [res["hp"] for _, res, _ in _bar_cues(match, warlock.sid, "you")]
-    assert values[1] > 40 and values[-1] == warlock.res.hp < values[1]
+    assert values[0] < 40 and values[-1] == warlock.res.hp > values[0]
     _check_bars(match, warlock, "hp", [
-        ("cast Drain Life.", 40), (f"drains {values[1] - 40} HP", values[1]), ("Fire damage", values[-1]),
+        ("Fire damage", values[0]), (f"drains {values[-1] - values[0]} HP", values[-1]),
     ])
 
     # A DoT tick, its lifesteal and an HoT are separate end-of-turn events.
@@ -995,6 +1021,102 @@ def scenario_resource_reveal_healing() -> bool:
     submit_turn(match, "flash_heal", "pass_turn")
     priest = match.state[match.players[0]]
     _check_bars(match, priest, "hp", [("cast Flash Heal.", priest.res.hp_max)])
+    return True
+
+
+def scenario_resource_reveal_post_damage_healing() -> bool:
+    # At full HP, displaying the heal first can hide both the heal and the hit.
+    for role, ability, gear in (
+        ("warlock", "drain_life", None),
+        ("warrior", "fury_of_azzinoth", {"weapon": "twin_blades_azzinoth"}),
+    ):
+        for match, actions, actor, mage in _both_player_orders(
+            (role, ability), ("mage", "fireball"), first_items=gear,
+        ):
+            submit_turn(match, *actions)
+            fire, attack, *extras, heal = _turn_lines(match, 1)
+            assert "cast Fireball." in fire and f"cast {ABILITIES[ability]['name']}." in attack
+            if gear:
+                assert extras and all("strikes again with" in line for line in extras)
+                assert "from Fury of Azzinoth." in heal
+            else:
+                assert not extras and "drains 7 HP." in heal
+            damage = match.combat_totals[mage.sid]["damage"]
+            assert damage > 0 and actor.res.hp == actor.res.hp_max
+            for viewer in match.players:
+                side = "you" if viewer == actor.sid else "enemy"
+                events = _bar_cues(match, viewer, side, events=True)
+                assert [(event["source"], res["hp"]) for _, res, _, event in events if event] == [
+                    ("fireball", actor.res.hp_max - damage), (ability, actor.res.hp),
+                ]
+
+    # Both the Fireball and its weapon proc must be visible before lifesteal.
+    for match, actions, mage, warlock in _both_player_orders(
+        ("mage", "fireball"), ("warlock", "drain_life"), seed=5, first_items={"weapon": "thunderfury"},
+    ):
+        submit_turn(match, *actions)
+        fire, proc, drain, heal = _turn_lines(match, 1)
+        assert "cast Fireball." in fire and "blasts the target" in proc and "cast Drain Life." in drain
+        after_fire, after_proc, gained = (93, 88, 7) if match.players[0] == mage.sid else (89, 83, 6)
+        assert warlock.res.hp == after_proc + gained and heal.endswith(f"drains {gained} HP.")
+        _check_bars(match, warlock, "hp", [
+            ("Fire damage", after_fire), ("Nature damage", after_proc), (f"drains {gained} HP", warlock.res.hp),
+        ])
+
+    # Both simultaneous hits must be shown before either capped drain.
+    match = make_match("warlock", "warlock")
+    submit_turn(match, "drain_life", "drain_life")
+    for player in match.state.values():
+        assert player.res.hp == 100
+        for viewer in match.players:
+            side = "you" if viewer == player.sid else "enemy"
+            cues = _bar_cues(match, viewer, side, events=True)
+            assert [(event["kind"], res["hp"]) for _, res, _, event in cues if event] == [
+                ("damage", 92), ("healing", 100),
+            ]
+
+    # A normal pass precedes the drain. A deferred dispel has one real row after it.
+    for ability in ("pass_turn", "mass_dispel"):
+        for match, actions, priest, warlock in _both_player_orders(("priest", ability), ("warlock", "drain_life")):
+            warlock.res.hp -= 20
+            submit_turn(match, *actions)
+            first, second, heal = _turn_lines(match, 1)
+            expected = ("Pass Turn", "Drain Life") if ability == "pass_turn" else ("Drain Life", "Mass Dispel")
+            assert f"cast {expected[0]}." in first and f"cast {expected[1]}." in second
+            assert "drains 8 HP." in heal
+
+    # Reordering the casts must never reorder the two post-damage reactions.
+    for match, actions, priest, warlock in _both_player_orders(("priest", "death"), ("warlock", "drain_life")):
+        submit_turn(match, *actions)
+        death, drain, *reactions = _turn_lines(match, 1)
+        assert "cast Shadow Word: Death." in death and "cast Drain Life." in drain
+        assert len(reactions) == 2
+        for sid, reaction in zip(match.players, reactions):
+            assert reaction.startswith(participant_ref(sid))
+            assert ("backlash" if sid == priest.sid else "drains") in reaction
+    return True
+
+
+def scenario_resource_reveal_backlash_after_shield_break() -> bool:
+    # A Fireball or its proc exhausts the previous turn's shield before backlash.
+    for seed, gear in ((5, None), (29, {"weapon": "thunderfury"})):
+        for match, actions, mage, priest in _both_player_orders(
+            ("mage", "fireball"), ("priest", "death"), seed=seed, first_items=gear,
+        ):
+            priest_first = match.players[0] == priest.sid
+            submit_turn(match, *(("shield", "fireball") if priest_first else ("fireball", "shield")))
+            assert effects.absorb_total(priest) == (13 if gear else 5)
+            submit_turn(match, *actions)
+            assert "backlash of Shadow Word: Death" in _turn_lines(match, 2)[-1]
+            if gear:
+                expected = [(95, 6), (95, 0), (87, 0)] if priest_first else [(95, 3), (90, 0), (82, 0)]
+            else:
+                expected = [(93, 0), (84, 0)] if priest_first else [(91, 0), (86, 0)]
+            assert (priest.res.hp, effects.absorb_total(priest)) == expected[-1]
+            for viewer in match.players:
+                side = "you" if viewer == priest.sid else "enemy"
+                cues = _bar_cues(match, viewer, side)
+                assert [(res["hp"], res["absorb"]) for text, res, _ in cues if text.endswith(" damage")] == expected
     return True
 
 
@@ -1411,7 +1533,7 @@ def scenario_mirror_healing_and_sacrifice_labels() -> bool:
     assert [match.combat_totals[sid]["healing"] for sid in match.players] == [8, 28]
     for sid, a, b in zip(match.players, ("Warlock(you)", "Warlock"), ("Warlock", "Warlock(you)")):
         lines = SOCKETS.snapshot_for(match, sid)["log"]
-        assert [lines[2], lines[4]] == [f"{a} drains 8 HP.", f"{b} drains 8 HP."]
+        assert lines[3:5] == [f"{a} drains 8 HP.", f"{b} drains 8 HP."]
         assert lines[6] == (f"{a} uses their bare hands to cast Dark Pact. "
                             f"{a} sacrifices 16 HP and gains 32 absorb from Dark Pact.")
         assert lines[-2] == f"{b} uses their bare hands to cast Healthstone. Healthstone restores 20 HP."
