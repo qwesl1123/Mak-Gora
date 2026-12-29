@@ -40,6 +40,7 @@ from . import (
     test_death_knight,
     test_rogue_warrior,
     test_spirit_link,
+    test_class_effects,
     test_combat_smoke,
 )
 from .test_combat_metadata import (
@@ -122,6 +123,10 @@ from .test_spirit_link import (
     scenario_spirit_link_after_astral_shift,
     scenario_stolen_spirit_link_serves_the_thief,
     scenario_spirit_link_log_line_and_cue,
+)
+from .test_class_effects import (
+    scenario_class_effects_agree_with_the_log,
+    scenario_class_effect_files_load_in_order,
 )
 from .test_content import (
     scenario_content_declarations,
@@ -719,6 +724,7 @@ _DOMAIN_MODULES = (
     test_death_knight,
     test_rogue_warrior,
     test_spirit_link,
+    test_class_effects,
     test_combat_smoke,
 )
 
@@ -1328,6 +1334,8 @@ SCENARIOS = [
     scenario_spirit_link_after_astral_shift,
     scenario_stolen_spirit_link_serves_the_thief,
     scenario_spirit_link_log_line_and_cue,
+    scenario_class_effects_agree_with_the_log,
+    scenario_class_effect_files_load_in_order,
     scenario_all_playable_matchups_smoke,
 ]
 

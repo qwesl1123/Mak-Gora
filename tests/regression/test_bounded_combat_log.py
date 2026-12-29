@@ -585,6 +585,8 @@ def scenario_bounded_combat_log_new_match_cursor_reset() -> bool:
     assert handler.index("resetLogSync(matchId);") < handler.index("myRole = role;")
     reset = html.split("function resetLogSync(", 1)[1].split("function continueLogSync(", 1)[0]
     assert "lastLogLength = 0;" in reset and "clearTimeout(" in reset
+    # No effect of the old duel may play on over the boxes of the next.
+    assert "window.barFx?.stop();" in reset and "window.fxStage?.stop();" in reset
     assert 'socket.on("duel_log_sync_response"' in html
     assert 'socket.emit("duel_log_sync_request"' in html
     assert "lastLogLength = total;" not in html

@@ -24,6 +24,7 @@ Core files:
 * `static/js/duel-bar-effects.js`: the one table from a hit or heal to its HP bar effect. `duel-bar-fx.js` is the drawing engine and the other `duel-bar-fx-*.js` files hold the effects.
 * `static/js/duel-bar-looks.js` and `static/css/duel-bar-looks.css`: the animated contents of the HP, mana, rage, energy and Runic Power bars, for champions and pets.
 * `static/js/duel-spirit-link.js` and `static/css/duel-spirit-link.css`: the link that carries HP between a totem and its owner.
+* `static/js/duel-fx-stage.js` and `static/css/duel-special.css`: the one canvas over both champion boxes, for class effects that need more room than a bar. Each effect has its own file: `duel-mindgames.js`, `duel-apocalypse.js`, `duel-plagues.js` (the Death Knight's diseases), `duel-ice-block.js`, `duel-cyclone.js`, `duel-wildfire.js`, `duel-poison.js` (Venom Flask), `duel-stealth.js` and `duel-dragon-roar.js`.
 * `static/js/duel-mobile.js`: phone tap and tooltip interactions, panel expansion and viewport handling. Activate only at the same breakpoint and undo mobile bindings on exit.
 * `tests/regression/`: domain-organized deterministic regression scenarios.
 * `tests/regression/registry.py`: authoritative scenario registration and execution order (`SCENARIOS`, `run_all`, `validate_scenario_registry`).
@@ -1111,6 +1112,30 @@ and heal event, plus `link` with the pet's `id`, `name`, `hp` before and after, 
 until then, also for a pet that the snapshot no longer has. `playLink()` then moves
 both bars through `duel-spirit-link.js`, and the log holds back the number until the
 HP lands. Without WebGL both bars move at once.
+
+The class effects over the champion boxes draw on `duel-fx-stage.js`, whose first
+comment explains its tools. `markClassEffects()` in `duel.html` reads a live log line,
+adds a cue with an `act()` where an effect begins, and lets the cue with the number land
+it. `renderLastingEffects()` keeps Ice Block, Cyclone, Wildfire Burn and a Rogue's
+Stealth on the box for as long as the panel or the snapshot names them. They depend on the log's
+wording, so when you reword one of those lines, change the page with it.
+`tests/regression/test_class_effects.py` fails when the two no longer agree.
+
+A gain that an effect carries to a bar, like Apocalypse's Runic Power, lands through
+`resourceInFlight()`. It moves only that resource, and nothing once a later cue or snapshot
+has rendered the champion. Never render a cue's whole `res` from a delayed callback.
+An effect that lasts, Mindgames included, registers with `fxStage.keep()` and leaves with
+`free()`, so it returns settled after a flipped card, a hidden tab or a scroll, and never after
+it has ended. Call `fxStage.moved()` after code that moves the boxes. The next picture then
+measures once. A lifted number stays in the text for screen readers, and its copy is hidden from them.
+Check all this with `python tests/run_class_effects.py` and open the printed URL in a browser,
+at phone and desktop widths.
+
+Every one of them is presentation only. Without WebGL or with a file missing, the page
+plays its usual effects. Numbers and the status word stay readable, and one blow or heal reads
+as one. The wind, the fire and the smoke go on while the card is flipped. The ice and the
+turned bar are on its front. They always move, also with reduced motion. Only the totem,
+Mindgames and Apocalypse draw from one champion to the other. Never do that in a new class effect.
 
 `duel-bar-looks.js` paints what is in the bars, one shader for HP and one per
 resource. It only reads the width and class that the page sets on a `.bar-fill`,

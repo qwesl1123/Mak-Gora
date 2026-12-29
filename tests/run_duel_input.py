@@ -132,6 +132,13 @@ if __name__ == "__main__":
             assert resolver.resolve_turn(match)
             turns.append(SOCKETS.snapshot_for(match, viewer))
     match = make_match("warrior", "mage", {"weapon": "shadowmourne"})
+    match.room_id = "roar"
+    match.state[match.players[0]].res.rage = 100
+    match.state[match.players[1]].stats["eva"] = -100
+    roar_turn = [SOCKETS.snapshot_for(match, match.players[0])]
+    submit_turn(match, "dragon_roar", "pass_turn")
+    roar_turn.append(SOCKETS.snapshot_for(match, match.players[0]))
+    match = make_match("warrior", "mage", {"weapon": "shadowmourne"})
     match.room_id = "shadowmourne"
     for _ in range(4):
         submit_turn(match, "pass_turn", "pass_turn")
@@ -155,7 +162,7 @@ if __name__ == "__main__":
     prep = MatchState(room_id="prep", players=["p1", "p2"])
     fixture = Path(__file__).with_name("duel_input.js").read_text(encoding="utf-8")
     data = json.dumps({
-        "statusTurns": status_turns, "resourceTurns": resource_turns, "linkTurns": link_turns,
+        "statusTurns": status_turns, "resourceTurns": resource_turns, "linkTurns": link_turns, "roarTurn": roar_turn,
         "snapshots": snapshots, "forms": forms, "prep": SOCKETS.snapshot_for(prep, "p1"),
         "streak": streak, "short": short, "execute": execute, "circle": circle, "stolen": stolen,
         "options": {"classes": options, "items": SOCKETS.ITEMS, "abilities": ABILITIES},

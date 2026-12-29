@@ -165,6 +165,7 @@ window.WHATS_NEW = [
           "The log shows a defense before what it stops, and weapon and pet hits right under the attack that caused them.",
           "When an immunity stops an attack, the log names it.",
           "The War Council box keeps its size, and totems show what they are.",
+          "Mindgames, Apocalypse, Ice Block, Cyclone, Wildfire Bomb, Venom Flask, Dragon Roar, a Rogue's Stealth and the Death Knight's diseases have animations of their own.",
         ],
       },
     ],
