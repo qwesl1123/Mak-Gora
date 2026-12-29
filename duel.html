@@ -4714,6 +4714,7 @@
         }
         if (following) logDiv.scrollTop = logDiv.scrollHeight;
       }, cue => {
+        if (cue.op) return void renderPetCue(cue); // An ordinary change never holds the log back.
         if (cue.event?.link) return playLink(cue);
         if (cue.act) return void cue.act();
         if (cue.res) renderChampionResources(cue, "cue");
@@ -4754,6 +4755,7 @@
 
       function resetLogSync(matchId = null) {
         playback.finish();
+        forgetPetRows();
         renderSnapshotStatuses({});
         window.barFx?.stop();
         window.fxStage?.stop();
@@ -4796,6 +4798,11 @@
         socket.emit("duel_log_sync_request", { match_id: sync.matchId, after: sync.after });
       }
 
+      // What one word reveals together happens in this order: a pet comes, changes or goes, then the status, then the
+      // bars, then the effects that look for all of these. Cues of one kind keep the order of the server.
+      const cueRank = cue => (cue.op ? 0 : cue.res ? 2 : cue.act ? 3 : 1);
+      const inRevealOrder = (a, b) => a.end - b.end || cueRank(a) - cueRank(b);
+
       function receiveCombatLog(data, recovery = false, liveTurn = false) {
         const sync = logSync;
         if (!sync || data.match_id !== sync.matchId) return;
@@ -4820,9 +4827,9 @@
         if (start <= lastLogLength + 1) {
           while (lastLogLength < latest) {
             const index = lastLogLength + 1 - start;
-            // Status and bars share one cue list in reveal order.
-            const cues = batch && [...(data.log_status?.[index] ?? []), ...(data.log_resources?.[index] ?? [])]
-              .sort((a, b) => a.end - b.end);
+            // Pets, status and bars share one cue list in reveal order. The snapshot itself stays as it came.
+            const cues = batch && [data.log_pets, data.log_status, data.log_resources]
+              .flatMap(rows => rows?.[index] ?? []).map(cue => ({ ...cue })).sort(inRevealOrder);
             if (cues) markClassEffects(cues, log[index], data.log_damage?.[index]);
             appendLine(log[index], "logLineTurn", data.log_damage?.[index], batch, cues);
             lastLogLength++;
@@ -4836,18 +4843,16 @@
         }
         continueLogSync(batch);
         if (batch) {
-          const links = batch.flatMap(({ cues }) => cues || []).filter(cue => cue.event?.link);
+          // The page keeps showing the turn before this one. Every change waits for its cue or for the end of the log.
+          window.spiritLink?.stop();
           sync.pendingChampions = data;
-          renderPets(data, links);
           playback.play(batch, skipped => {
-            const final = sync.pendingChampions;
+            const final = sync.pendingChampions, phase = skipped ? "instant" : "boundary";
             if (skipped) window.spiritLink?.stop();
             if (skipped) window.fxStage?.stop();
-            renderSnapshotChampions(final, skipped ? "instant" : "boundary");
+            settlePets(final, phase);
+            renderSnapshotChampions(final, phase);
             sync.pendingChampions = null;
-            if (!links.length) return;
-            if (window.spiritLink) spiritLink.after(() => renderPets(final));
-            else renderPets(final);
           });
         }
       }
@@ -5306,132 +5311,216 @@
         };
       }
 
-      function renderPetList(container, pets) {
+      // Writes one pet into its row. Only what differs is touched, so an effect on a bar, an open tooltip and the
+      // look of a bar outlive the changes of the others. `number` tells pets of one name apart.
+      function renderPetRow(row, pet, number, event, phase) {
+        const name = petNameOf(pet), line = row.querySelector(".pet-name-line"), bars = row.querySelector(".pet-bars");
+        // The parts of a row come and go: an empty one leaves no gap.
+        const label = (kind, text, before = null) => {
+          let el = line.querySelector("." + kind);
+          if (!text) el?.remove();
+          else if (!el) {
+            el = document.createElement("span");
+            el.className = kind;
+            line.insertBefore(el, before);
+          }
+          if (text && el.textContent !== text) el.textContent = text;
+          return text ? el : null;
+        };
+        const strong = line.querySelector("strong");
+        if (strong.textContent !== name) strong.textContent = name;
+        const color = petColorForName(name) || "";
+        if (strong.dataset.color !== color) strong.style.color = strong.dataset.color = color;
+        const badges = normalizePetBadges(pet?.statuses || pet?.effects, name);
+        // A status takes the place of the type, so rows keep their height.
+        const type = label("pet-type", badges.length ? badges.map((badge) => badge.label).join(", ") : formatEntityType(pet?.entity_type));
+        type?.classList.toggle("pet-status", badges.length > 0);
+        // The number stays outside the name, which the phone tooltip looks up.
+        label("pet-number", number ? String(number) : "", type);
+
+        const resource = petResourceFromSnapshot(pet), health = Number(pet?.hp_max) > 0;
+        const wanted = [health && ["health", pet.hp, pet.hp_max],
+          resource && [resource.id === "mp" ? "mana" : resource.id, resource.value, resource.max]].filter(Boolean);
+        while (bars.children.length > wanted.length) {
+          window.barFx?.stop(bars.lastElementChild);
+          bars.lastElementChild.remove();
+        }
+        const fills = wanted.map(([kind, value, max], i) => {
+          let wrap = bars.children[i];
+          if (!wrap) {
+            wrap = document.createElement("div");
+            wrap.className = "bar-container pet-hpbar";
+            wrap.innerHTML = '<div class="bar-text"></div><div class="bar-fill"></div>';
+            bars.append(wrap);
+          }
+          const text = wrap.querySelector(".bar-text"), fill = wrap.querySelector(".bar-fill"), now = `${value} / ${max}`;
+          if (wrap.dataset.kind !== kind) {
+            fill.classList.remove(wrap.dataset.kind);
+            fill.classList.add(kind);
+            wrap.dataset.kind = kind;
+          }
+          if (text.textContent !== now) text.textContent = now;
+          fill.style.width = `${barPercent(value, max)}%`;
+          return fill;
+        });
+        if (!health) return;
+        // The same effects as on a champion's bars.
+        const parts = petBars.get(row) || {}, [hp, power = null] = fills;
+        petBars.set(row, Object.assign(parts, { hpContainer: hp.parentElement, primaryBar: power }));
+        window.renderBarEffects?.(parts, {
+          hp: barPercent(pet.hp, pet.hp_max) / 100, absorb: 0,
+          power: power ? barPercent(resource.value, resource.max) / 100 : 0, resource: resource?.id, event,
+        }, phase);
+      }
+      const petBars = new WeakMap(); // What the bar effects remember about a row.
+      const petNameOf = (pet) => pet?.name || pet?.id || "Pet";
+
+      // Brings the rows of a panel in line with `pets`, in their order. A row stays the same element for as long as its
+      // pet does. Without an id nobody can tell which pet it was, so such a row is always a new one.
+      function renderPetList(container, pets, { event, id, phase = "instant" } = {}) {
         if (!container) {
           return 0;
         }
-        container.innerHTML = "";
-        const list = Array.isArray(pets) ? pets : [];
-
-        if (!list.length) {
-          window.barLooks?.dress(container); // Lets go of the removed bars.
-          return 0;
-        }
-
-        const nameOf = (pet) => pet?.name || pet?.id || "Pet";
-        const append = (parent, tag, className, text = "") => {
-          const el = document.createElement(tag);
-          el.className = className;
-          el.textContent = text;
-          parent.appendChild(el);
-          return el;
-        };
-        const appendBar = (parent, kind, value, max) => {
-          const wrap = append(parent, "div", "bar-container pet-hpbar");
-          append(wrap, "div", "bar-text", `${value} / ${max}`);
-          append(wrap, "div", `bar-fill ${kind}`).style.width = `${barPercent(value, max)}%`;
-        };
-        const numbers = {};
-
-        list.forEach((pet) => {
-          const name = nameOf(pet);
-          const row = append(container, "div", "pet-row");
+        const list = Array.isArray(pets) ? pets : [], numbers = {};
+        const old = new Map([...container.children].map(row => [row.dataset.petId, row]));
+        const rows = list.map(pet => {
+          const kept = pet?.id && old.get(pet.id);
+          if (kept) return kept;
+          const row = document.createElement("div");
+          row.className = "pet-row";
           if (pet?.id) row.dataset.petId = pet.id;
-          const nameLine = append(row, "div", "pet-name-line");
-          const nameEl = append(nameLine, "strong", "", name);
-          const petColor = petColorForName(name);
-          if (petColor) nameEl.style.color = petColor;
-
-          // Snapshots keep the order that the combat log numbers its Imps in.
-          // The number stays outside the name, which the phone tooltip looks up.
-          numbers[name] = (numbers[name] || 0) + 1;
-          if (list.filter((other) => nameOf(other) === name).length > 1) {
-            append(nameLine, "span", "pet-number", numbers[name]);
-          }
-          const type = formatEntityType(pet?.entity_type);
-          const badges = normalizePetBadges(pet?.statuses || pet?.effects, name);
-          // A status takes the place of the type, so rows keep their height.
-          if (badges.length) {
-            append(nameLine, "span", "pet-type pet-status", badges.map((badge) => badge.label).join(", "));
-          } else if (type) {
-            append(nameLine, "span", "pet-type", type);
-          }
-
-          const bars = append(row, "div", "pet-bars");
-          if (Number(pet?.hp_max) > 0) appendBar(bars, "health", pet.hp, pet.hp_max);
-          const resource = petResourceFromSnapshot(pet);
-          if (resource) {
-            appendBar(bars, resource.id === "mp" ? "mana" : resource.id, resource.value, resource.max);
-          }
+          row.innerHTML = '<div class="pet-name-line"><strong></strong></div><div class="pet-bars"></div>';
+          return row;
         });
-        window.barLooks?.dress(container);
+        for (const row of [...container.children]) if (!rows.includes(row)) removePetRow(row);
+        rows.forEach((row, i) => {
+          if (container.children[i] !== row) container.insertBefore(row, container.children[i] || null);
+        });
+        list.forEach((pet, i) => {
+          // Snapshots keep the order that the combat log numbers its Imps in.
+          const name = petNameOf(pet), twins = list.filter((other) => petNameOf(other) === name).length > 1;
+          numbers[name] = (numbers[name] || 0) + 1;
+          renderPetRow(rows[i], pet, twins && numbers[name], pet?.id === id ? event : undefined, phase);
+        });
+        window.barLooks?.dress(container); // Also lets go of the removed bars.
         return list.length;
+      }
+
+      function removePetRow(row) {
+        for (const bar of row.querySelectorAll(".bar-container")) window.barFx?.stop(bar);
+        row.remove();
       }
 
       function updatePetPanel(clip, countEl, petCount) {
         if (!clip || !countEl) {
           return;
         }
-        const hasPets = petCount > 0;
+        const hasPets = petCount > 0, count = hasPets ? `${petCount} active` : "";
         clip.classList.toggle("has-pets", hasPets);
-        countEl.textContent = hasPets ? `${petCount} active` : "";
+        if (countEl.textContent !== count) countEl.textContent = count;
       }
 
-      // The page draws pets before the log plays. A pet that shares its HP with its owner in this
-      // turn shows the HP from before that until its cue, also when the snapshot no longer has it.
-      function renderPets(data, links = []) {
-        window.spiritLink?.stop();
-        const petsOf = side => {
-          const pets = data[`${side}_pets`] || [];
-          const linked = links.filter(cue => cue.side === side).map(({ event: { link } }) => (
-            { ...pets.find(pet => pet.id === link.id), id: link.id, name: link.name, hp: link.hp[0], hp_max: link.hp_max }));
-          if (!linked.length) return pets;
-          return [...pets.filter(pet => !linked.some(({ id }) => id === pet.id)), ...linked]
-            .sort((a, b) => (a.id < b.id ? -1 : 1)); // The server's order.
-        };
-        updatePetPanel(friendlyPetClip, friendlyPetCount, renderPetList(friendlyPets, petsOf("you")));
-        updatePetPanel(enemyPetClip, enemyPetCount, renderPetList(enemyPets, petsOf("enemy")));
+      // The pets that the page shows right now, on each side. While a turn plays they are what the log has told so far:
+      // they begin with the pets of the turn before, and only a cue changes them. The snapshot has the last word at
+      // the end of the log. `pets` is replaced and never written to, because it can hold rows of a snapshot.
+      const petPanels = {
+        you: { list: friendlyPets, clip: friendlyPetClip, count: friendlyPetCount, pets: [] },
+        enemy: { list: enemyPets, clip: enemyPetClip, count: enemyPetCount, pets: [] },
+      };
+      const shownPet = (side, id) => petPanels[side].pets.find(pet => pet.id === id);
+      const petRow = (side, id) => [...petPanels[side].list.children].find(row => row.dataset.petId === id);
+      let linkedPet = null; // The row whose bar a Spirit Link moves: { side, id }.
+
+      function showPets(side, pets, cue) {
+        const panel = petPanels[side], look = () => panel.pets.map(({ id, name, statuses }) => [id, name, statuses]);
+        const before = JSON.stringify(look());
+        panel.pets = pets;
+        updatePetPanel(panel.clip, panel.count, renderPetList(panel.list, pets, cue));
+        // Only another row, name or status can move the boxes around it.
+        if (cue.phase === "cue" && JSON.stringify(look()) === before) return;
         alignPetPanels();
         window.fxStage?.moved();
       }
 
-      // One movement for the whole exchange. What the pet gains, its owner gives, and the reverse.
-      // Answers how long the log holds back the number, in ms.
+      // One cue of the log: { side, id, op } with the whole `pet` that comes, or the `changes` of one that is there. The
+      // server has already worked out the values.
+      function renderPetCue({ side, id, op, pet, changes, event }) {
+        const { pets } = petPanels[side], old = shownPet(side, id);
+        if (!old && op !== "create") {
+          // Another pet is never a stand-in. The end of the log settles it.
+          console.warn(`The log changes a pet that isn't there: ${op} ${id}`);
+          return;
+        }
+        if (linkedPet?.side === side && linkedPet.id === id) window.spiritLink?.stop();
+        const others = pets.filter(one => one !== old);
+        if (op === "update") return showPets(side, pets.map(one => (one === old ? { ...old, ...changes } : one)), { id, event, phase: "cue" });
+        // A new pet can have the id of one that is gone, but never its row.
+        if (old) removePetRow(petRow(side, id));
+        showPets(side, op === "create" ? [...others, pet].sort((a, b) => (a.id < b.id ? -1 : 1)) : others, { phase: "cue" });
+      }
+
+      // The final word of a snapshot, for both sides.
+      function settlePets(data, phase) {
+        if (linkedPet && !data[linkedPet.side + "_pets"]?.some(({ id }) => id === linkedPet.id)) window.spiritLink?.stop();
+        for (const side of ["you", "enemy"]) showPets(side, data[side + "_pets"] || [], { phase });
+      }
+      function renderPets(data) {
+        window.spiritLink?.stop();
+        settlePets(data, "instant");
+      }
+      // Another duel can use the same ids. The rows stay until it shows its own pets, and then they are new.
+      function forgetPetRows() {
+        window.spiritLink?.stop();
+        for (const { list } of Object.values(petPanels)) for (const row of list.children) delete row.dataset.petId;
+      }
+
+      // One movement for the whole exchange. What the pet gains, its owner gives, and the reverse. Both numbers come from
+      // this one cue. Answers how long the log holds back the number, in ms.
       function playLink(cue) {
-        const { side, res, event } = cue, { id, hp: [from, to], hp_max: max } = event.link;
-        const pets = side === "you" ? friendlyPets : enemyPets, ownerGains = to < from;
-        const bar = [...pets.children].find(row => row.dataset.petId === id)?.querySelector(".pet-hpbar");
-        const showOwner = () => renderChampionResources(
-          ownerGains ? cue : { ...cue, event: { kind: "damage", by: "link" } }, "cue");
-        if (!bar || !window.spiritLink) return void showOwner();
+        const { side, res, event } = cue, { id, hp: [from, to], hp_max: max } = event.link, ownerGains = to < from;
+        const { list, pets } = petPanels[side], bars = championBars[side], { res: before } = bars, pet = shownPet(side, id);
+        const taken = { kind: "damage", by: "link" };
+        // On a slow device these can come late. Then a snapshot or a later cue has already shown more than this.
+        const showOwner = () => { if (bars.res === before) renderChampionResources(ownerGains ? cue : { ...cue, event: taken }, "cue"); };
         const showPet = () => {
-          bar.querySelector(".bar-text").textContent = `${to} / ${max}`;
-          bar.querySelector(".bar-fill").style.width = `${barPercent(to, max)}%`;
-          window.barFx?.play(bar, ownerGains ? "linkdraw" : barEffects.effectFor(event), { from: from / max, to: to / max });
+          if (!pet || shownPet(side, id) !== pet) return;
+          showPets(side, petPanels[side].pets.map(one => (one === pet ? { ...pet, hp: to } : one)), { id, event: ownerGains ? taken : event, phase: "cue" });
         };
-        const pet = { bar, from, to, max };
-        const owner = { bar: championBars[side].hpContainer, from: res.hp + to - from, to: res.hp, max: res.hp_max };
-        return 1000 * spiritLink.play({
-          giver: ownerGains ? pet : owner, taker: ownerGains ? owner : pet,
+        const bar = pet && petRow(side, id)?.querySelector(".pet-hpbar");
+        if (!bar || !window.spiritLink) {
+          showPet();
+          return void showOwner();
+        }
+        const one = { bar, from, to, max };
+        const owner = { bar: bars.hpContainer, from: res.hp + to - from, to: res.hp, max: res.hp_max };
+        const hold = spiritLink.play({
+          giver: ownerGains ? one : owner, taker: ownerGains ? owner : one,
           leave: ownerGains ? showPet : showOwner, land: ownerGains ? showOwner : showPet,
-          card: side === "you" ? friendlyCard : enemyCard, pets: pets.closest(".pet-panel-inner"),
+          card: cardOf(side), pets: list.closest(".pet-panel-inner"),
         });
+        linkedPet = { side, id };
+        return 1000 * hold;
       }
 
       // Mindgames and Apocalypse begin before the number that they are about. This finds them in a line of
       // the log, adds a cue where each begins, and lets the cue with the number land it.
       const otherSide = side => (side === "you" ? "enemy" : "you"), cardOf = side => (side === "you" ? friendlyCard : enemyCard);
+      // The sides whose pet box the last Dragon Roar has yet to shake. It does so once, at the first pet that it hits.
+      const roarAhead = { you: false, enemy: false };
       function markClassEffects(cues, text, ranges) {
         // A cue counts the letters that the reader sees. The text and its ranges also hold the marks around a legendary item's name.
         const marks = /\[\[(?:fx:\w+|\/fx)\]\]/g, seen = end => text.slice(0, end).replace(marks, "").length;
         ranges = (ranges || []).map(([start, end, ...rest]) => [seen(start), seen(end), ...rest]);
         text = text.replace(marks, "");
         const show = cue => renderChampionResources(cue, "cue"), hpBar = side => championBars[side].hpContainer, added = [];
+        // What happens to a pet is never a hit or a heal of its champion. Its cues only write into its own row.
+        const petCues = cues.filter(cue => cue.op), champions = cues.filter(cue => !cue.op);
         if (window.mindgames) {
-          for (const cue of cues) {
+          for (const cue of champions) {
             // "Mindgames flips 42 Physical damage into healing; Priest restores 42 HP."
             const { side, end, event, res } = cue, hit = (ranges || []).filter(range => range[1] < end).at(-1);
-            if (event?.source !== "mindgames" || event.kind !== "healing" || !hit) continue;
+            // Damage that champions dealt to themselves, as with Shadowmourne, crosses no box. It only heals their bar.
+            if (event?.source !== "mindgames" || event.kind !== "healing" || event.self_hit || !hit) continue;
             let run = null;
             added.push({ end: hit[1], act() {
               run = mindgames.flip({ bar: hpBar(otherSide(side)), card: cardOf(otherSide(side)), to: hpBar(side), toCard: cardOf(side),
@@ -5440,8 +5529,11 @@
             cue.act = () => { run?.land(); show(cue); };
           }
           // "Mindgames twists 27 healing from Holy Light into Shadow damage; Paladin takes 27 Shadow damage."
-          for (const twist of text.matchAll(/Mindgames twists (\d+) healing/g)) {
-            const end = twist.index + twist[0].length, cue = cues.find(cue => cue.end > end && cue.event?.kind === "damage");
+          // The damage names Mindgames as its source. Without such a cue before the next one, it hit a pet or nobody.
+          const twists = [...text.matchAll(/Mindgames twists (\d+) healing/g)];
+          for (const [i, twist] of twists.entries()) {
+            const end = twist.index + twist[0].length, next = twists[i + 1]?.index ?? Infinity;
+            const cue = champions.find(cue => cue.end > end && cue.end < next && cue.event?.kind === "damage" && cue.event.source === "mindgames");
             if (!cue) continue;
             let run = null;
             added.push({ end, act() {
@@ -5453,7 +5545,7 @@
         }
         // "... to cast Apocalypse, bursting the diseases on the enemy! ... Deals 7 Shadow damage. Frost Fever, Blood
         // Plague, Virulent Plague breaks out on Warrior for 8 Frost damage and 15 Shadow damage and 6 Shadow damage!"
-        const cast = text.indexOf(" to cast Apocalypse") + 1, hits = cues.filter(cue => cast && cue.end > cast && cue.event?.kind === "damage");
+        const cast = text.indexOf(" to cast Apocalypse") + 1, hits = champions.filter(cue => cast && cue.end > cast && cue.event?.kind === "damage");
         if (window.apocalypse && hits.length) {
           const side = hits[0].side, owner = otherSide(side), power = championBars[owner].primaryBar.parentElement;
           let run = null;
@@ -5465,17 +5557,17 @@
           hits.forEach((hit, i) => {
             hit.act = () => { run?.burst(i); show(run && hit.event.source !== "apocalypse" ? { ...hit, event: { ...hit.event, by: "burst" } } : hit); };
             // The Runic Power of each hit arrives with its stream, unless the bar has moved on.
-            const gain = cues.find(cue => cue.end === hit.end && cue.side === owner && !cue.event);
+            const gain = champions.find(cue => cue.end === hit.end && cue.side === owner && cue.res && !cue.event);
             if (gain) gain.act = () => { if (run) run.pour(i, resourceInFlight(gain)); else show(gain); };
           });
         }
         // The spells that stay for turns. The effect panel that comes with a line's status cue says who has them now,
         // so the cast of such a line can begin what the panel then keeps.
-        const caught = name => cues.find(cue => cue.panel && onPanel(cue.panel, name)), castOf = name => text.indexOf(" to cast " + name) + 1 && text.indexOf(" to cast " + name) + 9 + name.length;
+        const caught = name => champions.find(cue => cue.panel && onPanel(cue.panel, name)), castOf = name => text.indexOf(" to cast " + name) + 1 && text.indexOf(" to cast " + name) + 9 + name.length;
         const ice = castOf("Ice Block") && caught("Ice Block"), storm = castOf("Cyclone") && caught("Cyclone");
         if (ice && window.iceBlock) added.push({ end: castOf("Ice Block"), act() { iceBlock.wear({ card: cardOf(ice.side), now: false }); } });
         if (storm && window.cyclone) added.push({ end: castOf("Cyclone"), act() { cyclone.rise(cardOf(storm.side)); } });
-        for (const cue of cues) {
+        for (const cue of champions) {
           const { side, event } = cue, card = cardOf(side);
           if (event?.source === "iceblock" && window.iceBlock) cue.act = () => { iceBlock.mend(card); show(cue); };
           if (event?.source === "wildfire_bomb" && window.wildfire) {
@@ -5486,6 +5578,7 @@
           // The game's Nature hit is lightning, which a poison isn't: the bar only gets a plain blow.
           if (event?.source === "venom_flask" && window.venom) cue.act = () => { venom.pulse(card); show({ ...cue, event: { ...event, by: "physical" } }); };
         }
+        for (const cue of petCues) if (cue.event?.source === "venom_flask") cue.event = { ...cue.event, by: "physical" };
         // "Warrior uses Steel Long Sword to cast Cleave. Immune due to Ice Block!" The ice cracks, the wind takes the blow.
         const struck = /^([A-Z][a-z]+ ?){1,2}\(you\)/.test(text) ? "enemy" : "you";
         for (const { index, 0: word } of text.matchAll(/immune(?: due to [\w' :]+)?!/gi)) added.push({ end: index + word.length, act() { window.iceBlock?.hit(cardOf(struck)); window.cyclone?.hit(cardOf(struck)); } });
@@ -5567,7 +5660,8 @@
         // Duplicate snapshots can refresh the final state without revealing it early.
         if (logSync.pendingChampions) logSync.pendingChampions = data;
         else {
-          renderPets(data);
+          if (duplicate) settlePets(data, "snapshot");
+          else renderPets(data);
           renderSnapshotChampions(data, duplicate ? "snapshot" : "instant");
         }
 

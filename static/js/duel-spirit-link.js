@@ -263,7 +263,7 @@ void main(){
     const local = r => ({ x: r.left - x0, y: r.top - y0, w: r.width, h: r.height });
     const [g, k, cardBox, petBox] = rects.map(local);
     const u = wide <= 600 ? 0.84 : 1.25, dpr = Math.min(2, window.devicePixelRatio || 1);
-    run = { spec, t: 0, w: x1 - x0, h: y1 - y0, u, dpr, seed: Math.random() * 1000, g, k, cardBox, petBox, bits: [], done: {}, after: [],
+    run = { spec, t: 0, w: x1 - x0, h: y1 - y0, u, dpr, seed: Math.random() * 1000, g, k, cardBox, petBox, bits: [], done: {},
       amount: clamp((giver.from - giver.to) / 34, 0.12, 1), upright: Math.abs(g.y - k.y) > Math.abs(g.x + g.w / 2 - k.x - k.w / 2) };
     Object.assign(canvas.style, { left: x0 + scroll[0] + "px", top: y0 + scroll[1] + "px", width: run.w + "px", height: run.h + "px" });
     canvas.width = Math.round(run.w * dpr); canvas.height = Math.round(run.h * dpr);
@@ -277,7 +277,8 @@ void main(){
   function once(name, act) { if (!run.done[name]) { run.done[name] = true; act?.(); } }
   function tick(now) {
     if (!run) return;
-    run.t += clamp(now - last, 0, 50) / 1000;
+    // The log holds the number back for a fixed time, so a slow device skips pictures rather than fall behind it.
+    run.t += clamp(now - last, 0, 350) / 1000;
     last = now;
     if (run.t >= AT.end) return stop();
     frame = requestAnimationFrame(tick);
@@ -295,11 +296,9 @@ void main(){
     once("leave", spec.leave); once("land", spec.land);
     count(1, 1);
     for (const side of [spec.giver, spec.taker]) side.bar.classList.remove("link-bar", "link-even");
-    const waiting = run.after;
     run = null;
     canvas.remove();
     canvas.width = canvas.height = 1; // Give the memory back.
-    waiting.forEach(act => act());
   }
   // Both numbers run while the health does, and stop on the same one.
   function count(given, taken) {
@@ -415,8 +414,6 @@ void main(){
   (window.requestIdleCallback || (f => setTimeout(f, 600)))(() => ready());
   window.spiritLink = {
     play, stop,
-    // Runs act once no link is playing any more.
-    after(act) { if (run) run.after.push(act); else act(); },
     get playing() { return Boolean(run); },
   };
 })();

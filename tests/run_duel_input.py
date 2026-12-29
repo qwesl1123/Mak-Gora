@@ -152,13 +152,15 @@ if __name__ == "__main__":
     match.room_id = "link"
     viewer = match.players[0]
     submit_turn(match, "spirit_link_totem", "pass_turn")
-    link_turns = [SOCKETS.snapshot_for(match, viewer)]
+    link_turns = []
     for hp, totem_hp in ((70, 20), (15, 45)):
         shaman = match.state[viewer]
         shaman.res.hp = hp
         shaman.pets["p1_spirit_link_totem"].hp = totem_hp
+        # What the page shows before the turn, and the turn.
+        before = SOCKETS.snapshot_for(match, viewer)
         submit_turn(match, "pass_turn", "pass_turn")
-        link_turns.append(SOCKETS.snapshot_for(match, viewer))
+        link_turns.append((before, SOCKETS.snapshot_for(match, viewer)))
     prep = MatchState(room_id="prep", players=["p1", "p2"])
     fixture = Path(__file__).with_name("duel_input.js").read_text(encoding="utf-8")
     data = json.dumps({
