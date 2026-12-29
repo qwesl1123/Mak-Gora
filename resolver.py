@@ -667,31 +667,31 @@ def _resolve_target_post_damage_reactions_stage(
         deferred_break_on_damage_logs.append(f"{effect_name} on {_entity_log_label(target_entity)} breaks on damage.")
 
 
-def _resolve_death_backlash(
+def _resolve_backlash(
     actor: PlayerState,
-    dealt: int,
+    ability: Mapping[str, Any],
+    damage: int,
     *,
     apply_damage: Callable[..., Dict[str, Any]],
     absorb_suffix: Callable[[int, list[Dict[str, Any]] | None], str],
 ) -> str:
-    """Hit the caster for what their Shadow Word: Death dealt, and return the log line."""
-    ability = ABILITIES["death"]
+    """Hit the caster with their own ability's ``backlash_from_damage``, and return the log line."""
     result = apply_damage(
         actor,
         actor,
-        dealt,
+        damage,
         actor.sid,
-        "Shadow Word: Death backlash",
+        f"{ability['name']} backlash",
         mindgames_flip_damage=False,
-        damage_instances=[dealt],
+        damage_instances=[damage],
         school=ability["school"],
         subschool=ability["subschool"],
         allow_redirect=False,
         source_kind=DAMAGE_SOURCE_SELF,
     )
     return (
-        f"{participant_ref(actor.sid)} suffers {damage_phrase(dealt, result)}{result.get('resource_cue', '')} "
-        f"from the backlash of Shadow Word: Death.{absorb_suffix(result['absorbed'], result['absorbed_breakdown'])}"
+        f"{participant_ref(actor.sid)} suffers {damage_phrase(damage, result)}{result.get('resource_cue', '')} "
+        f"from the backlash of {ability['name']}.{absorb_suffix(result['absorbed'], result['absorbed_breakdown'])}"
     )
 
 
@@ -5794,14 +5794,15 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
     # Decide for both casters before either backlash lands, and after a drain may
     # have saved its target. Otherwise the result would depend on who is player 1.
-    backlash_by_actor = {
-        actor_sid: int(total_dealt_by_actor.get(actor_sid, 0) or 0)
-        for actor_sid, target_sid, result in ((sids[0], sids[1], result1), (sids[1], sids[0], result2))
-        if result.get("ability_id") == "death" and match.state[target_sid].res.hp > 0
-    }
+    backlash_by_actor = {}
+    for actor_sid, target_sid, result in ((sids[0], sids[1], result1), (sids[1], sids[0], result2)):
+        ability = ABILITIES.get(str(result.get("ability_id") or ""), {})
+        backlash = int(total_dealt_by_actor.get(actor_sid, 0) * ability.get("backlash_from_damage", 0))
+        if backlash > 0 and match.state[target_sid].res.hp > 0:
+            backlash_by_actor[actor_sid] = (ability, backlash)
     backlash_logs = {
-        sid: _resolve_death_backlash(match.state[sid], dealt, apply_damage=apply_damage, absorb_suffix=absorb_suffix)
-        for sid, dealt in backlash_by_actor.items() if dealt > 0
+        sid: _resolve_backlash(match.state[sid], ability, backlash, apply_damage=apply_damage, absorb_suffix=absorb_suffix)
+        for sid, (ability, backlash) in backlash_by_actor.items()
     }
 
     def display_priority(sid: str) -> int:

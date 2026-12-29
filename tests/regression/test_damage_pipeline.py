@@ -1981,6 +1981,15 @@ def scenario_death_backlash_ignores_seat_order() -> bool:
         reply = totals["target"]["damage"]
         assert target["hp"] == 50 - 46 - reply < 0 and priest["hp"] == caster_hp - reply - 46, caster_hp
         assert log.count(backlash) == 2 and outcome in log, log
+
+    # The ability's data sets the share, for any ability.
+    for caster_class, ability_id, share in (("mage", "fireball", 0.5), ("priest", "death", 0)):
+        with patch.dict(ABILITIES[ability_id], {"backlash_from_damage": share}):
+            caster, _, totals, log = _cast_from_both_seats(caster_class, ability_id, "paladin", _DEF_PASS, hp=1000)
+        expected = int(totals["caster"]["damage"] * share)
+        assert caster["hp"] == 1000 - expected and (expected > 0) is (share > 0), ability_id
+        assert (f"suffers {expected} Fire damage from the backlash of Fireball." in log) is (share > 0), log
+        assert ("backlash" in log) is (share > 0), log
     return True
 
 

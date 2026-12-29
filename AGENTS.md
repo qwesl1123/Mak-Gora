@@ -506,6 +506,8 @@ Current load-bearing application behavior, pinned by regression tests; do not ch
 
 An effect with `heal_damage_dealt_pct` heals its bearer once per turn for that share of `damage_dealt_this_turn`, rounded down. `apply_damage()` counts it there: all HP damage by the champion to the enemy and their pets, items and DoTs included, but not the damage of their own pets. A pet that dies counts for the HP it had left. The heal comes after the last damage of the turn and before cleanup and the winner check.
 
+An ability with `backlash_from_damage`, such as Shadow Word: Death, hits its caster for that share of the HP damage it dealt, rounded down, when the target survives. It keeps the ability's school, can be absorbed, and Mindgames never turns it into healing.
+
 A hit with `heal_recent_damage_pct` heals from the sum of the two most recently finished turns, rounded to the nearest HP. Record all champion HP damage at application, close the history after the last damage of the turn, and use the ordinary on-hit healing phase. This heal uses no critical roll.
 
 ### Critical and percentage healing
@@ -1005,7 +1007,7 @@ before the next action is chosen.
 3. Keep redirects, attached DoTs, weapon procs, duplicates and pet hits with
    their cast. Show deferred dispels once after both groups, with no blank row.
 4. Append `_resolve_actor_post_damage_reactions_stage` messages in player
-   order before end-of-turn processing, then Shadow Word: Death's backlash in
+   order before end-of-turn processing, then each `backlash_from_damage` line in
    player order. This puts both hits before either heal in a Drain Life mirror
    and shows shield consumption before backlash. Combat runs in the same order.
    A target saved by a damage-based heal counts as a survivor, and both
