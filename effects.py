@@ -11,6 +11,7 @@ from .combat_log import participant_ref, status_changes
 from .models import PetState, PlayerState
 from ..content.balance import CRITICAL_MULTIPLIER, DEFAULTS
 from ..content.classes import CLASSES
+from ..content.pets import PETS
 from .damage_events import make_passive_damage_event
 from .damage_types import (
     DAMAGE_SOURCE_DOT_TICK,
@@ -1577,6 +1578,86 @@ def champion_effects(ps: PlayerState, class_id_for):
     return packed_effects
 
 
+def _pet_statuses(pet: PetState) -> List[Dict[str, Any]]:
+    displays = [(PETS.get(pet.template_id) or {}).get("display") or {}]
+    displays += [(effect_template(effect["id"]) or {}).get("display") or {} for effect in pet.effects if effect.get("id")]
+    return [
+        {"label": display["label"], "color": display.get("color"), "priority": int(display.get("priority", 0) or 0)}
+        for display in displays
+        if display.get("war_council") and display.get("label")
+    ]
+
+
+_PET_RESOURCE_BARS = (
+    ("mp", "Mana", "var(--mana-blue)"),
+    ("energy", "Energy", "var(--energy-yellow)"),
+    ("rage", "Rage", "var(--rage-red)"),
+)
+
+
+def pet_row(pet: PetState) -> Dict[str, Any]:
+    """Return everything a player may see of a pet, for snapshots and playback alike."""
+    primary = next(
+        ({"id": key, "label": label, "color": color, "value": int(getattr(pet, key)), "max": int(getattr(pet, f"{key}_max"))}
+         for key, label, color in _PET_RESOURCE_BARS if getattr(pet, f"{key}_max") > 0),
+        None,
+    )
+    return {
+        "id": pet.id,
+        "name": pet.name,
+        "hp": int(pet.hp),
+        "hp_max": int(pet.hp_max),
+        **{key: int(getattr(pet, key)) for resource, *_ in _PET_RESOURCE_BARS for key in (resource, f"{resource}_max")},
+        "stats": {key: int(value or 0) for key, value in sorted((pet.stats or {}).items())},
+        "entity_type": pet.entity_type,
+        "statuses": _pet_statuses(pet),
+        "primary_resource": primary,
+    }
+
+
+# What an action can move by an amount, and what only a new form or a refresh replaces.
+_PET_VALUES = ("hp", "mp", "energy", "rage")
+_PET_SHAPE = ("template_id", "name", "entity_type", "stats", *(f"{key}_max" for key in _PET_VALUES))
+
+
+class _PetPlayback:
+    """The part of one pet that the log has shown so far.
+
+    It belongs to the pet object and not to its ID, because an ID is free again
+    once its pet is gone. A late cue can then never reach the next one.
+    """
+
+    def __init__(self, pet: PetState, *, shown: bool) -> None:
+        self.pet = pet
+        self.shown = shown
+        self.view = copy(pet)
+        self.view.stats = dict(pet.stats)
+        self.view.effects = [dict(effect) for effect in pet.effects]
+        # Exact running values. Only the view is kept between 0 and the maximum.
+        self.values = {key: getattr(pet, key) for key in _PET_VALUES}
+        self.row = pet_row(self.view)
+
+    def project(self) -> Dict[str, Any]:
+        """Bring the row up to date and return only the fields that differ."""
+        for key, value in self.values.items():
+            setattr(self.view, key, max(0, min(value, getattr(self.view, f"{key}_max"))))
+        before, self.row = self.row, pet_row(self.view)
+        return {key: value for key, value in self.row.items() if value != before[key]}
+
+
+@dataclass
+class _PetChange:
+    """One logged change of a pet, waiting for its place in the log."""
+
+    playback: _PetPlayback
+    op: str  # "create", "update" or "remove"
+    changes: Dict[str, int]
+    ids: Tuple[str, ...] = ()
+    effects: Sequence[Dict[str, Any]] = ()
+    shape: Mapping[str, Any] | None = None
+    event: Dict[str, Any] | None = None
+
+
 class _StatusPlayback:
     """Project only logged changes, in presentation order, onto turn-start state."""
 
@@ -1600,6 +1681,7 @@ class _StatusPlayback:
             view.res = copy(player.res)
             view.res.absorbs = {key: dict(layer) for key, layer in player.res.absorbs.items()}
         self.last_resources = {sid: self.resources(sid) for sid in players}
+        self.pets = {id(pet): _PetPlayback(pet, shown=True) for player in players.values() for pet in player.pets.values()}
 
     @staticmethod
     def remaining(player, layer_id):
@@ -1627,6 +1709,13 @@ class _StatusPlayback:
         changes = {**changes, "absorb": self.absorb_change(target, layer_ids)}
         return self.mark(target.sid, (), [], {}, changes, event) if any(changes.values()) else ""
 
+    def capture_pet(self, pet, op="update", **change):
+        """Mark a pet's change. One that this turn's log has never shown has no row to change."""
+        if op == "create":
+            self.pets[id(pet)] = _PetPlayback(pet, shown=False)
+        playback = self.pets.get(id(pet))
+        return self.mark(_PetChange(playback, op, **{"changes": {}, **change})) if playback else ""
+
     def resources(self, sid):
         # Logs can present a gain before the loss that made room for it. Keep
         # the running value exact and bound only what the viewer sees. HP may
@@ -1647,7 +1736,10 @@ class _StatusPlayback:
         }
 
     def reveal(self, index):
-        sid, ids, effects, absorbs, changes, event = self.pending[index]
+        entry = self.pending[index]
+        if isinstance(entry[0], _PetChange):
+            return self.reveal_pet(entry[0])
+        sid, ids, effects, absorbs, changes, event = entry
         cues = []
         if ids and (status := self.reveal_status(sid, ids, effects, absorbs)) is not None:
             cues.append((sid, "log_status", status))
@@ -1658,8 +1750,55 @@ class _StatusPlayback:
         after = self.resources(sid)
         if self.last_resources[sid] != after:
             self.last_resources[sid] = after
+            if event and "link" in event:
+                event = {**event, "link": self.reveal_link(sid, event["link"])}
             cues.append((sid, "log_resources", {**after, "event": event} if event else after))
         return cues
+
+    def shown_pet(self, sid, pet_id):
+        return next((each for each in self.pets.values()
+                     if each.shown and each.pet.owner_sid == sid and each.pet.id == pet_id), None)
+
+    def reveal_pet(self, change):
+        playback, sid = change.playback, change.playback.pet.owner_sid
+        # Amounts count even while the pet is hidden, and each only once.
+        for key, amount in change.changes.items():
+            playback.values[key] += amount
+        change.changes = {}
+        for key, value in (change.shape or {}).items():
+            setattr(playback.view, key, value)
+        if change.ids:
+            playback.view.effects = [fx for fx in playback.view.effects if fx.get("id") not in change.ids] + list(change.effects)
+        updates = playback.project()
+        pet_id = playback.pet.id
+
+        if change.op == "create":
+            if (former := self.shown_pet(sid, pet_id)):
+                former.shown = False
+            playback.shown = True
+            return [(sid, "log_pets", {"id": pet_id, "op": "create", "pet": playback.row})]
+        if not playback.shown:
+            return []
+        if change.op == "remove":
+            playback.shown = False
+            # A guard ends with the pet that kept it, though the engine only lets its effect run out.
+            guards = tuple(fx["id"] for fx in self.views[sid].effects if fx.get("redirect_to_pet_id") == pet_id)
+            status = self.reveal_status(sid, guards, [], {}) if guards else None
+            return [(sid, "log_pets", {"id": pet_id, "op": "remove"})] + ([(sid, "log_status", status)] if status else [])
+        if not updates:
+            return []
+        return [(sid, "log_pets", {"id": pet_id, "op": "update", "changes": updates,
+                                   **({"event": change.event} if change.event else {})})]
+
+    def reveal_link(self, sid, link):
+        """Move the pet's side of a shared HP cue, so that no second cue repeats it."""
+        playback = self.shown_pet(sid, link["id"])
+        if not playback:
+            return link
+        before = playback.row["hp"]
+        playback.values["hp"] += link["hp"][1] - link["hp"][0]
+        playback.project()
+        return {**link, "hp": [before, playback.row["hp"]]}
 
     def reveal_status(self, sid, ids, effects, absorbs):
         view = self.views[sid]
@@ -1687,23 +1826,47 @@ def status_playback(match):
 
 
 def status_cue(target, *effect_ids):
-    """Attach a champion's actual effect changes to a log fragment."""
+    """Attach the actual effect changes of a champion or a pet to a log fragment."""
     changes = status_changes.get()
-    if changes is None or not isinstance(target, PlayerState) or not effect_ids:
+    if changes is None or not effect_ids:
         return ""
-    return changes.capture(target, effect_ids)
+    if isinstance(target, PetState):
+        effects = [dict(fx) for fx in target.effects if fx.get("id") in effect_ids]
+        return changes.capture_pet(target, ids=effect_ids, effects=effects)
+    return changes.capture(target, effect_ids) if isinstance(target, PlayerState) else ""
 
 
 def resource_cue(target, *layer_ids, event=None, **changes):
-    """Attach a champion's actual HP/resource deltas or changed shield layers to a log fragment.
+    """Attach actual HP/resource deltas of a champion or a pet, or a champion's changed shield layers, to a log fragment.
 
     ``event`` says what moved the HP: ``damage_event()`` or ``healing_event()``.
     Costs and resource changes have none.
     """
     playback = status_changes.get()
-    if playback is None or not isinstance(target, PlayerState):
+    if playback is None:
         return ""
-    return playback.capture_resources(target, layer_ids, changes, event)
+    if isinstance(target, PetState):
+        return playback.capture_pet(target, changes=changes, event=event) if any(changes.values()) else ""
+    return playback.capture_resources(target, layer_ids, changes, event) if isinstance(target, PlayerState) else ""
+
+
+def pet_called_cue(pet: PetState) -> str:
+    """Show a new pet. Call this before anything else can happen to it, such as the cost of its first special."""
+    playback = status_changes.get()
+    return playback.capture_pet(pet, "create") if playback else ""
+
+
+def pet_changed_cue(pet: PetState, **changes: int) -> str:
+    """Show a pet's new form or refreshed state, with the actual HP and resource deltas that came with it."""
+    playback = status_changes.get()
+    shape = {key: dict(value) if isinstance(value := getattr(pet, key), dict) else value for key in _PET_SHAPE}
+    return playback.capture_pet(pet, changes=changes, shape=shape) if playback else ""
+
+
+def pet_gone_cue(pet: PetState) -> str:
+    """Take a pet off the page, whether it died, expired, was sent away or was used up."""
+    playback = status_changes.get()
+    return playback.capture_pet(pet, "remove") if playback else ""
 
 
 # The damage of each landed hit and the bar changes that its cue will show.
@@ -1743,8 +1906,9 @@ def fill_gain_cues(gain_cues: GainCues, resource: str, gained: int, adjusted: in
         shown = reached
 
 
-def _bar_event(kind: str, by: str | None, source_id: str | None, critical: bool) -> Dict[str, Any]:
-    return {"kind": kind, "by": by, **({"source": source_id} if source_id else {}), **({"critical": True} if critical else {})}
+def _bar_event(kind: str, by: str | None, source_id: str | None, critical: bool, **details: Any) -> Dict[str, Any]:
+    return {"kind": kind, "by": by, **({"source": source_id} if source_id else {}), **({"critical": True} if critical else {}),
+            **details}
 
 
 def damage_event(school: str, *, source_id: str | None = None, critical: bool = False) -> Dict[str, Any]:
@@ -1753,14 +1917,18 @@ def damage_event(school: str, *, source_id: str | None = None, critical: bool = 
 
 
 def healing_event(
-    healer: PlayerState, *, source_id: str | None = None, from_item: bool = False, critical: bool = False
+    healer: PlayerState, *, source_id: str | None = None, from_item: bool = False, critical: bool = False,
+    self_hit: bool = False,
 ) -> Dict[str, Any]:
     """Tell the HP bar which class healed, or that an item did, and whether it was critical.
 
     ``critical`` is the heal's own flag. A class whose heals cannot crit today
-    needs nothing here when one of them can.
+    needs nothing here when one of them can. ``self_hit`` says that Mindgames
+    turned damage into this healing that the healed champion had dealt to
+    themselves. Otherwise it came from the other champion.
     """
-    return _bar_event("healing", "item" if from_item else healer.build.class_id, source_id, critical)
+    details = {"self_hit": True} if self_hit else {}
+    return _bar_event("healing", "item" if from_item else healer.build.class_id, source_id, critical, **details)
 
 
 def build_champion_mouseover_payload(ps: PlayerState) -> Dict[str, Any]:
@@ -3625,5 +3793,5 @@ def end_of_turn_pet(pet, log: List[str], label: str) -> dict[str, Any]:
             healing_done += gained
             overhealing_done += max(0, hp_gain - gained)
             if gained > 0 and log is not None:
-                log.append(f"{label} recovers {gained} HP from {effect.get('name', 'an effect')}.")
+                log.append(f"{label} recovers {gained} HP{resource_cue(pet, hp=gained)} from {effect.get('name', 'an effect')}.")
     return {"damage_sources": damage_sources, "healing_done": healing_done, "overhealing_done": overhealing_done}

@@ -1,7 +1,7 @@
 from functools import partial
 from typing import Callable
 
-from .combat_log import damage_phrase, participant_ref
+from .combat_log import damage_phrase, participant_ref, without_marks
 from ..content.pets import PETS
 from .damage_types import DAMAGE_SOURCE_PET
 from .dice import roll
@@ -25,6 +25,8 @@ from .effects import (
     single_target_redirect_pet,
     harmful_effect_block,
     healing_event,
+    pet_changed_cue,
+    pet_gone_cue,
     resource_cue,
     status_cue,
     apply_player_healing,
@@ -53,7 +55,7 @@ def _damage_after_reduction(
 
 def _pet_log(owner_sid, pet, action_text: str, result_text: str | None = None) -> str:
     base = f"{participant_ref(owner_sid)}'s {pet.name} {action_text}"
-    sentence = base if base.endswith("!") else f"{base}."
+    sentence = base if without_marks(base).endswith("!") else f"{base}."
     if not result_text:
         return sentence
     if result_text.startswith("for "):
@@ -103,13 +105,20 @@ def _can_pay_pet_cost(pet, costs: dict | None) -> tuple[bool, str]:
     return True, ""
 
 
-def _pay_pet_cost(pet, costs: dict | None) -> None:
-    for key, amount in (costs or {}).items():
-        cost = int(amount or 0)
-        if cost <= 0:
-            continue
-        current = int(getattr(pet, key, 0) or 0)
-        setattr(pet, key, max(0, current - cost))
+def _change_pet_resource(pet, key: str, amount: int) -> str:
+    """Spend or restore a pet's resource within its limits. The returned cue goes on the text of what caused it."""
+    before = int(getattr(pet, key, 0) or 0)
+    after = max(0, before + amount)
+    if amount > 0:
+        after = min(after, int(getattr(pet, f"{key}_max", 0) or 0))
+    setattr(pet, key, after)
+    return resource_cue(pet, **{key: after - before})
+
+
+def _pay_pet_cost(pet, costs: dict | None) -> str:
+    """Pay what a committed action costs. Its cue belongs to the action, which can still miss."""
+    paid = {key: int(amount or 0) for key, amount in (costs or {}).items()}
+    return "".join(_change_pet_resource(pet, key, -cost) for key, cost in paid.items() if cost > 0)
 
 
 def _build_pet_attack_ability(*, school: str, include_spell_tag: bool = False) -> dict:
@@ -214,14 +223,15 @@ def _resolve_pet_damage_and_log(
 
 
 def apply_pet_resource_regen(pet) -> None:
+    """Refill a little at the end of the turn. No line tells of it, so it shows with the final snapshot."""
     template = PETS.get(pet.template_id, {})
     resources = template.get("resources", {}) or {}
     mp_regen = int(resources.get("mp_regen", 0) or 0)
     if mp_regen > 0 and int(getattr(pet, "mp_max", 0) or 0) > 0:
-        pet.mp = min(int(getattr(pet, "mp", 0) or 0) + mp_regen, int(getattr(pet, "mp_max", 0) or 0))
+        _change_pet_resource(pet, "mp", mp_regen)
     energy_regen = int(resources.get("energy_regen", 0) or 0)
     if energy_regen > 0 and int(getattr(pet, "energy_max", 0) or 0) > 0:
-        pet.energy = min(int(getattr(pet, "energy", 0) or 0) + energy_regen, int(getattr(pet, "energy_max", 0) or 0))
+        _change_pet_resource(pet, "energy", energy_regen)
 
 
 def _pet_stat(pet, stat_key: str, default: int = 0) -> int:
@@ -274,14 +284,19 @@ def _apply_effect_special(
     *,
     deferred_logs: list[str] | None = None,
     on_champion_hit: Callable[[str], None] | None = None,
+    paid: str = "",
 ) -> bool:
+    """Fire a special that only applies an effect. ``paid`` is the cue of its cost."""
     template = PETS.get(pet.template_id, {})
     special_data = ((template.get("specials") or {}).get(special_id) or {})
     effect_id = special_data.get("effect_id")
     if not effect_id:
         return False
     overrides = _resolve_special_overrides(pet, special_data.get("effect_overrides"))
-    action_text = _template_action_text(pet, special_id=special_id, fallback="acts")
+    action_text = _template_action_text(pet, special_id=special_id, fallback="acts") + paid
+    if special_data.get("consumes_self"):
+        # At 0 HP from here on. The death line at the end of the turn takes it off the page.
+        action_text += resource_cue(pet, hp=-pet.hp)
     if special_data.get("target") == "enemies":
         enemy = next(match.state[sid] for sid in match.players if sid != owner_sid)
         blocked_log, hits = _apply_effect_to_enemies(enemy, effect_id, {**overrides, "source_sid": owner_sid})
@@ -361,9 +376,10 @@ def trigger_pre_action_special(
     if not can_pay:
         return False
 
-    _pay_pet_cost(pet, costs)
+    paid = _pay_pet_cost(pet, costs)
     if not _apply_effect_special(
-        owner, pet, owner_sid, match, str(special_id), deferred_logs=deferred_logs, on_champion_hit=on_champion_hit
+        owner, pet, owner_sid, match, str(special_id), deferred_logs=deferred_logs, on_champion_hit=on_champion_hit,
+        paid=paid,
     ):
         return False
     pet.special_charge = 0
@@ -399,7 +415,7 @@ def _run_imp_firebolt(
     can_pay_cost, _ = _can_pay_pet_cost(pet, firebolt_cost)
     if not can_pay_cost:
         return
-    _pay_pet_cost(pet, firebolt_cost)
+    action_text += _pay_pet_cost(pet, firebolt_cost)
 
     ability = _build_pet_attack_ability(school="magic", include_spell_tag=True)
     if not _resolve_pet_targeting_and_hit(
@@ -515,7 +531,7 @@ def _run_hunter_basic_plus_special(
         special_costs = special_data.get("cost") or {}
         can_pay_special, _ = _can_pay_pet_cost(pet, special_costs)
         if can_pay_special:
-            _pay_pet_cost(pet, special_costs)
+            paid = _pay_pet_cost(pet, special_costs)
             return _run_pet_special(
                 special_id,
                 owner,
@@ -534,6 +550,7 @@ def _run_hunter_basic_plus_special(
                 single_target_miss_active,
                 single_target_miss_log,
                 owner_dot_tick,
+                paid=paid,
             )
         use_special = False
 
@@ -542,7 +559,10 @@ def _run_hunter_basic_plus_special(
     can_pay_basic, _ = _can_pay_pet_cost(pet, basic_costs)
     if not can_pay_basic:
         return
-    _pay_pet_cost(pet, basic_costs)
+    resource_cues = _pay_pet_cost(pet, basic_costs)
+    # The Boar gains Rage for attacking, hit or miss, so its one attack line shows it either way.
+    if pet.template_id == "barrens_boar":
+        resource_cues += _change_pet_resource(pet, "rage", 5)
 
     _run_pet_attack(
         owner,
@@ -566,10 +586,8 @@ def _run_hunter_basic_plus_special(
         school=profile.get("school", "physical"),
         subschool=profile.get("subschool"),
         label=f"{pet.name} attacks",
-        action_text=profile.get("action_text", "attacks"),
+        action_text=profile.get("action_text", "attacks") + resource_cues,
     )
-    if pet.template_id == "barrens_boar":
-        pet.rage = min(int(getattr(pet, "rage", 0) or 0) + 5, int(getattr(pet, "rage_max", 0) or 0))
 
 
 def _run_mana_tide_totem_regen(
@@ -658,7 +676,7 @@ def _apply_pet_healing(owner, pet, owner_sid, match, heal_value: int) -> None:
     pet_gained = pet.hp - before_pet
     owner_gained = apply_player_healing(owner, heal_value)
     match.log.append(
-        f"{pet.name} restores {pet_gained} HP to itself and "
+        f"{pet.name} restores {pet_gained} HP{resource_cue(pet, hp=pet_gained, event=healing_event(owner))} to itself and "
         f"{owner_gained} HP{resource_cue(owner, hp=owner_gained, event=healing_event(owner))} "
         f"to {participant_ref(owner_sid)}."
     )
@@ -688,7 +706,9 @@ def _run_pet_special(
     single_target_miss_active,
     single_target_miss_log,
     owner_dot_tick,
+    paid: str = "",
 ):
+    """Run a special of the pet phase. ``paid`` is the cue of its cost."""
     special = PETS.get(pet.template_id, {}).get("specials", {}).get(special_id, {})
     if attack := special.get("attack"):
         return _run_pet_attack(
@@ -696,13 +716,13 @@ def _run_pet_special(
             stealth_targeting, should_miss_due_to_stealth, untargetable_miss_log,
             can_evasion_force_miss, single_target_miss_active, single_target_miss_log,
             stat_key=attack["stat"], scaling=attack["scaling"], dice=attack["dice"],
-            school=attack["school"], subschool=attack.get("subschool"), action_text=special["action_text"],
+            school=attack["school"], subschool=attack.get("subschool"), action_text=special["action_text"] + paid,
             label=attack.get("name", special_id.replace("_", " ").title()),
         )
 
     if special.get("dot"):
         # The strike deals no damage of its own, it only infects whoever it lands on.
-        action_text = special["action_text"]
+        action_text = special["action_text"] + paid
         if not _resolve_pet_targeting_and_hit(
             owner=owner, enemy=enemy, pet=pet, owner_sid=owner_sid, action_text=action_text,
             ability=_build_pet_attack_ability(school=special["school"]), rng=rng, match=match,
@@ -747,12 +767,12 @@ def _run_pet_special(
             school="physical",
             subschool=None,
             label="Bite",
-            action_text=_template_action_text(pet, special_id=special_id, fallback="bites the target"),
+            action_text=_template_action_text(pet, special_id=special_id, fallback="bites the target") + paid,
         )
 
     if special_id == "lightning_breath":
         ability = _build_pet_attack_ability(school="magic")
-        action_text = _template_action_text(pet, special_id=special_id, fallback="breathes lightning")
+        action_text = _template_action_text(pet, special_id=special_id, fallback="breathes lightning") + paid
         if not _resolve_pet_targeting_and_hit(
             owner=owner, enemy=enemy, pet=pet, owner_sid=owner_sid, action_text=action_text, ability=ability, rng=rng, match=match,
             stealth_targeting=stealth_targeting, should_miss_due_to_stealth=should_miss_due_to_stealth,
@@ -774,7 +794,7 @@ def _run_pet_special(
         return partial(_apply_pet_healing, owner, pet, owner_sid, match, remaining // 2)
 
     if special_id == "blocking_defence":
-        if _apply_effect_special(owner, pet, owner_sid, match, special_id):
+        if _apply_effect_special(owner, pet, owner_sid, match, special_id, paid=paid):
             return
 
 
@@ -939,8 +959,10 @@ def prepare_pet_pre_action_effects(
     return deferred_logs
 
 
-def change_pet_template(pet, template_id):
+def change_pet_template(pet, template_id) -> str:
+    """Turn a pet into another template and return the cue for the text that says so."""
     template = PETS[template_id]
+    hp_before = pet.hp
     missing_hp = pet.hp_max - pet.hp
     pet.template_id = template_id
     pet.name = template["name"]
@@ -948,6 +970,7 @@ def change_pet_template(pet, template_id):
     pet.hp_max = template["resources"]["hp"]
     pet.hp = max(1, pet.hp_max - missing_hp)
     pet.entity_type = template.get("entity_type")
+    return pet_changed_cue(pet, hp=pet.hp - hp_before)
 
 
 def cleanup_pets(match):
@@ -967,11 +990,11 @@ def cleanup_pets(match):
                     ps.hunter_pet_memory[original_id] = {"hp": 0, "mp": 0, "energy": 0, "rage": 0}
                 if ps.active_pet_id == pet_id:
                     ps.active_pet_id = None
-                match.log.append(f"{participant_ref(sid)}'s {pet.name} dies.")
+                match.log.append(f"{participant_ref(sid)}'s {pet.name} dies.{pet_gone_cue(pet)}")
                 del ps.pets[pet_id]
             elif pet.form_turns:
                 pet.form_turns -= 1
                 if not pet.form_turns:
-                    change_pet_template(pet, pet.original_template_id)
+                    cue = change_pet_template(pet, pet.original_template_id)
                     pet.original_template_id = None
-                    match.log.append(pet.form_end_log)
+                    match.log.append(pet.form_end_log + cue)
