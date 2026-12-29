@@ -52,6 +52,9 @@ PHASE_A_EXPECTED_TAGS: Dict[str, Set[str]] = {
     "frenzied_regeneration": {"hot"},
     "hot_streak": {"proc"},
     "ambush": {"proc"},
+    "shot_in_the_dark": {"proc"},
+    "venom_flask": {"dot"},
+    "crimson_vial": {"hot"},
     "crusader_empower": {"proc"},
     "paladin_final_verdict_empowered": {"proc"},
     "mind_blast_empowered": {"proc"},
@@ -125,6 +128,9 @@ PHASE_C_EXPECTED_RESOLUTION_LAYERS: Dict[str, str] = {
     "frenzied_regeneration": "end_of_turn",
     "hot_streak": "action_selection_modifiers",
     "ambush": "action_selection_modifiers",
+    "shot_in_the_dark": "action_selection_modifiers",
+    "venom_flask": "end_of_turn",
+    "crimson_vial": "end_of_turn",
     "crusader_empower": "action_selection_modifiers",
     "paladin_final_verdict_empowered": "action_selection_modifiers",
     "mind_blast_empowered": "action_selection_modifiers",
@@ -430,6 +436,7 @@ def _hostile_effects():
     """Yield every effect that abilities and pet specials put on the enemy side."""
     for ability_id, ability in ABILITIES.items():
         entries = [*(ability.get("target_effects") or []), *(ability.get("target_effects_on_hit") or [])]
+        entries.extend(ability.get("empowered_by", {}).get("target_effects_override", []))
         entries.append(ability.get("dot") or {})
         for entry in entries:
             if entry.get("id"):  # Flare removes an effect instead of applying one.

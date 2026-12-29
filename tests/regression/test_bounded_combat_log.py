@@ -846,8 +846,11 @@ def scenario_flare_after_priority_stealth() -> bool:
             for viewer, side in ((hunter, "enemy"), (target, "you")):
                 snap = SOCKETS.snapshot_for(match, viewer)
                 assert not snap[side + "_stealthed"]
-                assert list(snap.get("log_status", {})) == [1, 2], (ability, hunter_first, viewer)
-                for index, suffix, active in ((1, message, True), (2, "Flare reveals the target.", False)):
+                steps = [(message, True), ("Flare reveals the target.", False)]
+                if ability == "vanish":
+                    steps.insert(0, ("Has Shot in the Dark!", False))
+                assert list(snap.get("log_status", {})) == list(range(1, len(steps) + 1)), (ability, hunter_first, viewer)
+                for index, (suffix, active) in enumerate(steps, 1):
                     cue, = snap["log_status"][index]
                     assert snap["log"][index][:cue["end"]].endswith(suffix)
                     assert cue["side"] == side and cue["stealthed"] is active
@@ -855,6 +858,8 @@ def scenario_flare_after_priority_stealth() -> bool:
                     assert all(fx["source_class_id"] == champion for fx in cue["effects"])
                     assert ("Stealthed" in labels) is active
                     assert ("Cat Form" in labels) == (champion == "druid")
+                    buffs = {row["name"] for row in cue["panel"]["buffs_physical"]}
+                    assert ("Shot in the Dark" in buffs) == (ability == "vanish")
     return True
 
 

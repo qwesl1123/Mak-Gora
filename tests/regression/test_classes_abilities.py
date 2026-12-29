@@ -3236,6 +3236,14 @@ def scenario_paladin_shield_of_vengeance_reset_and_no_unrelated_changes() -> boo
 
 
 _EMPOWERED_BY_EXPECTED_SPECS = {
+    "cheap_shot": {
+        "effect_id": "shot_in_the_dark",
+        "target_effects_override": [
+            {"id": "stunned", "duration": 2, "overrides": {"school": "physical"}, "log": "Target stunned."}
+        ],
+        "log": "Empowered by Shot in the Dark!",
+        "consume": {"mode": "remove"},
+    },
     "final_verdict": {
         "effect_id": "paladin_final_verdict_empowered",
         "scaling_override": {"atk": 2.0},
@@ -3275,7 +3283,7 @@ _EMPOWERED_BY_EXPECTED_SPECS = {
 
 
 def scenario_empowered_by_metadata_validation() -> bool:
-    allowed_keys = {"effect_id", "scaling_override", "dice_override", "log", "consume"}
+    allowed_keys = {"effect_id", "scaling_override", "dice_override", "target_effects_override", "log", "consume"}
     allowed_consume_keys = {"mode", "amount"}
     allowed_stat_keys = {"atk", "int"}
     allowed_dice_keys = {"type", "power_on"}
@@ -3287,10 +3295,10 @@ def scenario_empowered_by_metadata_validation() -> bool:
         if "empowered_by" in ability
     }
     assert set(declared) == set(_EMPOWERED_BY_EXPECTED_SPECS), (
-        f"empowered_by should be declared on exactly the six migrated abilities, found {sorted(declared)}"
+        f"empowered_by should be declared on exactly the expected abilities, found {sorted(declared)}"
     )
     for ability_id, expected_spec in _EMPOWERED_BY_EXPECTED_SPECS.items():
-        assert declared[ability_id] == expected_spec, f"{ability_id} empowered_by spec should match the migrated formula variant"
+        assert declared[ability_id] == expected_spec, f"{ability_id} empowered_by spec should match the expected variant"
 
     for ability_id, spec in declared.items():
         assert isinstance(spec, dict), f"{ability_id} empowered_by must be a dict"

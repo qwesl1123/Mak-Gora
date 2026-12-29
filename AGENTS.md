@@ -428,6 +428,7 @@ Contract rules:
 
 * `resolver.py` must not add new `ability_id == ...` empowered formula branches; the generic `active_ability_empowerment()` / `consume_ability_empowerment()` path handles all `empowered_by` specs.
 * `scaling_override` and `dice_override` REPLACE the base values; they never merge or multiply.
+* `target_effects_override` replaces the whole target list for immediate effects. After denial checks, log and consume the empowerment once, even on a dodge or immunity. A self effect with `separate_log` puts its reminder in `pre_logs`.
 * Broad modifiers are separate systems and must not be folded into `empowered_by`: Flame Dance (next qualifying Fire ability, 1.5x raw), Avenging Wrath's global `outgoing_damage_mult` on its effect template, Onslaught stacks, and generic `empower_next_offense` effects.
 * Consumption timing must be explicitly declared via `consume`. No `consume` entry means the empowering effect is never consumed by the ability (Avenging Wrath). Consumption happens once per ability execution after a valid resolved cast — even when the attack roll misses — and never when the action is rejected/denied before resolution. Unknown consume modes raise instead of guessing.
 * Deterministic RNG order is part of current behavior and must be preserved unless intentionally changed: the base ability die is rolled first, then accuracy resolves, and the empowered override die is rolled only after the hit lands (replacing the displayed base-roll log line). Rolling the override die earlier would shift every later seeded roll.
@@ -769,6 +770,7 @@ unless the object type is explicit and constrained.
 * An area effect asks once per target, so a protected champion never shields their pets.
 * Totems (`entity_type: "totem"`) are immune to crowd control, and the log never mentions it. `ignores_crowd_control()` tells callers which blocks to leave out.
 * A control ability that stops its target from acting still lands on the turn a dodge is cast, and denies the dodge.
+* A single-target hit with `priority_control` and `cannot_miss` checks hit protection and forced misses in both prediction and immediate resolution. Apply its control once and record the actual block for display order. Normally this is immediate. When a guard leaves the target free to act on their own pets, apply control after that action so it lands on whoever takes the hit. The committed hit survives returning control. It pays, rolls, logs the saved control cue and any interception, and starts cooldown once in the attack stage.
 * A pet special aimed at `enemies`, such as the Capacitor Totem's discharge, opens the turn. A champion it stops from acting is denied at once, like one who started the turn crowd controlled. No dodge, stealth, pet command or crowd control of their own goes off, only a `priority_defensive` that blocks the special.
 * A weaker harmful effect cast on that turn, such as Typhoon or Mindgames, always misses, whoever is player 1.
 * A `priority_defensive` goes off even when a stun it cannot block is cast on the same turn, such as Kidney Shot on a Rogue casting Cloak of Shadows, whoever is player 1. A fear that gets through still stops it. One with `cast_through` goes through that kind of crowd control only, so a stun stops Lichborne.
@@ -779,7 +781,7 @@ An effect's `cant_act_reason` names its kind of crowd control. The `immune_stun`
 
 An effect with `entity_type`, such as Lichborne, changes what its bearer is while it runs. Read it with `current_entity_type()` and never from the champion's own field.
 
-Disease and poison use `dispel_kind` for the panel and typed dispels. Damage and immunity still use school and subschool. Ice Block, Cloak of Shadows and Divine Shield cleanse dispellable magical DoTs and dispellable magical diseases of any category. Mass Dispel leaves diseases and poisons in place.
+Disease and poison use `dispel_kind` for the panel and typed dispels. Damage and immunity still use school and subschool. Ice Block, Cloak of Shadows and Divine Shield cleanse dispellable magical DoTs (including poison DoTs) and dispellable magical diseases of any category. Mass Dispel leaves diseases and poisons in place.
 
 ## Damage-over-time data
 
@@ -788,6 +790,7 @@ Attached DoTs can supply `dot.log` on application and refresh, such as `Infects 
 `ability["dot"]` describes a DoT, so never branch on a DoT's ID. `effects.apply_ability_dot()` puts it on a champion or pet and `effects.advance_dot_tick()` moves it by one turn:
 
 * An ability without direct damage is only its DoT. It rolls the tick from its own `dice` and `scaling`, or uses a flat `dot.tick_damage`. A DoT attached to a hit keeps its formula inside `dot`.
+* A DoT-only cast with `target_mode: "aoe_enemy"` checks the champion and each living pet or totem independently. Roll once per susceptible recipient in that order. Show one application sentence before any champion miss or immunity. The throw breaks the caster's Stealth even if nobody was hit.
 * A DoT attached to a hit applies whenever that hit lands, also when a shield absorbs all of it or Mindgames turns it into healing. A miss or an immune hit applies nothing. `from_dealt_damage` still needs damage past the shield.
 * `skip_first_tick` starts the ticks on the next turn without losing one, and `log` replaces the "applies" text. `reject_if_active` on the ability refuses a recast while the DoT runs.
 * On the effect template, `tick_ramp` (`step`, `max`) raises every tick, `ignore_mitigation` skips all mitigation and `lifesteal_pct` heals the caster.

@@ -123,7 +123,10 @@ def _effect_fields(path, data):
         if field in data:
             _integer(f"{path}.{field}", data[field], 1)
     if "regen" in data:
-        _resources(f"{path}.regen", data["regen"], {"hp", "hp_pct", "mp", "energy"})
+        _resources(f"{path}.regen", data["regen"], {"hp", "hp_pct", "hp_pct_turns", "mp", "energy"})
+        if "hp_pct_turns" in data["regen"]:
+            _integer(f"{path}.regen.hp_pct_turns", data["regen"]["hp_pct_turns"], 1)
+            _integer(f"{path}.regen.hp_pct", data["regen"].get("hp_pct"), 1)
 
 
 def _check_ability(path, data):
@@ -158,6 +161,9 @@ def _check_ability(path, data):
         assert isinstance(reset, dict), f"{path}.on_hit_cooldown_resets: expected an object"
         _ref(f"{path}.on_hit_cooldown_resets.ability_id", reset.get("ability_id"), ABILITIES)
 
+    if data.get("priority_control") and resolver.ability_has_direct_damage(data):
+        # Its control commits before the attack stage can roll accuracy.
+        assert data.get("cannot_miss") is True, f"{path}.cannot_miss: required for a priority control hit"
     if "cast_through" in data:
         _ref(f"{path}.cast_through", data["cast_through"], ("stunned", "feared"))
     if "heal_recent_damage_pct" in data:
@@ -218,6 +224,10 @@ def _check_ability(path, data):
                   "self_effects_on_hit", "target_effects_on_hit"):
         entries = data.get(field, [])
         assert isinstance(entries, list), f"{path}.{field}: expected a list"
+        if field == "target_effects":
+            override = data.get("empowered_by", {}).get("target_effects_override", [])
+            assert isinstance(override, list), f"{path}.empowered_by.target_effects_override: expected a list"
+            entries = entries + override
         for index, entry in enumerate(entries):
             sub = f"{path}.{field}[{index}]"
             assert isinstance(entry, dict), f"{sub}: expected an object"
@@ -489,6 +499,8 @@ def scenario_malformed_content_diagnostics():
         ("ABILITIES", ABILITIES, "agony", {"dot": {"id": "agony"}}, "dot.duration"),
         ("ABILITIES", ABILITIES, "agony", {"dot": {"id": "agony", "duration": 10}}, "dot"),
         ("ABILITIES", ABILITIES, "fireball", {"reject_if_active": True}, "reject_if_active"),
+        ("ABILITIES", ABILITIES, "storm_bolt", {"cannot_miss": False}, "cannot_miss"),
+        ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "crimson_vial", {"regen": {"hp_pct": 30, "hp_pct_turns": 0}}, "regen.hp_pct_turns"),
         ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "agony", {"duration": -1}, "duration"),
         ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "agony", {"tick_ramp": {"step": 1}}, "tick_ramp.max"),
         ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "stealth", {"on_reapply": "extend"}, "on_reapply"),
