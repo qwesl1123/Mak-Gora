@@ -993,7 +993,7 @@ Among actions, show crowd control first, then Blink, protection and immediate fo
 then ordinary actions including heals. A dodge that stops a same-turn debuff
 comes before it, and so does a `priority_defensive` that stops same-turn crowd
 control or a debuff, such as Unending Resolve against Asphyxiate. Crowd control
-that lands anyway stays first. On-hit forced misses leave committed attacks in player order.
+or a debuff that lands anyway keeps its usual place. On-hit forced misses leave committed attacks in player order.
 Everything a cast triggers before end-of-turn processing goes right below it and
 above the other cast: redirects, DoT applications, weapon procs, duplicated
 spells, drains and the pets an area attack hits. Preserve causal exceptions such

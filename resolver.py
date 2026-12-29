@@ -4643,6 +4643,39 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         for sid in sids
     }
 
+    def defense_stops_enemy_cast(sid: str, enemy_sid: str) -> bool:
+        """True when the priority defense this champion cast stops the enemy's crowd control or debuff.
+
+        Presentation only. Asked at the phase start, where the defense is up
+        and nothing has landed yet.
+        """
+        if not turn_ctx.immediate_contexts[sid].get("pre_resolved_self_effects"):
+            return False
+        target, enemy = match.state[sid], match.state[enemy_sid]
+        ability = turn_ctx.immediate_contexts[enemy_sid].get("ability") or {}
+        harmful = [entry for entry in ability.get("target_effects") or [] if is_harmful_target_effect_entry(entry)]
+        if not harmful:
+            return False
+        if resolve_immediate_target_protection(
+            enemy, target, ability, include_untargetable=True, include_immune_all=True, include_single_target_miss=True,
+        ):
+            return True
+        return any(
+            resolve_target_effect_pre_resolution_protection(
+                entry_target=target,
+                resolved_target=target,
+                ability=ability,
+                entry=entry,
+                effect=build_effect(entry["id"], overrides=entry.get("overrides")),
+            )
+            for entry in harmful
+        )
+
+    stopped_by_defense = {
+        sids[0]: defense_stops_enemy_cast(sids[0], sids[1]),
+        sids[1]: defense_stops_enemy_cast(sids[1], sids[0]),
+    }
+
     steal_reminders: list[str] = []
 
     def steal_ability(actor: PlayerState, target: PlayerState, ability_id: str, ability: Dict[str, Any], line: str) -> str:
@@ -5704,13 +5737,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
     def display_priority(sid: str) -> int:
         # A priority defense that went off comes before the crowd control or
-        # debuff that it stopped. Crowd control that landed anyway stays first.
-        enemy_sid = sids[1] if sid == sids[0] else sids[0]
-        if (
-            turn_ctx.immediate_contexts[sid].get("pre_resolved_self_effects")
-            and ABILITIES.get(cast_ids[enemy_sid], {}).get("target_effects")
-            and not outgoing_immediate_cc[enemy_sid]
-        ):
+        # debuff that it stopped. What landed anyway keeps its usual place.
+        if turn_ctx.immediate_contexts[sid].get("pre_resolved_self_effects") and stopped_by_defense[sid]:
             return 0
         return _action_log_priority(ABILITIES.get(cast_ids[sid], {}))
 

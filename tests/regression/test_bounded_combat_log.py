@@ -309,6 +309,16 @@ def scenario_defense_logs_before_the_control_it_stops() -> bool:
             assert stopped.startswith(f"{participant_ref(caster.sid)} uses their bare hands to cast {control}.")
             assert "immune" in stopped.lower(), stopped
 
+    # These defenses don't stop Mindgames, so it keeps its place above them.
+    for defense_id in ("icebound_fortitude", "lichborne"):
+        for match, actions, priest, knight in _both_player_orders(
+            ("priest", "mindgames"), ("death_knight", defense_id),
+        ):
+            submit_turn(match, *actions)
+            landed, defense = _turn_lines(match, 1)[:2]
+            assert "cast Mindgames. Assaults the enemy's mind." in landed, (defense_id, landed)
+            assert f"cast {ABILITIES[defense_id]['name']}." in defense and effects.has_effect(knight, defense_id)
+
     # Fear stops Icebound Fortitude, so it stays above the denied attempt.
     for match, actions, warlock, knight in _both_player_orders(
         ("warlock", "fear"), ("death_knight", "icebound_fortitude"),
