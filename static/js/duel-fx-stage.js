@@ -153,12 +153,13 @@ void main(){
     if (!rects.length) return;
     const MARGIN = Math.max(34, ...[...acts].map(act => act.margin || 0));
     for (const pose of tilts.values()) pose.level.clear();
+    for (const have of lifted.values()) dress(have);
     const wide = document.documentElement.clientWidth, dpr = Math.min(2, window.devicePixelRatio || 1);
     const x0 = Math.max(0, Math.min(...rects.map(r => r.left)) - MARGIN), y0 = Math.min(...rects.map(r => r.top)) - MARGIN;
     const x1 = Math.min(wide, Math.max(...rects.map(r => r.right)) + MARGIN), y1 = Math.max(...rects.map(r => r.bottom)) + MARGIN;
     area = { x: x0 + window.scrollX, y: y0 + window.scrollY, w: x1 - x0, h: y1 - y0, dpr };
-    Object.assign(canvas.style, { left: area.x + "px", top: area.y + "px", width: area.w + "px", height: area.h + "px" });
-    Object.assign(layer.style, { left: area.x + "px", top: area.y + "px" });
+    // The numbers have the same room, so that one on a moving box never makes the page wider.
+    for (const { style } of [canvas, layer]) Object.assign(style, { left: area.x + "px", top: area.y + "px", width: area.w + "px", height: area.h + "px" });
     // Only a new size costs a new canvas.
     for (const [side, size] of [["width", Math.round(area.w * dpr)], ["height", Math.round(area.h * dpr)]]) if (canvas[side] !== size) canvas[side] = size;
     if (canvas.isConnected) return;
@@ -167,13 +168,20 @@ void main(){
   }
 
   // ---- numbers on top ----------------------------------------------------------------------
+  // A copy looks like its number. The page can give that another size at any time, on a narrower window for instance, so
+  // the copy asks again whenever the boxes are measured, but not in every picture.
+  function dress({ text, number }) {
+    const { font, letterSpacing, whiteSpace } = getComputedStyle(text);
+    Object.assign(number.style, { font, letterSpacing, whiteSpace });
+  }
   function lift(bar) {
     const have = lifted.get(bar);
     if (have) return void have.uses++;
     const text = bar.querySelector(".bar-text"), copy = document.createElement("div"), number = document.createElement("div");
     number.className = "bar-text"; copy.append(number); layer.append(copy);
-    number.style.font = getComputedStyle(text).font;
-    lifted.set(bar, { uses: 1, text, copy, number, turn: 1 });
+    const made = { uses: 1, text, copy, number, turn: 1 };
+    dress(made);
+    lifted.set(bar, made);
     bar.classList.add("fx-lifted");
     if (area) follow(bar);
   }
@@ -323,6 +331,7 @@ void main(){
   window.addEventListener("pagehide", stop);
   window.addEventListener("pageshow", again);
   window.addEventListener("resize", moved);
+  document.fonts?.addEventListener?.("loadingdone", moved);
 
   // ---- drawing -----------------------------------------------------------------------------
   function draw({ p, at, attributes }, values, data, count, mode = "strip") {

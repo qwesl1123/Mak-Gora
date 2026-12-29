@@ -1,83 +1,4 @@
-// The class effects over the champion boxes, with the real page and a clock that this file moves. A turn plays at any
-// frame rate and stops at any moment. Only the turning of a card and the browser's own observers run in real time.
-const handlers = {};
-window.io = () => ({ on(event, fn) { (handlers[event] ??= []).push(fn); }, emit() {} });
-function receive(event, ...args) { handlers[event].forEach(fn => fn(...args)); }
-function check(ok, label) { if (!ok) throw Error(label); }
-
-// Rough pictures are enough here, and many times faster without a graphics card.
-Object.defineProperty(window, "devicePixelRatio", { value: 0.25 });
-const warnings = [], warn = console.warn;
-console.warn = (...args) => { warnings.push(args.map(String).join(" ")); warn.apply(console, args); };
-const browser = { setTimeout: window.setTimeout.bind(window), frame: window.requestAnimationFrame.bind(window) };
-const wait = ms => new Promise(done => browser.setTimeout(done, ms));
-const clock = { now: 0, id: 0, timers: new Map(), frames: new Map() };
-function takeTheClock() {
-  clock.now = performance.now();
-  performance.now = () => clock.now;
-  window.setTimeout = (fn, ms = 0, ...args) => (clock.timers.set(++clock.id, { at: clock.now + ms, fn, args }), clock.id);
-  window.clearTimeout = id => clock.timers.delete(id);
-  window.requestAnimationFrame = fn => (clock.frames.set(++clock.id, fn), clock.id);
-  window.cancelAnimationFrame = id => clock.frames.delete(id);
-}
-// One picture: first the timers that are due, then the page's drawing.
-function frame(fps = 60) {
-  const next = clock.now + 1000 / fps;
-  for (;;) {
-    const [id, timer] = [...clock.timers].filter(([, { at }]) => at <= next).sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0] || [];
-    if (!timer) break;
-    clock.timers.delete(id);
-    clock.now = Math.max(clock.now, timer.at);
-    timer.fn(...timer.args);
-  }
-  clock.now = next;
-  const list = [...clock.frames.values()];
-  clock.frames.clear();
-  list.forEach(fn => fn(next));
-}
-function pass(ms, fps) { for (const end = clock.now + ms; clock.now < end;) frame(fps); }
-function until(ready, label, fps, each) {
-  for (const end = clock.now + 60000; !ready();) {
-    check(clock.now < end, label);
-    frame(fps);
-    each?.();
-  }
-}
-// The browser lays the page out and calls its observers.
-const layout = () => new Promise(done => browser.frame(() => browser.frame(() => browser.setTimeout(done))));
-
-const SIDES = ["you", "enemy"], drawn = window.fxStage?.ready;
-const bars = side => championBars[side], other = side => (side === "you" ? "enemy" : "you");
-const number = text => text.textContent.split(" / ")[0];
-const playing = () => Boolean(logSync.pendingChampions);
-const settled = () => !playing() && !fxStage.busy && !document.querySelector(".log-playing");
-const status = side => cardOf(side).querySelector(".status-text").textContent;
-function begin(snapshot) {
-  receive("duel_role", "P1", snapshot.match_id);
-  receive("duel_snapshot", snapshot);
-}
-// The bars show what the server says, health, shield and resource, in words and in width.
-function agrees(snapshot, label) {
-  for (const side of SIDES) {
-    const { hp, hp_max: max, absorb } = snapshot[side], { id } = snapshot[side + "_resource"], b = bars(side);
-    const shield = absorb ? ` (+${absorb})` : "", power = snapshot[side][id], most = snapshot[side][id + "_max"];
-    check(b.hpText.textContent === `${hp} / ${max}${shield}`, `${label}: ${side} has ${b.hpText.textContent}, not ${hp} / ${max}${shield}`);
-    check(b.primaryText.textContent === `${power} / ${most}`, `${label}: ${side} has ${b.primaryText.textContent} ${id}, not ${power} / ${most}`);
-    check(Math.abs(parseFloat(b.hpBar.style.width) - hp / max * 100) < 0.1, `${label}: health bar of ${side}`);
-    check(Math.abs(parseFloat(b.absorbBar.style.width) - Math.min(absorb / max * 100, 100 - hp / max * 100)) < 0.1, `${label}: shield of ${side}`);
-    check(Math.abs(parseFloat(b.primaryBar.style.width) - (most && power / most * 100)) < 0.1, `${label}: ${id} bar of ${side}`);
-  }
-}
-function clean(label) {
-  check(!document.querySelector(".fx-stage, .fx-numbers, .fx-lifted, .mind-turned"), label + ": left something behind");
-  for (const el of document.querySelectorAll(".card-inner, .pet-clip")) {
-    check(!el.style.translate && !el.style.rotate && !el.style.scale, label + ": a box stays moved");
-  }
-}
-function hide(hidden) {
-  Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
-  document.dispatchEvent(new Event("visibilitychange"));
-}
+// The class effects over the champion boxes, with the real page and the clock of page_clock.js.
 
 // ---- Apocalypse: the Runic Power arrives with its streams, and never brings old numbers along ----------------
 // What a bar may show in this turn, in this order.
@@ -260,33 +181,103 @@ async function testMindgames() {
   }
 }
 
-// ---- Dragon Roar: it reaches the pets that are there when it lands -------------------------------------------
+// Notes every call of these functions, with the moment and what they were given. The answer takes the notes away again.
+function note(owner, ...names) {
+  const real = Object.fromEntries(names.map(name => [name, owner[name]])), calls = [];
+  for (const name of names) owner[name] = (...args) => { calls.push({ name, args, when: clock.now }); return real[name](...args); };
+  return [calls, () => Object.assign(owner, real)];
+}
+
+// ---- Mindgames: the damage comes from the champion who dealt it, and what a pet gets crosses no champion's bar ------
+function testOrigin() {
+  for (const [name, seats] of Object.entries(fixture.origin)) for (const [seat, [before, after]] of seats.entries()) {
+    // The Priest sits in the first seat. Only what the other champion did to them goes from bar to bar.
+    const priest = SIDES[seat], foe = other(priest), label = `Origin, ${name}, seat ${seat + 1}`, flips = window.mindgames && name !== "a healed pet" ? 1 : 0;
+    const mended = cues(after, foe).filter(({ event }) => event?.kind === "healing");
+    check(mended.length === (/Shadow/.test(name) ? 1 : 0) && mended.every(({ event }) => event.self_hit), label + ": the server's cues");
+    for (const back of drawn ? [false, true] : [false]) {
+      if (back) for (const side of SIDES) cardOf(side).querySelector(".card-inner").classList.add("flipped");
+      begin(before);
+      const [calls, done] = note(window.mindgames || {}, "flip", "twist"), [bar, over] = note(barFx, "play");
+      receive("duel_snapshot", after);
+      const { look } = watchCourse(before, after, label);
+      until(settled, label + " does not end", 30, look);
+      done();
+      over();
+      check(calls.length === flips, `${label}: ${calls.map(call => call.name).join(", ") || "nothing"} plays`);
+      for (const { name: what, args: [run] } of calls) {
+        check(what === "flip" && run.bar === bars(foe).hpContainer && run.to === bars(priest).hpContainer, `${label}: it goes the wrong way`);
+        check(run.amount > 0 && run.card === cardOf(foe) && run.toCard === cardOf(priest), `${label}: ${run.amount} is on its way`);
+      }
+      const own = bar.filter(({ args: [el, id] }) => el === bars(foe).hpContainer && id === "mindmend");
+      check(own.length === mended.length, `${label}: the health of the one who hit themselves glows ${own.length} times`);
+      pass(2500, 30);
+      agrees(after, label);
+      if (back) for (const side of SIDES) cardOf(side).querySelector(".card-inner").classList.remove("flipped");
+      receive("disconnect");
+      pass(500, 30);
+      clean(label);
+    }
+  }
+}
+
+// ---- Dragon Roar: it shakes whom it hits, at their own number ------------------------------------------------
 async function testDragonRoar() {
   if (!drawn) return;
-  for (const [name, seats] of Object.entries(fixture.roar)) for (const [seat, [before, after]] of seats.entries()) {
-    const target = other(SIDES[seat]), label = `Dragon Roar, ${name}, seat ${seat + 1}`;
-    const clip = target === "you" ? friendlyPetClip : enemyPetClip, inner = cardOf(target).querySelector(".card-inner");
-    const wanted = after[target + "_pets"].length > 0;
+  for (const [name, seats] of Object.entries(fixture.roar)) for (const [seat, turns] of seats.entries()) for (let i = 1; i < turns.length; i++) {
+    const [before, after] = turns.slice(i - 1), target = other(SIDES[seat]), label = `Dragon Roar, ${name}, turn ${after.turn}, seat ${seat + 1}`;
+    const clip = target === "you" ? friendlyPetClip : enemyPetClip, inner = cardOf(target).querySelector(".card-inner"), mine = cardOf(other(target)).querySelector(".card-inner");
+    // The log says who is hit: the champion on the line of the cast, each pet on its own.
+    const first = before.log_length + 1 - after.log_start, cast = after.log.findIndex((line, at) => at >= first && line.includes(" to cast Dragon Roar"));
+    const bitten = Object.entries(after.log_pets || {}).flatMap(([at, all]) => all.filter(({ side, event }) => side === target && event?.source === "dragon_roar").map(cue => ({ ...cue, line: after.log[at] })));
+    const hit = cast >= 0 && Boolean(after.log_damage?.[cast]);
+    check(bitten.length === after.log.slice(Math.max(first, 0)).filter(line => /^Dragon Roar hits /.test(line)).length, label + ": a pet's hit without its cue");
+    const last = () => [...document.querySelectorAll(".log-playing")].at(-1)?.textContent || "", said = line => last() === line.slice(0, last().length) && Array.from(last()).length;
     const roar = () => {
-      let card = false, pets = false;
+      const seen = { card: 0, pets: 0, mine: 0 }, moving = {}, [calls, done] = note(dragonRoar, "breathe", "roar", "maul", "loose");
+      let bite = null, landed = false;
       receive("duel_snapshot", after);
-      until(settled, label + " does not end", 25, () => { card ||= Boolean(inner.style.translate); pets ||= Boolean(clip.style.translate); });
+      const look = () => {
+        // A pet's box stands still until the number of the first one that is hit.
+        landed ||= Boolean(bitten[0] && said(bitten[0].line) >= bitten[0].end);
+        for (const [who, el] of [["card", inner], ["pets", clip], ["mine", mine]]) {
+          if (el.style.translate && !moving[who]) seen[who]++;
+          moving[who] = Boolean(el.style.translate);
+        }
+        if (!moving.pets) return;
+        check(landed, `${label}: the pets are hit at "${last()}"`);
+        check(clip.querySelector(".pet-row"), `${label}: an empty panel moves`);
+        // The first moment: whoever is hit is there and has lost the health.
+        bite ??= [...clip.querySelectorAll(".pet-row")].find(row => row.dataset.petId === bitten[0].id)?.querySelector(".bar-text").textContent || "nobody";
+      };
+      look();
+      until(settled, label + " does not end", 25, look);
+      done();
       pass(2500, 25);
       agrees(after, label);
       clean(label);
-      return { card, pets };
+      const played = calls.map(call => call.name).join(" ");
+      check(played === (cast < 0 ? "" : ["breathe", hit ? "roar" : "loose", bitten.length ? "maul" : ""].join(" ").trim()), `${label}: plays ${played || "nothing"}`);
+      if (seen.pets) check(bite === `${bitten[0].changes.hp} / ${/\d+$/.exec(bite)}`, `${label}: the pet that is hit has ${bite}`);
+      return seen;
     };
     begin(before);
-    const hit = roar();
-    check(hit.card, `${label}: the champion is not hit`);
-    check(hit.pets === wanted, `${label}: the pet panel ${wanted ? "stands still" : "moves without a pet"}`);
-    // With the panel scrolled out of sight the champion still gets his wave.
-    begin(before);
-    renderPets(after);
-    const home = scrollY, gap = clip.getBoundingClientRect(), top = cardOf(target).getBoundingClientRect().top;
-    if (wanted && gap.bottom < top) {
-      scrollTo(0, scrollY + gap.bottom + 4);
-      if (clip.getBoundingClientRect().bottom < 0) check(roar().card, `${label}: the champion is not hit while the pets are out of sight`);
+    const seen = roar(), once = cast >= 0 ? 1 : 0;
+    check(seen.card === (hit ? 1 : 0), `${label}: the champion ${hit ? "is not hit once" : "moves without a hit"}`);
+    check(seen.pets === (bitten.length ? 1 : 0), `${label}: the pet box moves ${seen.pets} times`);
+    check(seen.mine === once, `${label}: the Warrior roars ${seen.mine} times`);
+    // One of the two boxes is out of sight. The other still gets its wave.
+    if (name !== "an old pet") continue;
+    const home = scrollY;
+    for (const [what, away, still] of [["the pets", clip, "card"], ["the champion", cardOf(target), "pets"]]) {
+      begin(before);
+      const rect = away.getBoundingClientRect(), stays = (still === "card" ? cardOf(target) : clip).getBoundingClientRect();
+      for (const by of [rect.bottom + 4, rect.top - innerHeight - 4]) {
+        if (stays.bottom - by <= 20 || stays.top - by >= innerHeight - 20) continue;
+        scrollTo(0, home + by);
+        const now = away.getBoundingClientRect();
+        if (now.bottom < 0 || now.top > innerHeight) { check(roar()[still] === 1, `${label}: ${still} gets no wave while ${what} are out of sight`); break; }
+      }
       scrollTo(0, home);
     }
   }
@@ -295,11 +286,12 @@ async function testDragonRoar() {
   begin(before);
   receive("duel_snapshot", after);
   until(() => enemyPetClip.style.translate, "no wave over the pets");
-  renderPets({});
-  pass(300);
+  settlePets({ you_pets: [], enemy_pets: [] }, "boundary");
+  pass(100);
   check(!enemyPetClip.style.translate, "an empty pet panel goes on moving");
-  until(settled, "the roar does not end");
+  playback.finish();
   pass(2500);
+  agrees(after, "an emptied pet panel");
   clean("an emptied pet panel");
 }
 
@@ -414,20 +406,131 @@ async function testLastingEffects() {
   }
 }
 
+function toTheCards() {
+  const [a, b] = [friendlyCard, enemyCard].map(card => card.getBoundingClientRect());
+  scrollTo(0, scrollY + (Math.min(a.top, b.top) + Math.max(a.bottom, b.bottom)) / 2 - innerHeight / 2);
+}
+
+// ---- the copy of a number has the type of the number, also after the page got another width --------------------------
+// A page can't change its own window, so this test runs in a frame of the same page, and the page outside sets its width.
+const inFrame = window !== window.parent;
+async function testFonts() {
+  if (!drawn) return;
+  if (!inFrame) {
+    const page = Object.assign(document.createElement("iframe"), { src: location.pathname + "?only=testFonts" });
+    page.style.cssText = "position:fixed; left:0; top:0; width:900px; height:700px; border:0; z-index:9999";
+    const result = await new Promise(done => {
+      window.addEventListener("message", ({ source, data }) => {
+        if (source !== page.contentWindow) return;
+        if (data.width) page.style.width = data.width + "px"; else done(data.result);
+      });
+      document.body.append(page);
+    });
+    page.remove();
+    return check(result.startsWith("PASS"), result);
+  }
+  // The boxes stay in view, or their effects would rest and begin again.
+  let aim = toTheCards;
+  window.addEventListener("resize", () => aim());
+  const resize = async width => {
+    window.parent.postMessage({ width }, "*");
+    for (let i = 0; i < 200 && innerWidth !== width; i++) await wait(10);
+    check(innerWidth === width, "the frame does not change to " + width);
+    await layout();
+    pass(120, 30);
+  };
+  const type = ["fontSize", "fontWeight", "fontFamily", "lineHeight", "letterSpacing", "whiteSpace"], sizes = new Set();
+  const same = label => {
+    const reals = [...document.querySelectorAll(".fx-lifted > .bar-text")], copies = [...document.querySelectorAll(".fx-numbers .bar-text")];
+    check(copies.length && copies.length === reals.length, `${label}: ${copies.length} copies of ${reals.length} numbers`);
+    for (const copy of copies) {
+      const at = copy.getBoundingClientRect(), far = el => { const r = el.getBoundingClientRect(); return Math.hypot(r.left - at.left, r.top - at.top); };
+      const real = reals.filter(el => el.textContent === copy.textContent).sort((a, b) => far(a) - far(b))[0], a = getComputedStyle(real), b = getComputedStyle(copy), r = real.getBoundingClientRect();
+      for (const key of type) check(a[key] === b[key], `${label}: ${key} of "${copy.textContent}" is ${b[key]}, not ${a[key]}`);
+      check(Math.abs(r.width - at.width) < 1.5 && Math.abs(r.height - at.height) < 1.5 && far(real) < 3, `${label}: "${copy.textContent}" is ${at.width} by ${at.height}, not ${r.width} by ${r.height}`);
+      check(!real.closest("[aria-hidden]") && copy.closest('[aria-hidden="true"]'), `${label}: the copy is read out`);
+      sizes.add(a.fontSize);
+    }
+    return copies;
+  };
+  const steps = [[900, 390], [390, 900], [600, 601], [601, 600], [320, 1101], [1100, 320]], long = { hp: 4321, hp_max: 5000, absorb: 1234 };
+  let n = 0;
+  // Every view takes two of the steps, so each effect sees most of them and each step four of the eight views.
+  for (const [name, seats] of Object.entries(fixture.lasting)) for (const [seat, [snapshot]] of seats.entries()) for (const [from, to] of [steps[n % 6], steps[(n++ + 3) % 6]]) {
+    const label = `Font, ${name}, seat ${seat + 1}, ${from} to ${to}`;
+    await resize(from);
+    begin({ ...snapshot, you: { ...snapshot.you, ...long } });
+    pass(2600, 25);
+    check(stageOf(), label + ": no effect");
+    const copies = same(label), reads = getComputedStyle;
+    let count = 0;
+    window.getComputedStyle = (el, ...more) => { count += el.matches(".bar-text"); return reads(el, ...more); };
+    pass(400);
+    window.getComputedStyle = reads;
+    check(!count, `${label}: the type of the numbers is read ${count} times while nothing changes`);
+    await resize(to);
+    check(same(label + ", later").every((copy, i) => copy === copies[i]), label + ": the effect starts again");
+    fits(label + ", later");
+    // A turned card keeps its numbers, and they are right when it comes back.
+    for (const side of SIDES) await turn(side, "back");
+    await resize(from);
+    for (const side of SIDES) await turn(side, "front");
+    pass(200, 30);
+    same(label + ", turned over and back");
+    // The page's font arrives late, or another one does.
+    const css = document.head.appendChild(Object.assign(document.createElement("style"), { textContent: ".bar-text { font-size: 17px !important; }" }));
+    document.fonts.dispatchEvent(new Event("loadingdone"));
+    pass(100, 30);
+    css.remove();
+    document.fonts.dispatchEvent(new Event("loadingdone"));
+    pass(100, 30);
+    same(label + ", another font");
+    receive("disconnect");
+    clean(label);
+  }
+  check(sizes.size > 1, "every width has the same type");
+  // The numbers of pets too: in the middle of a wave.
+  aim = () => enemyPetClip.scrollIntoView({ block: "center" });
+  for (const [from, to] of [[900, 390], [390, 900]]) {
+    const [[before, after]] = fixture.roar["an old pet"], label = `Font, a pet, ${from} to ${to}`;
+    await resize(from);
+    begin(before);
+    aim();
+    await layout();
+    receive("duel_snapshot", after);
+    until(() => enemyPetClip.style.translate, label + ": no wave");
+    window.parent.postMessage({ width: to }, "*");
+    for (let i = 0; i < 200 && innerWidth !== to; i++) await wait(10);
+    await layout();
+    pass(60);
+    check(document.querySelector(".pet-hpbar.fx-lifted"), label + ": the wave is over");
+    const pets = [...document.querySelectorAll(".pet-hpbar.fx-lifted > .bar-text")], copies = [...document.querySelectorAll(".fx-numbers .bar-text")];
+    for (const real of pets) {
+      const copy = copies.find(el => el.textContent === real.textContent);
+      for (const key of type) check(getComputedStyle(copy)[key] === getComputedStyle(real)[key], `${label}: ${key} is ${getComputedStyle(copy)[key]}`);
+    }
+    until(settled, label + ": no end");
+    pass(2500, 25);
+    agrees(after, label);
+    clean(label);
+  }
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
   try {
     await wait(300);
     check(!document.hidden, "keep this tab in front");
-    const box = friendlyCard.getBoundingClientRect(), low = enemyCard.getBoundingClientRect();
-    scrollTo(0, scrollY + (Math.min(box.top, low.top) + Math.max(box.bottom, low.bottom)) / 2 - innerHeight / 2);
+    toTheCards();
     document.head.append(Object.assign(document.createElement("style"), { textContent: ".card-inner { transition-duration: .12s; }" }));
     takeTheClock();
     const only = new URLSearchParams(location.search).get("only");
-    for (const [name, test] of Object.entries({ testApocalypse, testMindgames, testDragonRoar, testLastingEffects })) if (!only || only === name) await test();
+    for (const [name, test] of Object.entries({ testApocalypse, testMindgames, testOrigin, testDragonRoar, testLastingEffects, testFonts })) if (!only || only === name) await test();
     check(!warnings.length, "a drawing failed: " + warnings[0]);
     document.title = "PASS - class effects" + (drawn ? "" : " (without WebGL)");
+    if (inFrame) window.parent.postMessage({ result: document.title }, "*");
   } catch (error) {
     document.title = "FAIL - " + error.message;
+    if (inFrame) window.parent.postMessage({ result: document.title }, "*");
     throw error;
   }
 });
