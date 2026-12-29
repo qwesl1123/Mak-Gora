@@ -2,10 +2,12 @@
 //
 //   dragonRoar.breathe({ card, foe })       "to cast Dragon Roar": scales light up on the Warrior's own box, the glow runs
 //                                           together at the side that faces the enemy, and the box leans back
-//   dragonRoar.roar({ card, foe, pets })    the damage: the Warrior's box lunges, and the wave slams into the enemy's box: it
+//   dragonRoar.roar({ card, foe })          the damage: the Warrior's box lunges, and the wave slams into the enemy's box: it
 //                                           is knocked back in one blow, held there for a moment, thrown forward again and
-//                                           shaken hard. pets is the enemy's pet box, if it is open: it is hit as well
-//   dragonRoar.loose(card)                  the roar hits nobody ("Immune!", "Miss"): only the Warrior's own box moves
+//                                           shaken hard
+//   dragonRoar.maul({ pets, card, foe })    the first of the enemy's pets that it hits: the same wave over their pet box,
+//                                           whether it reached the champion or not
+//   dragonRoar.loose(card)                  the roar misses the champion ("Immune!", "Miss"): only the Warrior's own box moves
 //   dragonRoar.rend({ card, foe })          "applies bleed": the box is torn open in three places, bleeds for a moment and
 //                                           closes. card is the one that bleeds
 //
@@ -198,24 +200,22 @@ void main(){
     const breath = running.get(card)?.breath;
     if (breath?.alive && breath.left === null) { breath.left = 0; breath.hit = true; }
   }
-  function roar({ card, foe, pets = null }) {
+  // The wave over one box, t seconds after it hit. Where it comes from lies off the box and to one side, so that it crosses
+  // it at a slant. Gives that place.
+  function cross(s, c, u, t, over, clear, [dx, dy], seed, small) {
+    const w = c.w / u, h = c.h / u, side = dy ? [w * (0.5 - 0.72), h * (0.5 - dy * 1.22)] : [w * (0.5 - dx * 1.1), h * (0.5 - 0.8)];
+    const middle = Math.hypot(w / 2 - side[0], h / 2 - side[1]), mesh = quad(s, c, u, over, 26);
+    s.draw(s.program("dr-wave", FLAT, WAVE), { uS: [w, h], uFrom: side, uRows: middle / (small ? 15 : clamp(w / 15, 17, 25)), uSeed: seed, uReach: reach(side, w, h), uWay: [(w / 2 - side[0]) / middle, (h / 2 - side[1]) / middle], uAge: t, uRun: small ? CROSS * 0.7 : CROSS, uAll: over > 0.5 ? FAINT : 1, uClear: clear }, mesh, mesh.length / 4, "triangles");
+    return side;
+  }
+  function roar({ card, foe }) {
     loose(foe);
-    const mine = slot(card), [dx, dy] = way(foe, card), seed = Math.random(), bars = [...card.querySelectorAll(".bar-container")], top = numbers(bars);
-    // Pets that nobody can see right now don't keep the wave from the champion.
-    const there = el => { const r = el.getBoundingClientRect(); return el.isConnected && r.width > 40 && r.height > 20 && r.bottom > 0 && r.top < innerHeight && Boolean(el.querySelector(".pet-row")); };
-    const den = pets && there(pets) ? pets : null, clip = den?.closest(".pet-clip") || den, few = den ? [...den.querySelectorAll(".pet-hpbar, .pet-bars > *")].filter(bar => bar.querySelector(".bar-text")) : [];
+    const mine = slot(card), from = way(foe, card), [dx, dy] = from, seed = Math.random(), bars = [...card.querySelectorAll(".bar-container")], top = numbers(bars);
     mine.wave?.stop();
     const edge = tight(card);
     let bits = null, thrown = 0;
-    // The wave over one box. Where it comes from lies off the box and to one side, so that it crosses it at a slant.
-    const cross = (s, c, u, t, over, clear, small) => {
-      const w = c.w / u, h = c.h / u, side = dy ? [w * (0.5 - 0.72), h * (0.5 - dy * 1.22)] : [w * (0.5 - dx * 1.1), h * (0.5 - 0.8)];
-      const middle = Math.hypot(w / 2 - side[0], h / 2 - side[1]), mesh = quad(s, c, u, over, 26), long = Math.hypot(w / 2 - side[0], h / 2 - side[1]);
-      s.draw(s.program("dr-wave", FLAT, WAVE), { uS: [w, h], uFrom: side, uRows: middle / (small ? 15 : clamp(w / 15, 17, 25)), uSeed: seed + (small ? 0.4 : 0), uReach: reach(side, w, h), uWay: [(w / 2 - side[0]) / long, (h / 2 - side[1]) / long], uAge: t, uRun: small ? CROSS * 0.7 : CROSS, uAll: over > 0.5 ? FAINT : 1, uClear: clear }, mesh, mesh.length / 4, "triangles");
-      return side;
-    };
     const act = stage.add({
-      cards: den ? [card, den] : [card], on: card, secs: LONG, z: 5, margin: 48, both: true,
+      cards: [card], on: card, secs: LONG, z: 5, margin: 48, both: true,
       over() { top(false); stage.tilt(card, null); if (mine.wave === this) mine.wave = null; },
       paint(s, t, dt) {
         const c = s.shell(card), u = s.unit(bars[0]), over = s.turned(card), { shove, growl } = shake(t), calm = s.pointed(card) ? 0.25 : 1;
@@ -226,7 +226,7 @@ void main(){
           x: calm * (edge ? -4 * shove - 3 * growl + jx * 0.3 : dx * 13 * shove + jx * (dx ? 0.6 : 1)), y: calm * (dy * 30 * shove + jy),
           rx: calm * (-dy * 17 * shove + growl * 1.8 * Math.sin(t * 71)), ry: calm * (dx ? dx * 19 : 4) * shove, rz: calm * (1.7 * shove + growl * (dx ? 0.6 : 1.1) * Math.sin(t * 83)), size: 1 - 0.1 * shove * calm,
         });
-        const side = cross(s, c, u, t, over, spare(s, card, c, u, over));
+        const side = cross(s, c, u, t, over, spare(s, card, c, u, over), from, seed);
         // Embers that the front throws ahead of it, and splinters of horn that the blow knocks off.
         const run = seg(t, 0, CROSS);
         if (run < 1 && over <= 0.5) for (thrown += dt * 520; thrown > 1; thrown--) {
@@ -240,24 +240,32 @@ void main(){
     });
     if (!act) { top(false); return false; }
     mine.wave = act;
-    if (den) {
-      // The pet box isn't part of the card, so it has a picture of its own.
-      few.forEach(stage.lift);
-      act.also = stage.add({
-        cards: [den], secs: LONG - 0.1, z: 5, margin: 48,
-        over() { few.forEach(stage.drop); if (clip) clip.style.translate = clip.style.scale = ""; },
-        paint(s, t) {
-          if (!there(den)) return this.stop();
-          const { shove, growl } = shake(t), c = s.box(den), u = s.unit(bars[0]), b = den.clientLeft;
-          clip.style.translate = `${(dx * 7 * shove + growl * 4 * Math.sin(t * 97)).toFixed(2)}px ${(dy * 10 * shove + growl * 3.4 * Math.sin(t * 79 + 1)).toFixed(2)}px`;
-          clip.style.scale = (1 - 0.06 * shove).toFixed(4);
-          const all = { x: c.x - b, y: c.y - b, w: c.w + 2 * b, h: c.h + 2 * b }, clear = Object.assign(new Float32Array(12).fill(-999), { size: 4 });
-          few.slice(0, 3).forEach((bar, i) => { const r = s.box(bar); clear.set([(r.x - all.x) / u, (r.y - all.y) / u, (r.x + r.w - all.x) / u, (r.y + r.h - all.y) / u], i * 4); });
-          cross(s, all, u, t, 0, clear, true);
-        },
-      });
-      if (!act.also) few.forEach(stage.drop);
-    }
+    return true;
+  }
+
+  // The pet box isn't part of the card, so it has a picture of its own. It needs a pet in it for as long as it moves.
+  const there = el => { const r = el.getBoundingClientRect(); return el.isConnected && r.width > 40 && r.height > 20 && r.bottom > 0 && r.top < innerHeight && Boolean(el.querySelector(".pet-row")); };
+  function maul({ pets, card, foe }) {
+    if (!pets || !there(pets)) return false;
+    const mine = slot(pets), clip = pets.closest(".pet-clip") || pets, from = way(foe, card), [dx, dy] = from, seed = Math.random();
+    const size = card.querySelector(".bar-container"), few = [...pets.querySelectorAll(".pet-hpbar")];
+    mine.wave?.stop();
+    few.forEach(stage.lift);
+    const act = stage.add({
+      cards: [pets], secs: LONG - 0.1, z: 5, margin: 48,
+      over() { few.forEach(stage.drop); clip.style.translate = clip.style.scale = ""; if (mine.wave === this) mine.wave = null; },
+      paint(s, t) {
+        if (!there(pets)) return this.stop();
+        const { shove, growl } = shake(t), c = s.box(pets), u = s.unit(size), b = pets.clientLeft;
+        clip.style.translate = `${(dx * 7 * shove + growl * 4 * Math.sin(t * 97)).toFixed(2)}px ${(dy * 10 * shove + growl * 3.4 * Math.sin(t * 79 + 1)).toFixed(2)}px`;
+        clip.style.scale = (1 - 0.06 * shove).toFixed(4);
+        const all = { x: c.x - b, y: c.y - b, w: c.w + 2 * b, h: c.h + 2 * b }, clear = Object.assign(new Float32Array(12).fill(-999), { size: 4 });
+        few.filter(bar => bar.isConnected).slice(0, 3).forEach((bar, i) => { const r = s.box(bar); clear.set([(r.x - all.x) / u, (r.y - all.y) / u, (r.x + r.w - all.x) / u, (r.y + r.h - all.y) / u], i * 4); });
+        cross(s, all, u, t, 0, clear, from, seed, true);
+      },
+    });
+    if (!act) { few.forEach(stage.drop); return false; }
+    mine.wave = act;
     return true;
   }
 
@@ -292,5 +300,5 @@ void main(){
   }
 
   stage.warm(["dr-wave", FLAT, WAVE], ["dr-breath", FLAT, BREATH], ["dr-torn", FLAT, TORN]);
-  window.dragonRoar = { breathe, roar, loose, rend };
+  window.dragonRoar = { breathe, roar, maul, loose, rend };
 })();

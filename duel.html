@@ -5591,21 +5591,30 @@
           added.push({ end: found.index + found[0].length, act() { window.plagueMarks?.infect({ card: cardOf(struck), bar: hpBar(struck), id: found[1].toLowerCase().replace(" ", "_") }); } });
         }
         // "Warrior uses Steel Long Sword to cast Dragon Roar. ... Critical hit! Deals 21 Physical damage." The breath is at the
-        // name and the roar at the number. Without a number it hit nobody. "Dragon Roar applies bleed on Mage."
+        // name and the roar at the number. Without a number it missed the champion. "Dragon Roar applies bleed on Mage."
         const roared = castOf("Dragon Roar"), torn = /^Dragon Roar applies bleed on [A-Z][a-z]+(?: [A-Z][a-z]+)?(\(you\))?\.$/.exec(text);
         if (roared && window.dragonRoar) {
           const card = cardOf(struck), foe = cardOf(otherSide(struck)), hit = (ranges || []).find(range => range[1] > roared);
-          // The page draws this turn's pets after it has read the log, so the roar looks for them when it lands.
-          const clip = struck === "you" ? friendlyPetClip : enemyPetClip, pets = () => (clip.classList.contains("has-pets") ? clip.querySelector(".pet-panel-inner") : null);
           added.push({ end: roared, act() { dragonRoar.breathe({ card: foe, foe: card }); } });
-          added.push(hit ? { end: hit[1], act() { dragonRoar.roar({ card, foe, pets: pets() }); } } : { end: Array.from(text).length, act() { dragonRoar.loose(foe); } });
+          added.push(hit ? { end: hit[1], act() { dragonRoar.roar({ card, foe }); } } : { end: Array.from(text).length, act() { dragonRoar.loose(foe); } });
+          roarAhead[struck] = true;
+        }
+        // A pet that the roar hits has a line and a number of its own, whether the champion got away or not. The later ticks
+        // of the bleed have another source. The pets are looked up when the hit lands.
+        const mauled = petCues.find(({ side, event }) => roarAhead[side] && event?.kind === "damage" && event.source === "dragon_roar");
+        if (mauled && window.dragonRoar) {
+          const { side, id, end } = mauled;
+          roarAhead[side] = false;
+          added.push({ end, act() {
+            if (petRow(side, id)) dragonRoar.maul({ pets: petPanels[side].clip.querySelector(".pet-panel-inner"), card: cardOf(side), foe: cardOf(otherSide(side)) });
+          } });
         }
         if (torn && window.dragonRoar) {
           const side = torn[1] ? "you" : "enemy";
           added.push({ end: Array.from(text).length, act() { dragonRoar.rend({ card: cardOf(side), foe: cardOf(otherSide(side)) }); } });
         }
         cues.push(...added);
-        cues.sort((a, b) => a.end - b.end);
+        cues.sort(inRevealOrder);
       }
       const onPanel = (panel, name) => Object.values(panel || {}).flat().find(effect => effect.name === name);
       // Ice Block, Cyclone and the fire of Wildfire Bomb show on the champion's box for as long as the panel names them.
