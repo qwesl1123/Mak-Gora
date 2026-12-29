@@ -152,6 +152,7 @@ window.WHATS_NEW = [
         ],
         lines: [
           "Totems are immune to crowd control.",
+          "Mass Dispel no longer removes Stealth.",
           "Dragon Roar's bleed and Wildfire Bomb's burn land even when a shield takes the whole hit.",
           "Damage over time always deals at least 1, unless the target is immune.",
           "Frenzied Regeneration heals even when you have only 1 to 3 Rage.",

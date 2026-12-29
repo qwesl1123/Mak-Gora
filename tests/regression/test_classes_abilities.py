@@ -644,10 +644,10 @@ def scenario_special_handler_mass_dispel_parity_and_denial_order() -> bool:
     assert not _has_effect(priest, "burn"), "Mass Dispel handler should still remove self magical DoTs"
     assert not _has_effect(rogue, "divine_shield"), "Mass Dispel handler should still remove enemy magical immunity buffs"
     assert not _has_effect(rogue, "iceblock"), "Mass Dispel handler should still remove enemy magical shields"
-    assert not _has_effect(rogue, "stealth"), "Mass Dispel handler should still remove enemy stealth"
+    assert _has_effect(rogue, "stealth"), "Mass Dispel cannot remove Stealth"
     parity_turn = _turn_lines(parity_match, 1)
     assert any("removed by Mass Dispel!" in line for line in parity_turn), "Mass Dispel handler should preserve removal summary wording"
-    assert any("Dispels 2 effects on self and 3 effects on enemy" in line for line in parity_turn), "Mass Dispel handler should preserve dispel count wording and order"
+    assert any("Dispels 2 effects on self and 2 effects on enemy" in line for line in parity_turn), "Mass Dispel handler should preserve dispel count wording and order"
 
     denied_match = make_match("priest", "warrior", seed=9123)
     denied_priest_sid, denied_enemy_sid = denied_match.players

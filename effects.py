@@ -330,7 +330,7 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "name": "Stealth",
         "duration": 3,
         "on_reapply": "refresh",
-        "dispellable": True,
+        "dispellable": False,
         "school": "magical",
         "flags": {"stealthed": True},
         "tags": ["stealth"],

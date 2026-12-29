@@ -12,9 +12,11 @@ from unittest.mock import patch
 
 from harness import (
     ABILITIES,
+    CLASSES,
     SOCKETS,
     _BREAK_ON_DAMAGE_CC_CASES,
     _assert_no_stun_effect,
+    _detect_duel_html_path,
     _has_effect,
     _player_states,
     _turn_lines,
@@ -949,6 +951,160 @@ def scenario_vanish_always_lasts_three_turns() -> bool:
     submit_turn(match, "vanish", _DEF_PASS)
     submit_turn(match, _DEF_PASS, "dragon_roar")
     assert not _has_effect(rogue, "stealth"), "Dragon Roar should still break a refreshed Stealth"
+    return True
+
+
+def scenario_rogue_abilities_that_keep_or_break_stealth() -> bool:
+    """Every Rogue ability keeps or breaks Stealth on purpose, and the Codex says which."""
+    keeps = {"vanish", "cloak", "evasion", "thistle_tea"}
+    breaks = {"cheap_shot", "kidney_shot", "eviscerate", "shadowstrike", "ambush"}
+    rogue_abilities = {ability_id for ability_id, ability in ABILITIES.items() if "rogue" in ability.get("classes", ())}
+    assert rogue_abilities == keeps | breaks, f"Decide whether these break Stealth: {sorted(rogue_abilities ^ (keeps | breaks))}"
+
+    for ability_id in sorted(keeps | breaks | {"basic_attack", "pass_turn", "fury_of_azzinoth"}):
+        stays = ability_id in keeps | {"pass_turn"}
+        for order in (1, -1):
+            for guard in (None, "blink", "divine_shield", "stealth"):
+                match = make_match(*("rogue", "mage")[::order], seed=123)
+                rogue, enemy = _player_states(match)[::order]
+                rogue.build.items["weapon"] = "twin_blades_azzinoth"
+                rogue.stats["acc"] = 1000
+                enemy.res.hp = enemy.res.hp_max = 500
+                if ability_id == "ambush":
+                    effects.apply_effect_by_id(rogue, "ambush")
+                if guard:
+                    effects.apply_effect_by_id(enemy, guard)
+                submit_turn(match, *(ability_id, _DEF_PASS)[::order])
+                case = f"{ability_id} against {guard}, order={order}: {_turn_lines(match, 1)}"
+                assert _has_effect(rogue, "stealth") is stays, case
+
+        # A cast that never went off gives nothing away.
+        match = make_match("rogue", "mage", seed=123)
+        rogue, _enemy = _player_states(match)
+        effects.apply_effect_by_id(rogue, "stunned")
+        submit_turn(match, ability_id, _DEF_PASS)
+        assert _has_effect(rogue, "stealth"), f"{ability_id} was denied, so Stealth should stay"
+
+    html = _detect_duel_html_path().read_text(encoding="utf-8")
+    for text, ability_ids in (
+        ("Does not break your Stealth.", keeps - {"vanish"}),
+        ("the 3 turns start over.", {"vanish"}),
+        # Damage breaking Stealth goes without saying, a stun does not.
+        ("Breaks your Stealth, even if it misses.", {"cheap_shot", "kidney_shot"}),
+    ):
+        for ability_id in ability_ids:
+            card = html.split(f"<h4>{ABILITIES[ability_id]['name']}</h4>")[1].split("</div>")[0]
+            assert text in card, f"The {ability_id} card should say {text!r}"
+    return True
+
+
+def scenario_stealth_can_not_be_dispelled() -> bool:
+    for class_id, ability_id in (("rogue", _DEF_PASS), ("rogue", "vanish"), ("druid", "prowl")):
+        for order in (1, -1):
+            match = make_match(*("priest", class_id)[::order], seed=123)
+            _priest, champion = _player_states(match)[::order]
+            if class_id == "druid":
+                effects.apply_form(champion, "cat_form")
+            effects.apply_effect_by_id(champion, "avenging_wrath")
+            submit_turn(match, *("mass_dispel", ability_id)[::order])
+            lines = _turn_lines(match, 1)
+            case = f"{class_id} {ability_id}, order={order}: {lines}"
+            assert [fx["duration"] for fx in champion.effects if fx["id"] == "stealth"] == [2], case
+            assert not _has_effect(champion, "avenging_wrath"), case
+            assert any("Dispels 0 effects on self and 1 effects on enemy" in line for line in lines), case
+
+    html = _detect_duel_html_path().read_text(encoding="utf-8")
+    assert "Diseases and poisons are not removed. Neither is Stealth." in html
+    return True
+
+
+def scenario_casting_a_form_breaks_prowl() -> bool:
+    for form in ("cat", "bear", "moonkin", "tree"):
+        match = make_match("druid", "warrior", seed=123)
+        druid, _enemy = _player_states(match)
+        effects.apply_form(druid, "cat_form")
+        submit_turn(match, "prowl", _DEF_PASS)
+        assert _has_effect(druid, "stealth"), form
+        submit_turn(match, form, _DEF_PASS)
+        assert not _has_effect(druid, "stealth"), f"{form} should break Prowl"
+
+    html = _detect_duel_html_path().read_text(encoding="utf-8")
+    prowl = html.split("<h4>Prowl</h4>")[1].split("</div>")[0]
+    rule = html.split("<strong>Stealth:</strong>")[1].split("</p>")[0]
+    assert "Casting any form, Cat Form included, breaks it." in prowl
+    assert "casting any Druid form, Cat Form included" in rule
+    return True
+
+
+def scenario_stealth_damage_threshold_boundary() -> bool:
+    # Exactly 5 HP in one turn is safe, 6 is not, and damage a shield takes doesn't count.
+    for ticks, absorb, stays in (((5,), 0, True), ((3, 2), 0, True), ((6,), 0, False), ((3, 3), 0, False), ((8,), 3, True)):
+        match = make_match("rogue", "warlock", seed=123)
+        rogue, warlock = _player_states(match)
+        rogue.stats.update({"def": 0, "magic_resist": 0})
+        if absorb:
+            effects.add_absorb(rogue, absorb, source_name="Shield", effect_id="power_word_shield")
+        for effect_id, tick in zip(("corruption", "agony"), ticks):
+            effects.apply_effect_by_id(rogue, effect_id, overrides={
+                "duration": 3, "tick_damage": tick, "source_sid": warlock.sid, "dot_mode": "fixed"})
+        hp = rogue.res.hp
+        submit_turn(match, _DEF_PASS, _DEF_PASS)
+        case = f"ticks={ticks}, absorb={absorb}"
+        assert hp - rogue.res.hp == sum(ticks) - absorb, case
+        assert _has_effect(rogue, "stealth") is stays, case
+
+    # The count starts over every turn.
+    match = make_match("rogue", "warlock", seed=123)
+    rogue, warlock = _player_states(match)
+    rogue.stats.update({"def": 0, "magic_resist": 0})
+    effects.apply_effect_by_id(rogue, "corruption", overrides={"duration": 3, "tick_damage": 5, "source_sid": warlock.sid})
+    run_turns(match, [(_DEF_PASS, _DEF_PASS)] * 2)
+    assert _has_effect(rogue, "stealth"), "5 HP on each of two turns should not break Stealth"
+    return True
+
+
+def scenario_only_rogues_open_stealthed() -> bool:
+    for class_id in CLASSES:
+        champion, _enemy = _player_states(make_match(class_id, "warrior", seed=123))
+        opening = [fx["duration"] for fx in champion.effects if fx["id"] == "stealth"]
+        assert opening == ([3] if class_id == "rogue" else []), f"{class_id}: {opening}"
+    assert "Starts every duel in Stealth for 3 turns." in CLASSES["rogue"]["description"]
+    return True
+
+
+def scenario_shadowstrike_is_stronger_from_stealth() -> bool:
+    for stealthed, die, multiplier in ((True, "d8", 1.3), (False, "d6", 0.5)):
+        procs = 0
+        for seed in range(40):
+            match = make_match("rogue", "warrior", seed=seed)
+            rogue, enemy = _player_states(match)
+            rogue.stats.update({"atk": 20, "acc": 1000, "crit": 0})
+            enemy.stats.update({"def": 0, "physical_reduction": 0, "eva": 0})
+            if not stealthed:
+                effects.remove_stealth(rogue)
+            hp = enemy.res.hp
+            submit_turn(match, "shadowstrike", _DEF_PASS)
+            line = next(line for line in _turn_lines(match, 1) if "cast Shadowstrike" in line)
+            assert f"Roll {die} = " in line, line
+            roll = int(line.split(f"Roll {die} = ")[1].split(".")[0])
+            assert hp - enemy.res.hp == int(20 * multiplier) + roll, line
+            assert ("Empowered by stealth." in line) is stealthed, line
+            procs += _has_effect(rogue, "ambush")
+        # A 20% chance outside Stealth, a certainty from it.
+        assert procs == 40 if stealthed else 0 < procs < 20, f"stealthed={stealthed}: {procs} of 40"
+    return True
+
+
+def scenario_thistle_tea_restores_energy_for_three_turns() -> bool:
+    match = make_match("rogue", "warrior", seed=123)
+    rogue, _enemy = _player_states(match)
+    rogue.res.energy, rogue.res.energy_max = 30, 500
+    energy = []
+    for ability_id in ("thistle_tea", _DEF_PASS, _DEF_PASS, _DEF_PASS):
+        submit_turn(match, ability_id, _DEF_PASS)
+        energy.append(rogue.res.energy)
+    # It costs 30 and restores 30 on three turns, on top of the usual 5 per turn.
+    assert energy == [35, 70, 105, 110], energy
     return True
 
 
