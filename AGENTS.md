@@ -1012,6 +1012,11 @@ before the next action is chosen.
    after those without one. Casts with `heal_from_damage` or
    `heal_from_dealt_damage` keep the last slot. Preserve player order for ties.
    On-hit forced misses do not interrupt committed attacks.
+   An action on the caster's own pets that decided who the other cast landed on
+   comes right before that cast. `record_pet_action()` and `record_landing()` note
+   the actual pets and recipients, so a pet is called, swapped, healed or used up
+   before the first word that hits it, its replacement or the champion it no
+   longer guards. A hit that had landed before the pets changed keeps its place.
 3. Keep redirects, attached DoTs, weapon procs, duplicates and pet hits with
    their cast. Show deferred dispels once after both groups, with no blank row.
 4. Append `_resolve_actor_post_damage_reactions_stage` messages in player
@@ -1068,11 +1073,69 @@ once. Snapshot `log_resources` uses the same offsets as `log_status` and
 sends bounded HP, shield and resource values for the viewer's side. HP may be
 zero or below mid-turn, so only the snapshot declares a champion dead.
 
-The bars and status text share one reveal timeline. A live turn never writes
-its final bars before playback completes. Changes without a log line, such as
-passive regeneration, land with the final snapshot. Initial snapshots,
-recovery and skipped playback update the bars immediately. Pet panels are not
-part of the timeline, except for a pet that shares its HP with its owner.
+The bars, the status text and the pet panels share one reveal timeline. A live
+turn never writes its final bars or pets before playback completes. Changes
+without a log line, such as passive regeneration, land with the final snapshot.
+Initial snapshots, recovery and skipped playback update everything immediately.
+
+### Pets during combat log playback
+
+The pet panels show the turn before until a word or a number tells a change.
+Snapshot `log_pets` has the same keys and offsets as `log_status`. Each cue names
+the viewer's `side`, the pet's `id` and an `op`:
+
+* `create` carries the whole row, exactly as a snapshot would, with the values the
+  pet came with.
+* `update` carries only the fields that differ from the row before it, with an
+  `event` for a hit or a heal, as for champions.
+* `remove` takes the row away. A fallen pet stays at 0 HP until its line says so.
+
+`pet_row()` in `effects.py` is the only place that decides what players may see of a
+pet, for snapshots and cues alike. Never send an effect object, a hidden charge, a
+Hunter's pet memory or a private SID. Playback belongs to the pet object and not to
+its ID, because the next Imp may get the ID of a fallen one. Values are summed in the
+order of the log and kept between 0 and the maximum only for the viewer.
+
+To add a pet, add its data to `pets.py`. An existing behavior, summon, attack, cost,
+heal, DoT or crowd control needs no code for its timing, in the engine or in the page.
+
+To log a change that no shared helper makes, put one of these on the word or number
+that tells it, right after the change, with the actual amount:
+
+| Change | Cue |
+| --- | --- |
+| A new pet, before anything else happens to it | `pet_called_cue(pet)` |
+| HP or a resource | `resource_cue(pet, hp=-dealt, event=damage_event(...))`, `resource_cue(pet, mp=-paid)` |
+| An effect that came or went | `status_cue(pet, effect_id)` |
+| A new form, or a refresh with new limits | `pet_changed_cue(pet, hp=gained)` |
+| A pet that dies, expires, is sent away or used up | `pet_gone_cue(pet)` |
+
+The shared damage, healing and cost helpers return their cue as `resource_cue`.
+Append that and don't make a second one. Only what has no line of its own may wait
+for the final snapshot: the refill of Mana or Energy at the end of a turn, and a
+status that runs out.
+
+In `duel.html`, `petPanels` holds what is on the page. `renderPetCue()` applies one cue
+and `settlePets()` brings both sides to the snapshot. They update rows in place by
+pet ID, so a bar keeps its effects and an open tooltip its row. A delayed callback
+looks its row up again, checks that it is still the same one and writes nothing
+after a later cue, a snapshot or a reset. `markClassEffects()` keeps pet cues apart
+from those of champions, so what a pet takes never plays on its owner's bar.
+
+A pet with `behavior_id: "links_owner_hp"` is the one paired change. One cue on the
+owner's HP carries `link` with the pet's `id`, `name`, `hp` before and after, and
+`hp_max`, right before the number of the log line. `playLink()` moves both bars through
+`duel-spirit-link.js`, and the log holds back the number until the HP lands. Without
+WebGL both bars move at once. Never add a pet cue for the same HP.
+
+`tests/regression/test_pet_playback.py` replays the cues of real turns for both viewers and
+fails when they don't lead from one snapshot to the next. It takes every template,
+behavior and ability from the game's data, new ones included. Add a scenario when a
+pet does something no other pet does. Then run `python tests/run_pet_playback.py`, open
+the printed URL in a browser and wait for PASS or FAIL in the title. It steps through
+real turns at 3 to 60 FPS and compares the page with the cues after every picture.
+`?only=testTimeline&part=1/4` runs a part of it. A new effect over the pet box needs a
+turn there and in `tests/run_class_effects.py`.
 
 Champion status transitions live in `static/js/duel-status.js`. Use the
 effect's `source_sid` for external applications (including a pet owner's
@@ -1106,13 +1169,6 @@ space. Its `edge()` brings the real fill to the new HP while the paint still
 covers it, and the paint then thins out through `settle()`, `cool()` or `melt()`.
 Paint that stays until the end leaves a line at the old HP.
 
-A pet that shares HP with its owner moves two bars with one cue: the owner's HP cue
-and heal event, plus `link` with the pet's `id`, `name`, `hp` before and after, and
-`hp_max`. It goes right before the number of the log line. `renderPets()` shows the old HP
-until then, also for a pet that the snapshot no longer has. `playLink()` then moves
-both bars through `duel-spirit-link.js`, and the log holds back the number until the
-HP lands. Without WebGL both bars move at once.
-
 The class effects over the champion boxes draw on `duel-fx-stage.js`, whose first
 comment explains its tools. `markClassEffects()` in `duel.html` reads a live log line,
 adds a cue with an `act()` where an effect begins, and lets the cue with the number land
@@ -1128,6 +1184,7 @@ An effect that lasts, Mindgames included, registers with `fxStage.keep()` and le
 `free()`, so it returns settled after a flipped card, a hidden tab or a scroll, and never after
 it has ended. Call `fxStage.moved()` after code that moves the boxes. The next picture then
 measures once. A lifted number stays in the text for screen readers, and its copy is hidden from them.
+The copy takes its font from the number again at every measure, so never set a size on it.
 Check all this with `python tests/run_class_effects.py` and open the printed URL in a browser,
 at phone and desktop widths.
 
@@ -1136,6 +1193,9 @@ plays its usual effects. Numbers and the status word stay readable, and one blow
 as one. The wind, the fire and the smoke go on while the card is flipped. The ice and the
 turned bar are on its front. They always move, also with reduced motion. Only the totem,
 Mindgames and Apocalypse draw from one champion to the other. Never do that in a new class effect.
+Mindgames does so only for damage that the other champion dealt. The event of damage that
+champions dealt to themselves has `self_hit`, so take the source from there and never from the
+`by` of the heal. Dragon Roar shakes the champion and the pet box each at their own first hit.
 
 `duel-bar-looks.js` paints what is in the bars, one shader for HP and one per
 resource. It only reads the width and class that the page sets on a `.bar-fill`,
