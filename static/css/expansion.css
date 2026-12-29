@@ -1,0 +1,6 @@
+/* The name of an expansion, on the homepage and on the What's new page. --xp-size is the largest letter size in pixels. */
+.xp-name { position: relative; display: flex; align-items: center; justify-content: center; min-height: 1em; }
+.xp-name > span { font: 900 clamp(2.2rem, 8vw, 5.4rem)/1 'Cinzel', Georgia, serif; color: #d9cfc0; text-transform: uppercase; text-shadow: 0 0 26px #a30a1c, 0 3px 6px #000; }
+.xp-name.drawn > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.xp-name > canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+.xp-name > img { display: block; width: min(100%, 880px); height: auto; }

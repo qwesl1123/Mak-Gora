@@ -26,6 +26,7 @@ KEY = hashlib.sha256(b"test only").hexdigest()
 ORIGIN = "https://arena.example"
 # Images the pages show that are not in the repository yet.
 MISSING_ART = {f"/static/art/{name}.webp" for name in ("duel", "mak-home-art", "home-pvp-card")}
+PAGES = ("/", "/whats-new", "/duel")
 
 
 def start(**overrides):
@@ -177,7 +178,7 @@ class AssetTests(unittest.TestCase):
     def test_pages_only_use_files_that_are_shipped(self):
         self.app.static_folder = str(APP.parent / "static")
         missing = set()
-        for page in ("/", "/duel"):
+        for page in PAGES:
             urls = set(re.findall(r"""/static/[^"')\s]+""", self.client.get(page).get_data(as_text=True)))
             self.assertTrue(urls, page)
             for url in urls:
@@ -186,14 +187,36 @@ class AssetTests(unittest.TestCase):
                         missing.add(url)
         self.assertEqual(missing - MISSING_ART, set())
 
+    def test_every_page_has_the_tab_icon(self):
+        for page in PAGES:
+            html = self.client.get(page).get_data(as_text=True)
+            for name in ("favicon.ico", "icon-192.png", "apple-touch-icon.png"):
+                self.assertEqual(html.count(f"/static/branding/{name}"), 1, (page, name))
+
+    def test_home_shows_the_logo_over_its_own_background(self):
+        html = self.client.get("/").get_data(as_text=True)
+        body = re.search(r"\n *body \{(.*?)\}", html, re.S)[1]
+        self.assertIn('url("/static/art/mak-home-art.webp")', body)
+        self.assertEqual(html.count("/static/art/"), 2)
+        self.assertRegex(html, r'<h1 class="hero-logo">\s*<img src="/static/branding/')
+        self.assertIn('href="/whats-new"', html)
+
+    def test_expansion_logos_are_shipped(self):
+        static = APP.parent / "static"
+        data = (static / "js/whats-new-data.js").read_text(encoding="utf-8")
+        logos = re.findall(r'picture: "/static/([^"]+)"', data)
+        self.assertTrue(logos)
+        for logo in logos:
+            self.assertTrue((static / logo).is_file(), logo)
+
     def test_pages_fit_the_width_of_a_phone(self):
         # Without this tag a phone ignores the phone layout and shrinks the desktop page.
-        for page in ("/", "/duel"):
+        for page in PAGES:
             html = self.client.get(page).get_data(as_text=True)
             self.assertRegex(html, r'<meta name="viewport" content="width=device-width, initial-scale=1\.0[",]')
 
     def test_pages_color_the_area_around_browser_toolbars(self):
-        for page in ("/", "/duel"):
+        for page in PAGES:
             html = self.client.get(page).get_data(as_text=True)
             color = re.search(r'<meta name="theme-color" content="(#[0-9a-f]{6})"', html)
             self.assertIsNotNone(color, page)
