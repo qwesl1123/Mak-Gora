@@ -201,7 +201,9 @@ void main(){
   function roar({ card, foe, pets = null }) {
     loose(foe);
     const mine = slot(card), [dx, dy] = way(foe, card), seed = Math.random(), bars = [...card.querySelectorAll(".bar-container")], top = numbers(bars);
-    const den = pets && pets.getBoundingClientRect().width > 40 && pets.getBoundingClientRect().height > 20 ? pets : null, clip = den?.closest(".pet-clip") || den, few = den ? [...den.querySelectorAll(".pet-hpbar, .pet-bars > *")].filter(bar => bar.querySelector(".bar-text")) : [];
+    // Pets that nobody can see right now don't keep the wave from the champion.
+    const there = el => { const r = el.getBoundingClientRect(); return el.isConnected && r.width > 40 && r.height > 20 && r.bottom > 0 && r.top < innerHeight && Boolean(el.querySelector(".pet-row")); };
+    const den = pets && there(pets) ? pets : null, clip = den?.closest(".pet-clip") || den, few = den ? [...den.querySelectorAll(".pet-hpbar, .pet-bars > *")].filter(bar => bar.querySelector(".bar-text")) : [];
     mine.wave?.stop();
     const edge = tight(card);
     let bits = null, thrown = 0;
@@ -245,6 +247,7 @@ void main(){
         cards: [den], secs: LONG - 0.1, z: 5, margin: 48,
         over() { few.forEach(stage.drop); if (clip) clip.style.translate = clip.style.scale = ""; },
         paint(s, t) {
+          if (!there(den)) return this.stop();
           const { shove, growl } = shake(t), c = s.box(den), u = s.unit(bars[0]), b = den.clientLeft;
           clip.style.translate = `${(dx * 7 * shove + growl * 4 * Math.sin(t * 97)).toFixed(2)}px ${(dy * 10 * shove + growl * 3.4 * Math.sin(t * 79 + 1)).toFixed(2)}px`;
           clip.style.scale = (1 - 0.06 * shove).toFixed(4);

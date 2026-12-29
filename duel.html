@@ -5100,7 +5100,18 @@
       };
 
       function renderChampionResources({ side, res, resource, event }, phase) {
+        championBars[side].res = res;
         renderRes(res, championBars[side], resource || { id: "mp", label: "Mana", color: "var(--mana-blue)" }, phase, event);
+      }
+
+      // For a gain that an effect carries to the resource bar: call this at the gain's cue, and the answer when it arrives.
+      // At a low frame rate the log can be further by then. So the gain only moves the resource, never health or shield, and
+      // does nothing once a later cue or a snapshot has rendered this champion.
+      function resourceInFlight({ side, res, resource }) {
+        const bars = championBars[side], { res: then } = bars, { id } = resource;
+        return () => {
+          if (bars.res === then) renderRes({ ...then, [id]: res[id], [id + "_max"]: res[id + "_max"] }, bars, resource, "cue");
+        };
       }
 
       function renderRes(res, elements, resource, phase, event) {
@@ -5381,6 +5392,7 @@
         updatePetPanel(friendlyPetClip, friendlyPetCount, renderPetList(friendlyPets, petsOf("you")));
         updatePetPanel(enemyPetClip, enemyPetCount, renderPetList(enemyPets, petsOf("enemy")));
         alignPetPanels();
+        window.fxStage?.moved();
       }
 
       // One movement for the whole exchange. What the pet gains, its owner gives, and the reverse.
@@ -5454,7 +5466,7 @@
             hit.act = () => { run?.burst(i); show(run && hit.event.source !== "apocalypse" ? { ...hit, event: { ...hit.event, by: "burst" } } : hit); };
             // The Runic Power of each hit arrives with its stream, unless the bar has moved on.
             const gain = cues.find(cue => cue.end === hit.end && cue.side === owner && !cue.event);
-            if (gain) gain.act = () => { if (run) run.pour(i, () => show(gain), gain.res.runic_power / gain.res.runic_power_max); else show(gain); };
+            if (gain) gain.act = () => { if (run) run.pour(i, resourceInFlight(gain)); else show(gain); };
           });
         }
         // The spells that stay for turns. The effect panel that comes with a line's status cue says who has them now,
@@ -5490,9 +5502,10 @@
         const roared = castOf("Dragon Roar"), torn = /^Dragon Roar applies bleed on [A-Z][a-z]+(?: [A-Z][a-z]+)?(\(you\))?\.$/.exec(text);
         if (roared && window.dragonRoar) {
           const card = cardOf(struck), foe = cardOf(otherSide(struck)), hit = (ranges || []).find(range => range[1] > roared);
-          const clip = struck === "you" ? friendlyPetClip : enemyPetClip, pets = clip.classList.contains("has-pets") ? clip.querySelector(".pet-panel-inner") : null;
+          // The page draws this turn's pets after it has read the log, so the roar looks for them when it lands.
+          const clip = struck === "you" ? friendlyPetClip : enemyPetClip, pets = () => (clip.classList.contains("has-pets") ? clip.querySelector(".pet-panel-inner") : null);
           added.push({ end: roared, act() { dragonRoar.breathe({ card: foe, foe: card }); } });
-          added.push(hit ? { end: hit[1], act() { dragonRoar.roar({ card, foe, pets }); } } : { end: Array.from(text).length, act() { dragonRoar.loose(foe); } });
+          added.push(hit ? { end: hit[1], act() { dragonRoar.roar({ card, foe, pets: pets() }); } } : { end: Array.from(text).length, act() { dragonRoar.loose(foe); } });
         }
         if (torn && window.dragonRoar) {
           const side = torn[1] ? "you" : "enemy";

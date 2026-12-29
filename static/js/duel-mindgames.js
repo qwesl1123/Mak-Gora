@@ -161,18 +161,25 @@ void main(){
   const inside = share => clamp(share, 0.015, 0.985);
   const share = bar => clamp((parseFloat(bar.querySelector(".bar-fill:not(.absorb)").style.width) || 0) / 100);
   // ---- the bar inside out ------------------------------------------------------------------
-  const worn = new Map(); // by bar
+  // By bar, for as long as the champion is Mindgamed and until the bar has turned back. A card that shows its back, a
+  // hidden tab or a scrolled page only ends the drawing, and stage.keep() brings it back as it was, without the strands.
+  const worn = new Map();
   const CAST = { reach: 0.3, fold: 0.26, done: 0.98, loose: 1.02, end: 1.4 }, BACK = 0.62;
   function wear({ bar, card, from, fromCard, now }) {
-    const have = worn.get(bar);
-    if (have) { have.back = null; return; }
+    let w = worn.get(bar);
+    if (!w) worn.set(bar, (w = { bar, card, act: null, back: null, busy: 0 }));
+    w.back = null;
+    stage.keep("mind " + card.id, card, late => (w.act?.alive ? w.act : start(w, late ? {} : { from, fromCard }, late)), now);
+  }
+  function start(w, { from, fromCard }, now) {
+    const { bar, card } = w;
     if (from && !stage.tools.seen(from)) from = null; // the bar turns also when the Priest's card shows its back
-    const w = { bar, level: share(bar), back: null, dim: 1, busy: 0 };
+    Object.assign(w, { level: share(bar), dim: 1 });
     const act = stage.add({
       cards: from ? [card, fromCard] : [card], secs: Infinity, z: 0,
-      over() { worn.delete(bar); stage.drop(bar); bar.classList.remove("mind-turned"); },
+      over() { w.act = null; if (w.back !== null) worn.delete(bar); stage.drop(bar); bar.classList.remove("mind-turned"); },
       paint(s, t, dt) {
-        if (!s.seen(bar)) return void (w.back !== null && act.stop());
+        if (!s.seen(bar)) return void (w.back !== null && this.stop());
         const b = s.box(bar), u = s.unit(bar), W = b.w / u, cast = now ? 9 : t;
         w.level += (share(bar) - w.level) * (1 - Math.exp(-dt * 15));
         // Another effect on this bar shows through the lining.
@@ -188,7 +195,7 @@ void main(){
           passed = 1 - ease(seg(w.back, 0, BACK));
           fold = mix(W + ROLL * 1.6, -ROLL * 1.6, passed);
           glow = 0.34 * passed + 0.5 * Math.sin(Math.PI * seg(w.back, 0, BACK));
-          if (w.back > BACK + 0.05) return act.stop();
+          if (w.back > BACK + 0.05) return this.stop();
         }
         w.fold = fold;
         const point = [b.x + clamp(fold, 0, W) * u, b.y + b.h / 2];
@@ -210,13 +217,16 @@ void main(){
         }, data, count);
       },
     });
-    if (!act) return;
-    w.act = act; worn.set(bar, w); stage.lift(bar); bar.classList.add("mind-turned");
+    if (!act) return null;
+    w.act = act; stage.lift(bar); bar.classList.add("mind-turned");
+    return act;
   }
   function bare(bar, now) {
     const w = worn.get(bar);
     if (!w) return;
-    if (now) w.act.stop(); else w.back ??= 0;
+    stage.free("mind " + w.card.id);
+    w.back ??= 0;
+    if (!w.act) worn.delete(bar); else if (now) w.act.stop();
   }
 
   // ---- their hit heals ---------------------------------------------------------------------
@@ -260,10 +270,11 @@ void main(){
   function twist({ bar, card, amount, hp, max }) {
     let landed = null, bits = null;
     const w = worn.get(bar), done = {}, once = (name, does) => { if (!done[name]) { done[name] = true; does(); } };
-    if (w) w.busy++; else stage.lift(bar);
+    if (w) w.busy++;
+    stage.lift(bar);
     const act = stage.add({
       cards: [card], secs: 6, z: 1,
-      over() { if (w) w.busy--; else stage.drop(bar); },
+      over() { if (w) w.busy--; stage.drop(bar); },
       paint(s, t, dt) {
         if (!s.seen(bar)) return act.stop();
         const b = s.box(bar), u = s.unit(bar), W = b.w / u; bits ||= stage.swarm(u);
@@ -295,7 +306,7 @@ void main(){
         bits.fly(dt);
       },
     });
-    if (!act) { if (w) w.busy--; else stage.drop(bar); return null; }
+    if (!act) { if (w) w.busy--; stage.drop(bar); return null; }
     return { land() { landed ??= 0.0001; }, stop: act.stop };
   }
   const SHADE = HEAD + `

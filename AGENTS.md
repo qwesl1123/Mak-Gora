@@ -1121,6 +1121,16 @@ Stealth on the box for as long as the panel or the snapshot names them. They dep
 wording, so when you reword one of those lines, change the page with it.
 `tests/regression/test_class_effects.py` fails when the two no longer agree.
 
+A gain that an effect carries to a bar, like Apocalypse's Runic Power, lands through
+`resourceInFlight()`. It moves only that resource, and nothing once a later cue or snapshot
+has rendered the champion. Never render a cue's whole `res` from a delayed callback.
+An effect that lasts, Mindgames included, registers with `fxStage.keep()` and leaves with
+`free()`, so it returns settled after a flipped card, a hidden tab or a scroll, and never after
+it has ended. Call `fxStage.moved()` after code that moves the boxes. The next picture then
+measures once. A lifted number stays in the text for screen readers, and its copy is hidden from them.
+Check all this with `python tests/run_class_effects.py` and open the printed URL in a browser,
+at phone and desktop widths.
+
 Every one of them is presentation only. Without WebGL or with a file missing, the page
 plays its usual effects. Numbers and the status word stay readable, and one blow or heal reads
 as one. The wind, the fire and the smoke go on while the card is flipped. The ice and the

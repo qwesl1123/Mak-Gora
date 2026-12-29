@@ -20,7 +20,7 @@
 // paint draws with the tools in `s`: programs, ribbons along a curve, boxes and sparks. The canvas
 // is there only while something plays, and covers no more than the two cards. Everything is
 // measured in CSS pixels from its corner. s.unit(bar) is one pixel of the desktop bar, so an effect
-// scales with the bars.
+// scales with the bars. When the page moves the cards, it calls fxStage.moved(), and the canvas goes along with the next picture.
 //
 // The canvas lies over the numbers of the bars. lift(bar) puts a copy of the number on top, which
 // follows the real one, so that every number stays readable. drop() takes it away.
@@ -29,7 +29,7 @@
   const canvas = document.createElement("canvas"), layer = document.createElement("div");
   canvas.className = "fx-stage"; layer.className = "fx-numbers";
   canvas.setAttribute("aria-hidden", "true"); layer.setAttribute("aria-hidden", "true");
-  let gl = null, lost = false, buffer = null, noise = null, frame = 0, last = 0, area = null;
+  let gl = null, lost = false, buffer = null, noise = null, frame = 0, last = 0, area = null, stale = false;
   const acts = new Set(), programs = new Map(), lifted = new Map(), clock = { t: 0 };
 
   const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -143,8 +143,14 @@ void main(){
   canvas.addEventListener("webglcontextlost", event => { event.preventDefault(); lost = true; gl = null; programs.clear(); stop(); });
   canvas.addEventListener("webglcontextrestored", () => { lost = false; again(); });
 
+  // Many things can move the boxes in one go. The next picture measures them once.
+  const moved = () => { stale = true; };
+  // What moves them without a word from the page: a box, a pet panel or the header that grows, or a scroll bar that comes.
+  const sizes = window.ResizeObserver && new ResizeObserver(moved);
   function measure() {
-    const rects = [...new Set([...acts].flatMap(act => act.cards))].map(el => el.getBoundingClientRect());
+    stale = false;
+    const rects = [...new Set([...acts].flatMap(act => act.cards))].map(el => el.getBoundingClientRect()).filter(r => r.width);
+    if (!rects.length) return;
     const MARGIN = Math.max(34, ...[...acts].map(act => act.margin || 0));
     for (const pose of tilts.values()) pose.level.clear();
     const wide = document.documentElement.clientWidth, dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -153,8 +159,11 @@ void main(){
     area = { x: x0 + window.scrollX, y: y0 + window.scrollY, w: x1 - x0, h: y1 - y0, dpr };
     Object.assign(canvas.style, { left: area.x + "px", top: area.y + "px", width: area.w + "px", height: area.h + "px" });
     Object.assign(layer.style, { left: area.x + "px", top: area.y + "px" });
-    canvas.width = Math.round(area.w * dpr); canvas.height = Math.round(area.h * dpr);
-    if (!canvas.isConnected) document.body.append(canvas, layer);
+    // Only a new size costs a new canvas.
+    for (const [side, size] of [["width", Math.round(area.w * dpr)], ["height", Math.round(area.h * dpr)]]) if (canvas[side] !== size) canvas[side] = size;
+    if (canvas.isConnected) return;
+    document.body.append(canvas, layer);
+    for (const el of document.querySelectorAll("body, .main-grid, .champion-flipper, .pet-clip")) sizes?.observe(el);
   }
 
   // ---- numbers on top ----------------------------------------------------------------------
@@ -254,18 +263,20 @@ void main(){
     if (acts.size) return;
     cancelAnimationFrame(frame); frame = 0;
     for (const bar of [...lifted.keys()]) { lifted.get(bar).uses = 1; drop(bar); }
-    canvas.remove(); layer.remove();
+    canvas.remove(); layer.remove(); sizes?.disconnect();
     canvas.width = canvas.height = 1; // Give the memory back.
   }
   function stop() { for (const act of [...acts]) end(act); }
   function tick(now) {
     frame = requestAnimationFrame(tick);
-    if (now - last < 31 && [...acts].every(act => act.calm)) return;
+    if (now - last < 31 && !stale && [...acts].every(act => act.calm)) return;
     const dt = clamp(now - last, 0, 50) / 1000;
     last = now; clock.t += dt;
     for (const act of acts) act.t += dt;
     for (const act of [...acts]) if (act.t >= act.secs) end(act);
-    if (acts.size) show(dt);
+    if (!acts.size) return;
+    if (stale) measure();
+    show(dt);
   }
   function show(dt) {
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -311,7 +322,7 @@ void main(){
   document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); else again(); });
   window.addEventListener("pagehide", stop);
   window.addEventListener("pageshow", again);
-  window.addEventListener("resize", () => { if (acts.size) measure(); });
+  window.addEventListener("resize", moved);
 
   // ---- drawing -----------------------------------------------------------------------------
   function draw({ p, at, attributes }, values, data, count, mode = "strip") {
@@ -552,7 +563,7 @@ void main(){
   }
 
   window.fxStage = {
-    add, stop, lift, drop, swarm, tools, tilt, keep, free,
+    add, stop, lift, drop, swarm, tools, tilt, keep, free, moved,
     get playing() { return acts.size > 0; },
     // Something plays that will end by itself.
     get busy() { return [...acts].some(act => ![...kept.values()].some(one => one.act === act)); },
