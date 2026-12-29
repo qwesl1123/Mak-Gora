@@ -1018,6 +1018,24 @@ def scenario_stealth_can_not_be_dispelled() -> bool:
     return True
 
 
+def scenario_casting_a_form_breaks_prowl() -> bool:
+    for form in ("cat", "bear", "moonkin", "tree"):
+        match = make_match("druid", "warrior", seed=123)
+        druid, _enemy = _player_states(match)
+        effects.apply_form(druid, "cat_form")
+        submit_turn(match, "prowl", _DEF_PASS)
+        assert _has_effect(druid, "stealth"), form
+        submit_turn(match, form, _DEF_PASS)
+        assert not _has_effect(druid, "stealth"), f"{form} should break Prowl"
+
+    html = _detect_duel_html_path().read_text(encoding="utf-8")
+    prowl = html.split("<h4>Prowl</h4>")[1].split("</div>")[0]
+    rule = html.split("<strong>Stealth:</strong>")[1].split("</p>")[0]
+    assert "Casting any form, Cat Form included, breaks it." in prowl
+    assert "casting any Druid form, Cat Form included" in rule
+    return True
+
+
 def scenario_stealth_damage_threshold_boundary() -> bool:
     # Exactly 5 HP in one turn is safe, 6 is not, and damage a shield takes doesn't count.
     for ticks, absorb, stays in (((5,), 0, True), ((3, 2), 0, True), ((6,), 0, False), ((3, 3), 0, False), ((8,), 3, True)):
