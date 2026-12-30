@@ -24,8 +24,8 @@ from .engine.effects import (
     get_cant_act_reason,
     has_effect,
     is_stealthed,
+    pet_row,
 )
-from .content.pets import PETS
 from .content.classes import CLASSES, class_display_name, normalize_class_id
 from .content.items import ITEMS
 from .content.abilities import ABILITIES
@@ -323,8 +323,8 @@ def _combat_log_payload(match, viewer_sid, *, after=None):
     start = max(retained_start, latest - SNAPSHOT_LOG_ENTRY_LIMIT + 1 if after is None else after + 1)
     lines = []
     damage_ranges = {}
-    # Champion updates by row, separate because status and bars change independently.
-    cue_ranges = {"log_status": {}, "log_resources": {}}
+    # Updates by row, separate because status, bars and pets change independently.
+    cue_ranges = {"log_status": {}, "log_resources": {}, "log_pets": {}}
     for line in log[start - retained_start:]:
         index = len(lines)
         cues = log.status_cues.get(start + index) if after is None else None
@@ -549,77 +549,9 @@ def snapshot_for(match, viewer_sid):
             }
         return build_effect_panel_payload(ps)
 
-    def pet_statuses_for(pet):
-        statuses = []
-        template = PETS.get(pet.template_id, {})
-        display = template.get("display", {}) if isinstance(template, dict) else {}
-        if display.get("war_council") and display.get("label"):
-            statuses.append({
-                "label": display.get("label"),
-                "color": display.get("color"),
-                "priority": int(display.get("priority", 0) or 0),
-            })
-        for effect in pet.effects or []:
-            effect_id = effect.get("id")
-            if not effect_id:
-                continue
-            effect_display = (effect_template(effect_id) or {}).get("display", {})
-            if effect_display.get("war_council") and effect_display.get("label"):
-                statuses.append({
-                    "label": effect_display.get("label"),
-                    "color": effect_display.get("color"),
-                    "priority": int(effect_display.get("priority", 0) or 0),
-                })
-        return statuses
-
-    def pet_primary_resource_for(pet):
-        template = PETS.get(getattr(pet, "template_id", ""), {})
-        template_resources = template.get("resources", {}) if isinstance(template, dict) else {}
-        resource_order = ("mp", "energy", "rage")
-        labels = {"mp": "Mana", "energy": "Energy", "rage": "Rage"}
-        colors = {"mp": "var(--mana-blue)", "energy": "var(--energy-yellow)", "rage": "var(--rage-red)"}
-
-        for resource_id in resource_order:
-            template_value = template_resources.get(resource_id, 0) if isinstance(template_resources, dict) else 0
-            max_key = f"{resource_id}_max"
-            max_value = int(getattr(pet, max_key, 0) or 0)
-            if int(template_value or 0) > 0 or max_value > 0:
-                if max_value <= 0:
-                    continue
-                return {
-                    "id": resource_id,
-                    "label": labels[resource_id],
-                    "color": colors[resource_id],
-                    "value": int(getattr(pet, resource_id, 0) or 0),
-                    "max": max_value,
-                }
-        return None
-
     def pets_for(sid):
         ps = match.state.get(sid)
-        if not ps:
-            return []
-        packed = []
-        for pet_id in sorted((ps.pets or {}).keys()):
-            pet = ps.pets[pet_id]
-            primary_resource = pet_primary_resource_for(pet)
-            packed.append({
-                "id": pet.id,
-                "name": pet.name,
-                "hp": int(pet.hp),
-                "hp_max": int(pet.hp_max),
-                "mp": int(getattr(pet, "mp", 0) or 0),
-                "mp_max": int(getattr(pet, "mp_max", 0) or 0),
-                "energy": int(getattr(pet, "energy", 0) or 0),
-                "energy_max": int(getattr(pet, "energy_max", 0) or 0),
-                "rage": int(getattr(pet, "rage", 0) or 0),
-                "rage_max": int(getattr(pet, "rage_max", 0) or 0),
-                "stats": {k: int(v or 0) for k, v in sorted((getattr(pet, "stats", {}) or {}).items())},
-                "entity_type": pet.entity_type,
-                "statuses": pet_statuses_for(pet),
-                "primary_resource": primary_resource,
-            })
-        return packed
+        return [pet_row(ps.pets[pet_id]) for pet_id in sorted(ps.pets or {})] if ps else []
 
     def primary_resource_for(sid):
         return _primary_resource(visible_class_id(sid), form_for(sid))

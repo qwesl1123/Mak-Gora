@@ -1,23 +1,17 @@
 """Run python tests/run_class_effects.py and open the printed URL in a browser."""
-import json
-from pathlib import Path
-import re
-from tempfile import NamedTemporaryFile
-
-from duel_template import render_duel
+from duel_template import write_page
 from harness import SOCKETS, effects, make_match, submit_turn
-from path_discovery import duel_static_directory
 
 
 PASS = "pass_turn"
 
 
-def play(room, first, second, *turns, start=1, setup=None, seed=123):
-    """Both seats' snapshots, from the one before turn `start` on. Every hit lands, and none is critical."""
-    match = make_match(first, second, seed=seed)
+def play(room, first, second, *turns, start=1, setup=None, seed=123, items=(None, None), natural=False):
+    """Both seats' snapshots, from the one before turn `start` on. Every hit lands and none is critical, unless `natural`."""
+    match = make_match(first, second, *items, seed=seed)
     match.room_id = room
     players = [match.state[sid] for sid in match.players]
-    for player in players:
+    for player in () if natural else players:
         player.stats.update(acc=300, crit=0, eva=0)
         player.res.hp, player.res.hp_max = 400, 500
         player.res.rage = min(100, player.res.rage_max)
@@ -54,21 +48,40 @@ def pets_have(hp):
     return setup
 
 
+def pets_of_first(first, _):
+    for pet in first.pets.values():
+        pet.hp = 9
+
+
+def two_are_weak(_, second):
+    for pet, hp in zip(second.pets.values(), (1, 1, 60)):
+        pet.hp, pet.hp_max = hp, 60
+
+
 if __name__ == "__main__":
-    static = duel_static_directory()
-    html = re.sub(r'<link\b[^>]*>|<script src=[^>]*></script>', "", render_duel())
     diseases = ("howling_blast", PASS), ("blood_boil", PASS)
     apocalypse = ("apocalypse", "fireball"), ("runic_strike", "fireball")
+    curse = ("basic_attack", "basic_attack"), (PASS, PASS), (PASS, PASS), (PASS, PASS), ("mindgames", PASS)
     # Each entry has the first and the second player's view.
     data = {
         "apocalypse": {
             "two diseases": play("two", "death_knight", "mage", *diseases, *apocalypse, start=3, setup=wounded(12)),
+            # Nobody is changed here. The Fireball leaves the Death Knight at 105 of 110 HP, and there it has to stay.
+            "an ordinary duel": play("plain", "death_knight", "mage", *diseases, *apocalypse, start=3, natural=True),
             "three diseases": play("three", "death_knight", "mage", ("raise_dead", PASS), ("empower_rune_weapon", PASS),
                                    *diseases, *apocalypse, start=5, setup=wounded(2), seed=4),
         },
         "mindgames": {
             "a hit": play("hit", "priest", "paladin", ("mindgames", "crusader_strike"), (PASS, PASS)),
             "a heal": play("heal", "priest", "paladin", ("mindgames", "holy_light"), (PASS, PASS)),
+        },
+        # Mindgames on a Warrior whose item hits everybody, the Warrior included. Then on damage that reaches a pet too.
+        "origin": {
+            "Shadowmourne": play("axe", "priest", "warrior", *curse, start=5, items=(None, {"weapon": "shadowmourne"})),
+            "Vial of Shadows": play("vial", "priest", "warrior", *curse, start=5, items=(None, {"trinket": "vial_of_shadows"})),
+            "a hit": play("one", "priest", "paladin", ("mindgames", "crusader_strike")),
+            "a hit on a pet too": play("both", "priest", "hunter", ("shadowfiend", PASS), ("mindgames", "multi_shot"), start=2, setup=pets_of_first),
+            "a healed pet": play("command", "priest", "hunter", (PASS, "call_boar"), ("mindgames", "kill_command"), start=2, seed=5),
         },
         "roar": {
             "a new pet": play("new", "warrior", "hunter", ("dragon_roar", "call_boar")),
@@ -77,6 +90,12 @@ if __name__ == "__main__":
                                 ("dragon_roar", "summon_imp"), start=3, setup=pets_have(60)),
             "a dying pet": play("dying", "warrior", "hunter", (PASS, "call_boar"), ("dragon_roar", PASS), start=2, setup=pets_have(1)),
             "no pet": play("none", "warrior", "mage", ("dragon_roar", PASS)),
+            "only a pet": play("only", "warrior", "hunter", (PASS, "call_boar"), ("dragon_roar", "disengage"), (PASS, PASS), start=2),
+            "nobody": play("nobody", "warrior", "hunter", ("dragon_roar", "disengage")),
+            "a pet for another": play("swap", "warrior", "hunter", (PASS, "call_boar"), ("dragon_roar", "call_saber"), start=2),
+            "a dismissed pet": play("gone", "warrior", "hunter", (PASS, "call_boar"), (PASS, "call_saber"), start=2),
+            "two dying pets and a third": play("few", "warrior", "warlock", *[(PASS, "summon_imp")] * 3, ("dragon_roar", PASS), start=4, setup=two_are_weak),
+            "twice": play("twice", "warrior", "hunter", (PASS, "call_boar"), ("dragon_roar", PASS), ("dragon_roar", PASS), start=2, setup=pets_have(90)),
         },
         "lasting": {
             "Stealth": play("stealth", "rogue", "hunter", (PASS, "call_boar"), (PASS, "call_saber")),
@@ -85,11 +104,4 @@ if __name__ == "__main__":
             "Cyclone": play("cyclone", "hunter", "druid", (PASS, "moonkin"), (PASS, "cyclone"), (PASS, PASS), start=3),
         },
     }
-    fixture = Path(__file__).with_name("class_effects.js").read_text(encoding="utf-8")
-    html = html.replace("<script>", f"<script>const fixture = {json.dumps(data)};\n{fixture}</script><script>", 1)
-    css = (static / "css/duel-mobile.css").read_text(encoding="utf-8")
-    js = (static / "js/duel-mobile.js").read_text(encoding="utf-8")
-    html = html.replace("</head>", f"<style>{css}</style></head>").replace("</body>", f"<script>{js}</script></body>")
-    with NamedTemporaryFile("w", encoding="utf-8", suffix=".html", delete=False) as page:
-        page.write(html)
-    print(Path(page.name).as_uri())
+    print(write_page(data, "page_clock.js", "class_effects.js"))

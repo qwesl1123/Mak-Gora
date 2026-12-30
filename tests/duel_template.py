@@ -1,5 +1,8 @@
 """Render the production duel blueprint for the standalone browser fixtures."""
+import json
 from pathlib import Path
+import re
+from tempfile import NamedTemporaryFile
 
 from flask import Flask
 
@@ -29,3 +32,18 @@ def render_duel():
         "duel-cyclone.js", "duel-wildfire.js", "duel-poison.js", "duel-stealth.js", "duel-dragon-roar.js",
         "duel-shadowmourne.js", "duel-playback.js"))
     return html.replace("</head>", f'<style>{css}</style><script type="text/javascript">{js}</script></head>')
+
+
+def write_page(data, *scripts):
+    """Write the real page with `data` as `fixture` and the test scripts before its own code. Returns its URL."""
+    static = duel_static_directory()
+    html = re.sub(r'<link\b[^>]*>|<script src=[^>]*></script>', "", render_duel())
+    code = "\n".join(Path(__file__).with_name(name).read_text(encoding="utf-8") for name in scripts)
+    html = html.replace("<script>", f"<script>const fixture = {json.dumps(data)};\n{code}</script><script>", 1)
+    for name in ("duel-mobile", "duel-input"):
+        css = (static / "css" / f"{name}.css").read_text(encoding="utf-8")
+        js = (static / "js" / f"{name}.js").read_text(encoding="utf-8")
+        html = html.replace("</head>", f"<style>{css}</style></head>").replace("</body>", f"<script>{js}</script></body>")
+    with NamedTemporaryFile("w", encoding="utf-8", suffix=".html", delete=False) as page:
+        page.write(html)
+    return Path(page.name).as_uri()

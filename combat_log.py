@@ -64,6 +64,24 @@ _STATUS_MARK = re.compile(r"\ue004(\d+)\ue005")
 status_changes = ContextVar("status_changes", default=None)
 
 
+def without_marks(text: str) -> str:
+    """The text a player will read. Ask this, and never the marked text, how a sentence ends."""
+    return _STATUS_MARK.sub("", text)
+
+
+def _join_pet_update(row, offset, sid, view):
+    """Add an update to the one the same pet already has at this number. Two hits in one number read as one."""
+    same = [each[3] for each in row if each[:3] == (offset, sid, "log_pets") and each[3]["id"] == view["id"]]
+    if view["op"] != "update" or not same or same[-1]["op"] != "update":
+        return False
+    shown = same[-1]
+    shown["changes"].update(view["changes"])
+    if event := view.get("event"):
+        critical = event.get("critical") or shown.get("event", {}).get("critical")
+        shown["event"] = {**shown.get("event", event), **({"critical": True} if critical else {})}
+    return True
+
+
 def sequence_status_changes(line, sequence, cues):
     """Detach marks before storage and apply them in presentation order."""
     if "\ue004" not in line or status_changes.get() is None:
@@ -77,6 +95,8 @@ def sequence_status_changes(line, sequence, cues):
         removed += len(mark[0])
         for sid, kind, view in changes.reveal(int(mark[1])):
             row = cues.setdefault(sequence, [])
+            if kind == "log_pets" and _join_pet_update(row, offset, sid, view):
+                continue
             # Shield layers and HP changed by one packet reveal as one update,
             # which keeps the packet's event.
             if row and kind == "log_resources" and row[-1][:3] == (offset, sid, kind):

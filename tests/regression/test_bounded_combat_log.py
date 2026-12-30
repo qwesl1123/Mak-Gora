@@ -507,8 +507,10 @@ def scenario_proc_reminders_before_actions_and_damage() -> bool:
         hunter.hunter_pet_memory["barrens_boar"] = {"hp": 30, "rage": 10}
         submit_turn(match, *actions)
         assert match.log[1] == f"{participant_ref(mage.sid)} Has HOT STREAK!"
-        assert "Barrens Boar braces" in match.log[2]
-        assert any("intercepts Fire Blast" in line for line in match.log[3:])
+        # The Boar cannot guard before it is called, whoever is player 1.
+        call, brace, blast, intercept = match.log[2:6]
+        assert "cast Call Barrens Boar. calls for Barrens Boar." in call and "Barrens Boar braces" in brace, match.log
+        assert "cast Fire Blast." in blast and "intercepts Fire Blast" in intercept, match.log
     return True
 
 

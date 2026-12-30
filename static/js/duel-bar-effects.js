@@ -57,16 +57,17 @@
     return special[kind]?.[source]?.[pick] ?? { damage, healing }[kind]?.[by]?.[pick];
   }
 
-  // Runs after the page rendered a champion's bars. `now` holds the shares they show, from
-  // 0 to 1, and the cue's event. Only a cue of the playing log has an effect. A cost paid in
-  // HP has no event, so like every other quiet change it only slides the bar.
+  // Runs after the page rendered the bars of a champion or a pet. `now` holds the shares they
+  // show, from 0 to 1, and the cue's event. Only a cue of the playing log has an effect. A cost
+  // paid in HP has no event, so like every other quiet change it only slides the bar. A pet may
+  // have no resource bar.
   window.renderBarEffects = (bars, now, phase) => {
     const { hpContainer, shown } = bars,
-      powerContainer = bars.primaryBar.parentElement;
+      powerContainer = bars.primaryBar?.parentElement;
     bars.shown = now;
     if (phase === "instant" || !now) {
       barFx.stop(hpContainer);
-      barFx.stop(powerContainer);
+      if (powerContainer) barFx.stop(powerContainer);
     }
     if (!now || !shown) return;
     const { hp, absorb, power, resource: id, event } = now;
@@ -76,7 +77,7 @@
         barFx.play(hpContainer, effectFor(event), values);
       } else barFx.slide(hpContainer, values);
     }
-    if (power !== shown.power) {
+    if (powerContainer && power !== shown.power) {
       const values = { from: shown.power, to: power };
       if (phase === "cue" && id === shown.resource) {
         barFx.play(powerContainer, power < shown.power ? resource.spend : resource.gain, values);

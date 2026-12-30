@@ -1385,7 +1385,7 @@ async function testSpiritLink() {
     check(totem() === (pet && pet.hp + " / " + pet.hp_max), label + " totem " + totem());
     check(!document.querySelector(".spirit-link, .link-bar, .link-even"), label + " left something behind");
   }
-  const [initial, gives, last] = fixture.linkTurns;
+  const [[initial, gives], [wounded, last]] = fixture.linkTurns;
   function begin() {
     receive("duel_role", "P1", "link");
     receive("duel_snapshot", initial);
@@ -1395,7 +1395,9 @@ async function testSpiritLink() {
   window.setTimeout = (run, ms, ...args) => real(run, spiritLink.playing ? ms : ms / 20, ...args);
   try {
     begin();
-    for (const turn of [gives, last]) {
+    for (const [before, turn] of fixture.linkTurns) {
+      receive("duel_snapshot", before);
+      final(before, "before turn " + turn.turn);
       const { hp, hp_max } = Object.values(turn.log_resources).flat().find(cue => cue.event?.link).event.link;
       receive("duel_snapshot", turn);
       receive("duel_snapshot", turn); // Duplicates must not reveal the result.
@@ -1415,7 +1417,10 @@ async function testSpiritLink() {
       receive("duel_snapshot", gives);
       await until(() => line().includes("transfers"), "no second transfer line");
       if (turn === gives) window.dispatchEvent(new Event("pagehide"));
-      else receive("duel_snapshot", last);
+      else {
+        receive("duel_snapshot", last);
+        check(totem() === wounded.you_pets[0].hp + " / " + wounded.you_pets[0].hp_max, "the next turn begins with the totem at " + totem());
+      }
       await until(settled, "the turn does not end");
       final(turn, "cut short at turn " + turn.turn);
     }

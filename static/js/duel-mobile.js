@@ -75,6 +75,8 @@
     const observer = new MutationObserver(changes => {
       if (!target.isConnected || target.closest(".card-inner.is-animating") ||
           changes.some(change => change.target === target)) dismiss();
+      // A pet that comes or goes moves the rows below it.
+      else if (target.closest(".pet-row") && Math.abs(target.getBoundingClientRect().top - targetTop) >= 1) position();
     });
 
     function position() {

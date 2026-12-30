@@ -2,7 +2,7 @@
 .fx-stage { position: absolute; z-index: 30; max-width: none; pointer-events: none; }
 
 /* A copy of a bar's number, over the canvas. The real one is invisible meanwhile, but still there for screen readers. */
-.fx-numbers { position: absolute; z-index: 31; width: 0; height: 0; pointer-events: none; }
+.fx-numbers { position: absolute; z-index: 31; overflow: hidden; pointer-events: none; }
 .fx-numbers > div { position: absolute; }
 .fx-numbers .bar-text {
   transition: none;
