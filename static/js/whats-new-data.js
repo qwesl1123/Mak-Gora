@@ -152,6 +152,7 @@ window.WHATS_NEW = [
         ],
         lines: [
           "Totems are immune to crowd control.",
+          "Typhoon now makes all new hostile casts miss, Twin Blades can strike again only on single-target Physical hits, and we fixed healing, damage credit against pets, empowered casts and Frenzied Regeneration at zero Rage.",
           "Mass Dispel no longer removes Stealth.",
           "Rogues get Venom Flask, a poison for every enemy in range, and Crimson Vial, which heals 30% of max HP over 4 turns.",
           "Vanish now grants Shot in the Dark: the next Cheap Shot stuns for 2 turns.",
