@@ -123,7 +123,7 @@ window.WHATS_NEW = [
             ["Turn 4", 40, "26"],
             ["Turn 5", 50, "28"],
           ],
-          after: ["Chaos Bane", "At the end of turn 5, Shadow damage worth 60% of your Attack hits every champion, pet and summon. That includes you."],
+          after: ["Chaos Bane", "At the end of turn 5, Shadow damage worth 60% of your Attack hits the enemy champion and all their pets and summons. It no longer harms you or your own pets."],
         },
       },
       {

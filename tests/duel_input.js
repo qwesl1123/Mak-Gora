@@ -837,7 +837,8 @@ function testResourcePlayback(timers) {
       if (timers.values().next().value === 850) break;
     }
     const total = Object.values(turn.log_resources).flat();
-    check(applied === total.length && total.length > 1, name + " missed a cue " + applied + "/" + total.length);
+    // Chaos Bane hits only the enemy champion, so it is the one turn with a single change.
+    check(applied === total.length && total.length > (name === "shadowmourne" ? 0 : 1), name + " missed a cue " + applied + "/" + total.length);
     total.forEach(cue => delete cue.shown);
     final(turn, name + " boundary");
     if (name === "shadowmourne") {
@@ -886,7 +887,7 @@ function testResourcePlayback(timers) {
       form: "enemy power spend,HP smolder,power gain",
       victory: "enemy HP flinch,power gain,HP transfusion",
       pact: "power spend",
-      shadowmourne: "HP blacktide,enemy HP blacktide",
+      shadowmourne: "enemy HP blacktide",
     })) {
       played = [];
       begin(name);

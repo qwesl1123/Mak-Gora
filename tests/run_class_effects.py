@@ -75,7 +75,7 @@ if __name__ == "__main__":
             "a hit": play("hit", "priest", "paladin", ("mindgames", "crusader_strike"), (PASS, PASS)),
             "a heal": play("heal", "priest", "paladin", ("mindgames", "holy_light"), (PASS, PASS)),
         },
-        # Mindgames on a Warrior whose item hits everybody, the Warrior included. Then on damage that reaches a pet too.
+        # Mindgames on a Warrior whose item hits the Priest alone, or the Warrior as well. Then on damage that reaches a pet too.
         "origin": {
             "Shadowmourne": play("axe", "priest", "warrior", *curse, start=5, items=(None, {"weapon": "shadowmourne"})),
             "Vial of Shadows": play("vial", "priest", "warrior", *curse, start=5, items=(None, {"trinket": "vial_of_shadows"})),

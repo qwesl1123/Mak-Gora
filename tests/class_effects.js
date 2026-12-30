@@ -195,7 +195,7 @@ function testOrigin() {
     // The Priest sits in the first seat. Only what the other champion did to them goes from bar to bar.
     const priest = SIDES[seat], foe = other(priest), label = `Origin, ${name}, seat ${seat + 1}`, flips = window.mindgames && name !== "a healed pet" ? 1 : 0;
     const mended = cues(after, foe).filter(({ event }) => event?.kind === "healing");
-    check(mended.length === (/Shadow/.test(name) ? 1 : 0) && mended.every(({ event }) => event.self_hit), label + ": the server's cues");
+    check(mended.length === (name === "Vial of Shadows" ? 1 : 0) && mended.every(({ event }) => event.self_hit), label + ": the server's cues");
     for (const back of drawn ? [false, true] : [false]) {
       if (back) for (const side of SIDES) cardOf(side).querySelector(".card-inner").classList.add("flipped");
       begin(before);
