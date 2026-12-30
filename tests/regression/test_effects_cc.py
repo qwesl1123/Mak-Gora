@@ -414,7 +414,6 @@ def scenario_area_attack_that_misses_carries_no_on_hit_effects() -> bool:
     for caster, ability_id, weapon, proc in (
         ("warrior", "cleave", "wand_of_fire", "scorches the target"),
         ("warrior", "cleave", "void_blades", "calls upon the void"),
-        ("warrior", "cleave", "twin_blades_azzinoth", "strikes again"),
         ("warrior", "cleave", "thunderfury", "blasts the target with lightning"),
         ("shaman", "chain_lightning", "dragonwrath", "Dragonwrath, Tarecgosa's Rest duplicates"),
     ):
@@ -1965,3 +1964,98 @@ def scenario_phase0_same_turn_protection_and_denial_timing_lock() -> bool:
     assert any("Target blinks away — Miss." in line for line in _turn_lines(blink_aoe, 1)), "Blink-like AoE champion miss text should remain unchanged"
     assert blink_aoe.state[blink_aoe.players[0]].res.hp == mage_hp_before, "Blink-like same-turn AoE champion protection behavior should remain unchanged"
     return True
+
+
+def _typhoon_duel(opponent, order):
+    match = make_match(*("druid", opponent)[::order], seed=123)
+    druid, enemy = _player_states(match)[::order]
+    effects.apply_form(druid, "moonkin_form")
+    effects.remove_stealth(enemy)
+
+    def turn(response, cast="typhoon"):
+        submit_turn(match, *(cast, response)[::order])
+        return _turn_lines(match, match.turn)
+
+    return druid, enemy, turn
+
+
+def scenario_typhoon_hostile_casts():
+    for order in (1, -1):
+        for opponent, spell in (("warlock", "agony"), ("warlock", "corruption"), ("rogue", "venom_flask"),
+                                ("warrior", "dragon_roar"), ("shaman", "astral_explosion")):
+            druid, enemy, turn = _typhoon_duel(opponent, order)
+            _add_pet(druid, "imp")
+            pet = druid.pets["imp"]
+            pet.action_consumed = True
+            if opponent == "warrior":
+                enemy.res.rage = 10
+            if spell == "astral_explosion":
+                effects.add_absorb(enemy, 15, source_name="Shield")
+            logs = turn(spell)
+            assert any("Miss!" in line for line in logs) and enemy.cooldowns.get(spell), logs
+            assert druid.res.hp == druid.res.hp_max and pet.hp == pet.hp_max, logs
+            for target in (druid, pet):
+                assert not any(effect.get("type") == "dot" for effect in target.effects), logs
+            if spell == "astral_explosion":
+                assert not effects.absorb_total(enemy)
+
+        # Attack denial ends after the next turn. Already active damage and pets are independent.
+        druid, warlock, turn = _typhoon_duel("warlock", order)
+        _add_pet(warlock, "imp")
+        effects.apply_effect_by_id(druid, "corruption", overrides={"duration": 5, "tick_damage": 6, "source_sid": warlock.sid})
+        logs = turn("agony")
+        assert not _has_effect(druid, "agony")
+        assert any("Firebolt for" in line for line in logs) and any("from Corruption" in line for line in logs), logs
+        logs = turn("unstable_affliction", _DEF_PASS)
+        assert not _has_effect(druid, "unstable_affliction") and any("Miss!" in line for line in logs), logs
+        assert not _has_effect(warlock, "typhoon_disoriented")
+        logs = turn("fear", _DEF_PASS)
+        assert any("cast Fear." in line and "Miss!" not in line for line in logs), logs
+
+        druid, warrior, turn = _typhoon_duel("warrior", order)
+        warrior.build.items["trinket"] = "vial_of_shadows"
+        for _ in range(4):
+            turn(_DEF_PASS, _DEF_PASS)
+        logs = turn("basic_attack")
+        assert any("cast Basic Attack." in line and "Miss!" in line for line in logs), logs
+        assert sum("Vial of Shadows hits" in line for line in logs) == 2 and druid.res.hp < druid.res.hp_max, logs
+
+
+def scenario_typhoon_immediate_control_and_utility():
+    for order in (1, -1):
+        for opponent, spell in (("mage", "ring_of_ice"), ("warrior", "storm_bolt"), ("priest", "psychic_scream")):
+            # If it lands this turn, hard control prevents Typhoon.
+            druid, enemy, turn = _typhoon_duel(opponent, order)
+            logs = turn(spell)
+            assert not _has_effect(enemy, "typhoon_disoriented") and not druid.cooldowns.get("typhoon"), logs
+            # Already disoriented, the same spell cannot deny the Druid or hit pets.
+            druid, enemy, turn = _typhoon_duel(opponent, order)
+            turn(_DEF_PASS)
+            _add_pet(druid, "imp")
+            logs = turn(spell, "wrath")
+            assert any("cast Wrath." in line for line in logs), logs
+            assert any(f"cast {ABILITIES[spell]['name']}." in line and "Miss!" in line for line in logs), logs
+            assert not _has_effect(druid.pets["imp"], "feared")
+
+        first, second, turn = _typhoon_duel("druid", order)
+        effects.apply_form(second, "moonkin_form")
+        logs = turn("typhoon")
+        assert all(_has_effect(player, "typhoon_disoriented") for player in (first, second)), logs
+
+        for opponent, spell in (("death_knight", "dark_simulacrum"), ("hunter", "flare"), ("priest", "mindgames")):
+            druid, enemy, turn = _typhoon_duel(opponent, order)
+            if opponent == "death_knight":
+                enemy.res.runic_power = 10
+            logs = turn(spell)
+            assert "cast Typhoon." in logs[0] and logs[1].endswith("Miss!"), logs
+            assert enemy.cooldowns.get(spell) and not _has_effect(enemy, "dark_simulacrum"), logs
+
+        druid, priest, turn = _typhoon_duel("priest", order)
+        effects.apply_effect_by_id(druid, "avenging_wrath")
+        effects.apply_effect_by_id(priest, "corruption", overrides={"duration": 4, "tick_damage": 6, "source_sid": druid.sid})
+        logs = turn("mass_dispel")
+        assert _has_effect(druid, "avenging_wrath") and not _has_effect(priest, "corruption"), logs
+        assert any("Miss!" in line for line in logs), logs
+        priest.res.hp = 30
+        turn("flash_heal", _DEF_PASS)
+        assert priest.res.hp > 30

@@ -3734,3 +3734,19 @@ def scenario_lava_surge_and_flame_dance_stack_on_lava_lash() -> bool:
     finally:
         resolver.roll = original_roll
         resolver.hit_chance = original_hit
+
+
+def scenario_empowered_cast_spent_on_dodge():
+    for actor_class, ability_id, _, effect_id, log, _ in _METADATA_EMPOWERMENT_CASES:
+        for dodge in ("blink", "vanish"):
+            match = make_match(actor_class, "mage" if dodge == "blink" else "rogue")
+            actor, _ = _player_states(match)
+            effects.apply_effect_by_id(actor, effect_id, overrides={"duration": 5})
+            submit_turn(match, ability_id, dodge)
+            assert not _has_effect(actor, effect_id), (ability_id, dodge)
+            assert _log_count(_turn_lines(match, 1), log) == 1
+    match = make_match("shaman", "mage")
+    shaman, _ = _player_states(match)
+    effects.apply_effect_by_id(shaman, "lava_surge", overrides={"stacks": 2})
+    submit_turn(match, "lava_lash", "blink")
+    assert effects.get_effect(shaman, "lava_surge")["stacks"] == 1

@@ -678,6 +678,13 @@ def scenario_atomic_turn_private_selection_errors() -> bool:
         setattr(match.state[match.players[0]].res, resource, 0)
         _assert_private_rejection(match, ability, f"Not enough {label}")
 
+    match = make_match("druid", "mage")
+    submit_turn(match, "bear", "pass_turn")
+    _assert_private_rejection(match, "frenzied_regeneration", "Not enough Rage")
+    druid, enemy = (match.state[sid] for sid in match.players)
+    druid.res.rage = 1
+    assert resolver.action_submission_error(druid, enemy, "frenzied_regeneration") is None
+
     match = make_match("rogue", "mage")
     actor = match.state[match.players[0]]
     effects.apply_effect_by_id(actor, "ambush")

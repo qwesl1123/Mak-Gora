@@ -1,7 +1,7 @@
 from functools import partial
 from typing import Callable
 
-from .combat_log import damage_phrase, participant_ref, without_marks
+from .combat_log import damage_phrase, displayed_damage, participant_ref, without_marks
 from ..content.pets import PETS
 from .damage_types import DAMAGE_SOURCE_PET
 from .dice import roll
@@ -30,6 +30,7 @@ from .effects import (
     resource_cue,
     status_cue,
     apply_player_healing,
+    can_receive_healing,
     apply_player_hp_sacrifice,
     grant_player_resource,
 )
@@ -213,7 +214,7 @@ def _resolve_pet_damage_and_log(
     remaining = int(dealt.get("hp_damage", 0) or 0)
     absorbed = int(dealt.get("absorbed", 0) or 0)
     breakdown = dealt.get("absorbed_breakdown", [])
-    total_incoming = remaining + absorbed
+    total_incoming = displayed_damage(dealt)
     if total_incoming > 0:
         line = _pet_log(owner_sid, pet, action_text, f"for {damage_phrase(total_incoming, dealt)}{dealt.get('resource_cue', '')}.")
         if absorbed > 0:
@@ -674,18 +675,20 @@ def _apply_pet_healing(owner, pet, owner_sid, match, heal_value: int) -> None:
     before_pet = pet.hp
     pet.hp = min(pet.hp + heal_value, pet.hp_max)
     pet_gained = pet.hp - before_pet
-    owner_gained = apply_player_healing(owner, heal_value)
-    match.log.append(
-        f"{pet.name} restores {pet_gained} HP{resource_cue(pet, hp=pet_gained, event=healing_event(owner))} to itself and "
-        f"{owner_gained} HP{resource_cue(owner, hp=owner_gained, event=healing_event(owner))} "
-        f"to {participant_ref(owner_sid)}."
-    )
+    line = f"{pet.name} restores {pet_gained} HP{resource_cue(pet, hp=pet_gained, event=healing_event(owner))} to itself"
+    owner_gained = owner_overheal = 0
+    if can_receive_healing(owner):
+        owner_gained = apply_player_healing(owner, heal_value)
+        owner_overheal = heal_value - owner_gained
+        line += (f" and {owner_gained} HP{resource_cue(owner, hp=owner_gained, event=healing_event(owner))}"
+                 f" to {participant_ref(owner_sid)}")
+    match.log.append(line + ".")
     # Both halves are pet-produced healing: credit pet_healing (and cap losses
     # to pet_overhealing) under the owner SID for routing, never the owner's
     # regular "healing" total.
     totals = combat_totals_entry(match.combat_totals, owner_sid)
     totals["pet_healing"] += pet_gained + owner_gained
-    totals["pet_overhealing"] += max(0, heal_value - pet_gained) + max(0, heal_value - owner_gained)
+    totals["pet_overhealing"] += max(0, heal_value - pet_gained) + owner_overheal
 
 
 def _run_pet_special(
@@ -814,7 +817,7 @@ def balance_linked_hp(match) -> None:
             pet = owner.pets[pet_id]
             if PETS.get(pet.template_id, {}).get("behavior_id") != "links_owner_hp" or pet.hp <= 0:
                 continue
-            if owner.res.hp <= 0 or has_flag(owner, "cycloned"):
+            if owner.res.hp <= 0 or not can_receive_healing(owner):
                 continue
             total = owner.res.hp + pet.hp
             share = min(owner.res.hp_max, total - min(pet.hp_max, total // 2))

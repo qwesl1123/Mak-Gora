@@ -1587,3 +1587,81 @@ def scenario_dot_ticks_deal_at_least_one() -> None:
         submit_turn(match, "apocalypse", "die_by_sword")
     burst, = [line for line in _turn_lines(match, 1) if "breaks out" in line]
     assert burst.endswith("for 4 Frost damage and 10 Shadow damage!"), burst
+
+
+def scenario_both_champions_take_ticks_before_lifesteal():
+    # Both opening rolls deal 6, so each Priest should have room to drain 2.
+    match = make_match("priest", "priest", seed=2)
+    submit_turn(match, "vampiric_touch", "vampiric_touch")
+    for priest in _player_states(match):
+        totals = match.combat_totals[priest.sid]
+        assert (totals["damage"], totals["healing"], totals["overhealing"]) == (6, 2, 0)
+        assert priest.res.hp == priest.res.hp_max - 4
+    lines = _turn_lines(match, 1)
+    assert max(i for i, line in enumerate(lines) if "suffers" in line) < min(
+        i for i, line in enumerate(lines) if "heals" in line
+    )
+
+    # The second tick still heals a Priest brought below zero by the first.
+    for reverse in (False, True):
+        match = make_match("priest", "warlock")
+        priest, enemy = _player_states(match)
+        if reverse:
+            match.players.reverse()
+        priest.res.hp = 3
+        for target, source, effect in ((priest, enemy, "corruption"), (enemy, priest, "devouring_plague")):
+            target.stats.update({"def": 0, "magic_resist": 0})
+            effects.apply_effect_by_id(target, effect, overrides={"tick_damage": 7, "source_sid": source.sid})
+        submit_turn(match, _DEF_PASS, _DEF_PASS)
+        assert priest.res.hp == 3 and match.phase == "combat"
+
+
+def scenario_cyclone_stops_lifesteal_and_pet_owner_healing():
+    for reverse in (False, True):
+        for opponent, opener, seed in (("priest", "vampiric_touch", 0), ("hunter", "call_serpent", 1)):
+            match = make_match("druid", opponent, seed=seed)
+            druid, target = _player_states(match)
+            if reverse:
+                match.players.reverse()
+
+            def turn(first, second):
+                submit_turn(match, *((second, first) if reverse else (first, second)))
+
+            turn("moonkin", opener)
+            turn("wrath", _DEF_PASS)
+            hp = target.res.hp
+            assert hp < target.res.hp_max
+            totals = match.combat_totals[target.sid]
+            before = totals.copy()
+            if opponent == "hunter":
+                serpent = _active_pet(target)
+                serpent.hp = 1
+            turn("cyclone", _DEF_PASS)
+            assert _has_effect(target, "cyclone") and target.res.hp == hp
+            assert totals["damage"] > before["damage"]
+            assert totals["overhealing"] == before["overhealing"]
+            assert totals["healing"] == before["healing"]
+            assert totals["pet_overhealing"] == before["pet_overhealing"]
+            if opponent == "hunter":
+                assert serpent.hp == 9 and totals["pet_healing"] - before["pet_healing"] == 8
+            assert not any("heals " in line or f"to {participant_ref(target.sid)}." in line
+                           for line in _turn_lines(match, 3))
+
+
+def scenario_pet_tick_overkill():
+    for order in (1, -1):
+        match = make_match(*("priest", "warlock")[::order])
+        priest, warlock = _player_states(match)[::order]
+        priest.res.hp = 30
+        _add_pet(warlock, "imp")
+        imp = warlock.pets["imp"]
+        imp.hp, imp.action_consumed = 2, True
+        imp.stats.update({"def": 0, "magic_resist": 0})
+        for effect in ("devouring_plague", "vampiric_touch"):
+            effects.apply_effect_by_id(imp, effect, overrides={"duration": 3, "tick_damage": 12, "source_sid": priest.sid})
+        submit_turn(match, _DEF_PASS, _DEF_PASS)
+        lines = _turn_lines(match, 1)
+        totals = match.combat_totals[priest.sid]
+        assert priest.res.hp == 32 and totals["damage"] == totals["healing"] == 2
+        assert any("12 Shadow damage from Devouring Plague" in line for line in lines), lines
+        assert not warlock.pets and not any("Vampiric Touch" in line for line in lines), lines

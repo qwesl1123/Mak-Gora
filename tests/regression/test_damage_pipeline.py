@@ -35,6 +35,7 @@ from games.duel.engine.damage_types import (
 from .helpers import (
     _DEF_PASS,
     _add_pet,
+    _guard_with_boar,
     _pet_took_damage_or_died,
     _active_pet,
     _expected_mitigated,
@@ -2636,3 +2637,90 @@ def scenario_phase0_normal_vs_immediate_parity_ordering_lock() -> bool:
     assert any("tries to use Maul but is feared and cannot act." in line for line in normal_selection_turn), "Normal-path denial should precede selection-failure logs"
     assert not any("wasn't in Bear Form" in line for line in normal_selection_turn), "Normal-path selection-failure log should remain suppressed when denial applies"
     return True
+
+
+def scenario_pet_overkill_caps_credit_and_resource_gains():
+    for reverse in (False, True):
+        match = make_match("warrior", "warlock", seed=123)
+        warrior, warlock = _player_states(match)
+        if reverse:
+            match.players.reverse()
+        submit_turn(match, *(("summon_imp", _DEF_PASS) if reverse else (_DEF_PASS, "summon_imp")))
+        imp = _active_pet(warlock)
+        assert imp.hp == 5
+        submit_turn(match, *((_DEF_PASS, "cleave") if reverse else ("cleave", _DEF_PASS)))
+        assert not warlock.pets and warlock.res.hp == warlock.res.hp_max - 8
+        assert match.combat_totals[warrior.sid]["damage"] == warrior.res.rage == 13
+        assert any("Imp" in line and "8 Physical damage" in damage_text(line)[0] for line in _turn_lines(match, 2))
+
+        # An intercepted burst cannot credit either disease past the pet's last HP.
+        match = make_match("death_knight", "hunter", seed=1)
+        knight, hunter = _player_states(match)
+        if reverse:
+            match.players.reverse()
+        boar = _guard_with_boar(hunter, hp=8)
+        for disease in ("frost_fever", "blood_plague"):
+            effects.apply_effect_by_id(boar, disease, overrides={"duration": 3, "tick_damage": 5, "source_sid": knight.sid})
+        submit_turn(match, *((_DEF_PASS, "apocalypse") if reverse else ("apocalypse", _DEF_PASS)))
+        assert hunter.res.hp == hunter.res.hp_max and not hunter.pets
+        assert knight.res.runic_power == match.combat_totals[knight.sid]["damage"] == 8
+        assert sum("dies." in line for line in match.log) == 1
+
+        # A multi-hit drain on a dying guard still shows every roll but heals only the HP taken.
+        match = make_match("rogue", "hunter", {"weapon": "twin_blades_azzinoth"}, seed=123)
+        rogue, hunter = _player_states(match)
+        rogue.res.hp = 10
+        if reverse:
+            match.players.reverse()
+        _guard_with_boar(hunter, hp=1)
+        with patch.dict(SOCKETS.ITEMS["twin_blades_azzinoth"]["passive"], {"chance": 0}):
+            submit_turn(match, *((_DEF_PASS, "fury_of_azzinoth") if reverse else ("fury_of_azzinoth", _DEF_PASS)))
+        assert rogue.res.hp == 11 and match.combat_totals[rogue.sid]["damage"] == 1
+        assert not hunter.pets and hunter.res.hp == hunter.res.hp_max
+
+
+def scenario_twin_blades_eligible_hits():
+    blades = SOCKETS.ITEMS["twin_blades_azzinoth"]["passive"]
+    assert (blades["chance"], blades["multiplier"]) == (0.3, 0.4)
+    actor, target = _player_states(make_match("mage", "warrior", {"weapon": "twin_blades_azzinoth"}))
+    rng = random.Random(42)
+    before = rng.getstate()
+    for spell, school in (("fireball", "magical"), ("cleave", "physical")):
+        effects.trigger_on_hit_passives(actor, target, 10, school, rng, ability=ABILITIES[spell])
+    assert rng.getstate() == before, "Ineligible hits must not spend a proc roll"
+    effects.trigger_on_hit_passives(actor, target, 10, "physical", rng, ability=ABILITIES["basic_attack"])
+    expected_rng = random.Random(42)
+    expected_rng.random()
+    assert rng.getstate() == expected_rng.getstate()
+    with patch.dict(blades, {"chance": 1.0}), patch.object(resolver, "hit_chance", lambda *_: 100):
+        for attack, defense, expected in (
+            ("fireball", _DEF_PASS, 0), ("fireball", "die_by_sword", 0),
+            ("cleave", _DEF_PASS, 0), ("basic_attack", "die_by_sword", 0),
+            ("basic_attack", "blink", 0), ("basic_attack", _DEF_PASS, 1),
+            ("fury_of_azzinoth", _DEF_PASS, 4),
+        ):
+            match = make_match("mage" if attack == "fireball" else "warrior",
+                               "mage" if defense == "blink" else "warrior",
+                               {"weapon": "twin_blades_azzinoth"}, seed=3)
+            _, target = _player_states(match)
+            if expected == 1:
+                effects.add_absorb(target, 500, source_name="Test")
+            submit_turn(match, attack, defense)
+            lines = _turn_lines(match, 1)
+            assert sum("strikes again" in line for line in lines) == expected, lines
+            if expected == 1:
+                assert target.res.hp == target.res.hp_max and sum("absorbed by Test" in line for line in lines) == 2
+            if attack == "fireball" and defense == "die_by_sword":
+                assert target.res.hp == target.res.hp_max - 5, lines
+
+
+def scenario_physical_proc_immunity():
+    # Even an unrestricted passive on a magical hit must respect its own damage school.
+    match = make_match("mage", "warrior", seed=3)
+    mage, warrior = _player_states(match)
+    mage.effects.append({"type": "item_passive", "source_item": "Test",
+                         "passive": {"type": "strike_again", "trigger": "on_hit", "chance": 1, "multiplier": 0.4}})
+    with patch.object(resolver, "hit_chance", lambda *_: 100):
+        submit_turn(match, "fireball", "die_by_sword")
+    assert warrior.res.hp == warrior.res.hp_max - 5, list(match.log)
+    assert match.combat_totals[mage.sid]["damage"] == 5

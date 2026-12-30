@@ -1318,7 +1318,7 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Maim": "Stunned and cannot act.",
     "Sharpened Claws": "Able to cast Rip (if not on cooldown).",
     "Cyclone": "Cycloned, cannot act, and cannot take damage or healing.",
-    "Typhoon": "Blasted away by Typhoon, and outgoing attacks will miss.",
+    "Typhoon": "Blasted away by Typhoon. All new hostile casts miss, including area attacks, control and new damage-over-time effects.",
     "Regrowth": "Healing over time (can be dispelled).",
     "Agony": "Deals Shadow damage each turn.",
     "Corruption": "Deals Shadow damage each turn (can be dispelled).",
@@ -2343,6 +2343,11 @@ def is_stealthed(target) -> bool:
     return has_flag(target, "stealthed")
 
 
+def can_receive_healing(target: PlayerState | PetState) -> bool:
+    """Cyclone suppresses healing before conversion, cap loss or combat credit."""
+    return not has_flag(target, "cycloned")
+
+
 def is_immune_all(target) -> bool:
     return has_flag(target, "immune_all")
 
@@ -2868,6 +2873,24 @@ def consume_absorbs(ps: PlayerState, incoming: int) -> tuple[int, int, List[Dict
     return remaining, absorbed_total, breakdown
 
 
+def ability_target_mode(ability: Dict[str, Any]) -> str:
+    return str(ability.get("target_mode") or "enemy")
+
+
+def is_aoe_ability(ability: Dict[str, Any]) -> bool:
+    if ability_target_mode(ability) == "aoe_enemy":
+        return True
+    if "is_aoe" in ability:
+        return bool(ability.get("is_aoe"))
+    return "aoe" in (ability.get("tags") or []) or not ability.get("requires_target", True)
+
+
+def is_single_target_ability(ability: Dict[str, Any]) -> bool:
+    if "is_single_target" in ability:
+        return bool(ability.get("is_single_target"))
+    return not is_aoe_ability(ability)
+
+
 def trigger_on_hit_passives(
     attacker: PlayerState,
     target: PlayerState,
@@ -2931,6 +2954,10 @@ def trigger_on_hit_passives(
 
         passive_type = passive.get("type")
         if only_strike_again and passive_type != "strike_again":
+            continue
+        if passive.get("requires_hit_school") and passive["requires_hit_school"] != normalize_school(damage_type):
+            continue
+        if passive.get("requires_single_target") and (not ability or not is_single_target_ability(ability)):
             continue
 
         if passive_type == "burn":

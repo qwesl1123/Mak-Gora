@@ -786,7 +786,7 @@ def scenario_strike_again_empowerment_order_independence() -> bool:
 
 def scenario_strike_again_multihit_parent_contract() -> bool:
     with _patched_ability(
-        "arcane_barrage",
+        "fury_of_azzinoth",
         dice=None,
         scaling={},
         flat_damage=20,
@@ -801,7 +801,7 @@ def scenario_strike_again_multihit_parent_contract() -> bool:
         )
         _force_item_proc(actor, "strike_again")
         _apply_next_effects(actor)
-        submit_turn(match, "arcane_barrage", _DEF_PASS)
+        submit_turn(match, "fury_of_azzinoth", _DEF_PASS)
     lines = _turn_lines(match, 1)
     assert _direct_hit_values(lines) == [27, 27, 27]
     assert _strike_again_values(lines) == [8, 8, 8], \

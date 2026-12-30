@@ -431,7 +431,7 @@ Contract rules:
 * `scaling_override` and `dice_override` REPLACE the base values; they never merge or multiply.
 * `target_effects_override` replaces the whole target list for immediate effects. After denial checks, log and consume the empowerment once, even on a dodge or immunity. A self effect with `separate_log` puts its reminder in `pre_logs`.
 * Broad modifiers are separate systems and must not be folded into `empowered_by`: Flame Dance (next qualifying Fire ability, 1.5x raw), Avenging Wrath's global `outgoing_damage_mult` on its effect template, Onslaught stacks, and generic `empower_next_offense` effects.
-* Consumption timing must be explicitly declared via `consume`. No `consume` entry means the empowering effect is never consumed by the ability (Avenging Wrath). Consumption happens once per ability execution after a valid resolved cast — even when the attack roll misses — and never when the action is rejected/denied before resolution. Unknown consume modes raise instead of guessing.
+* Consumption timing must be explicitly declared via `consume`. No `consume` entry means the empowering effect is never consumed by the ability (Avenging Wrath). Use `commit_ability_empowerment()` once per committed cast, before any dodge, stealth, immunity or accuracy check can end it. Rejected and denied actions keep the charge. Unknown consume modes raise instead of guessing.
 * Deterministic RNG order is part of current behavior and must be preserved unless intentionally changed: the base ability die is rolled first, then accuracy resolves, and the empowered override die is rolled only after the hit lands (replacing the displayed base-roll log line). Rolling the override die earlier would shift every later seeded roll.
 
 ## Resource pipeline rules
@@ -501,7 +501,7 @@ Current load-bearing application behavior, pinned by regression tests; do not ch
 
 * Player HP restoration caps only at `hp_max`.
 * Healing applies to the current HP value as-is. Transient negative HP must not be lower-clamped to zero before healing: healing a player at `-6` by 12 leaves them at `6`; healing by less than the deficit leaves them negative until the end-of-turn winner check.
-* Action-time healing resolves before direct damage application. Damage-derived healing (lifesteal, heal-from-dealt) uses actual dealt HP damage and resolves only after it is known. Temporary effect/HoT regeneration applies during normal player `end_of_turn` processing before that champion's queued DoT damage. Equipped periodic-item healing applies later, after queued DoT damage and class mechanics but before cleanup and the winner check.
+* Action-time healing resolves before direct damage application. Damage-derived healing (lifesteal, heal-from-dealt) uses actual dealt HP damage and resolves only after it is known. Player-produced HoTs resolve after both champions’ scheduled DoT damage and lifesteal. Equipped periodic-item healing applies later, after queued DoT damage and class mechanics but before cleanup and the winner check.
 * Callers currently own formulas, dice, eligibility, timing, Mindgames decisions, log wording, and combat-total attribution. Wherever a healing source is credited to combat totals or logged with a number, the amount used is the actual HP delta, not the request.
 * Mindgames healing-to-damage converts the requested pre-clamp healing amount, not the portion that would have fit below `hp_max`.
 * `DamageApplicationResult.mindgames_healing` represents nominal converted damage, not actual HP restored. Direct-DoT application uses it as evidence that the source hit resolved; do not rename or redefine the field. Its sibling `mindgames_healing_gained` carries the actual HP the flip target gained and drives healing/overhealing totals and flip-log wording.
@@ -554,7 +554,7 @@ Mindgames healing conversion is producer-aware and final-recipient entity-aware.
 
 When the healing producer has Mindgames at resolution time, the full requested pre-cap healing amount becomes terminal magical Shadow damage to the actual recipient. The packet goes through `apply_damage()` with the producer as source, the final player or pet as target, redirects disabled, ordinary armor/magic-resistance mitigation disabled, an explicit self-damage source kind, and `mindgames_flip_damage=False`. Immunity and absorbs still apply; actual HP damage triggers the normal damage reactions, and a defeated pet follows canonical defeat/permanent-death cleanup exactly once. The canonical result and log distinguish requested healing, actual normal gain, overhealing, actual twisted HP damage, absorbed damage and breakdown, immunity, and the final entity label.
 
-Player abilities, equipped items, player-produced on-hit healing, player-produced lifesteal, explicitly marked player HoTs/regeneration, Ancestral Knowledge, periodic equipped-item healing, and Kill Command use this resolver. Scheduled player HoTs carry explicit producer metadata and evaluate the producer's live Mindgames state when each tick resolves. `effects.end_of_turn()` collects marked player HoT/regeneration ticks as typed player-produced-healing events instead of applying them there; `resolver.resolve_end_of_turn_stage()` applies those events after all queued champion DoT packets and their damage-derived lifesteal for that player, but before pet upkeep and the Shield of Vengeance checkpoint. The established order is therefore incoming player DoTs, player-produced healing events, pet upkeep, then the shield checkpoint. Cyclone or another eligibility rule that suppresses the healing event also suppresses conversion and is not overhealing. Unclassified/autonomous regeneration may remain local, and resource regeneration stays separate from these HP-healing events.
+Player abilities, equipped items, player-produced on-hit healing, player-produced lifesteal, explicitly marked player HoTs/regeneration, Ancestral Knowledge, periodic equipped-item healing, and Kill Command use this resolver. Scheduled player HoTs carry explicit producer metadata and evaluate the producer's live Mindgames state when each tick resolves. `effects.end_of_turn()` collects marked player HoT/regeneration ticks as typed player-produced-healing events instead of applying them there; `resolver.resolve_end_of_turn_stage()` applies those events after both champions take all queued DoT damage and then receive their damage-derived lifesteal. Pet upkeep and the Shield of Vengeance checkpoint follow. Cyclone or another eligibility rule that suppresses the healing event also suppresses conversion and is not overhealing. Unclassified/autonomous regeneration may remain local, and resource regeneration stays separate from these HP-healing events.
 
 Player-produced-healing integration fails closed. Explicitly marked player HoTs/regeneration, player `heal_on_hit` passives, and player-owned periodic-item healing require the resolver callback and raise `RuntimeError` when it is missing; they must never silently fall back to ordinary healing that bypasses Mindgames. Autonomous pet-, summon-, and totem-produced healing and resource restoration do not require this callback.
 
@@ -584,12 +584,14 @@ Finalized policies, pinned by regression tests:
 * Effective healing totals use actual gain. Overhealing — `max(0, requested - actual)` — is tracked in `overhealing`/`pet_overhealing` for future mechanics but is never included in effective healing totals.
 * Overhealing counts only requested healing lost to an upper maximum-HP cap. Temporary negative-HP recovery is not overhealing: healing a player at `-8` by 12 is 12 actual healing and 0 overhealing. Cyclone/immunity suppression and Mindgames healing-to-damage twists are also not overhealing.
 * Mindgames damage-to-healing tracks nominal conversion and actual gain separately. The nominal `mindgames_healing` amount keeps qualifying direct-DoT application; `mindgames_healing_gained` (actual) drives the caster's `healing`/`overhealing` credit and the flip log ("Mindgames flips N damage into healing; X restores M HP."). The conversion is credited to the player who applied Mindgames, read from the active Mindgames effect's `source_sid` (target-applied effects record the caster's SID at application time); the healed target is only a fallback when that metadata is absent.
+* Use `can_receive_healing()` before healing or converting it with Mindgames. Cyclone also prevents a pet from healing its owner. The pet can still heal itself.
 * Lifesteal derived from actual dealt damage still produces zero healing when Mindgames flips the damage (actual dealt HP damage is zero).
 
 ## Damage totals, snapshots, and the post-combat summary
 
 `combat_totals[sid]["damage"]` represents actual HP damage dealt. It excludes damage absorbed by shields, damage prevented by immunity or pre-application mitigation, damage converted into healing by Mindgames, and any nominal or pre-application value. Attribution (which SID owns pet damage or intentionally credited self-damage) is unchanged; only actual amounts are credited.
 
+* For pets, cap `hp_damage` against remaining HP in hit order. Only the combat log uses `overkill` to show the full roll. Champions can still go below zero until the winner check.
 * `ActionResult["damage"]` is a pre-application mechanics value used for damage application; it is NOT authoritative combat-total credit. Direct-action damage is credited after `apply_damage()` returns, from `dealt_data["hp_damage"]`. A fully Mindgames-converted hit therefore credits the attacker zero damage while the caster's healing/overhealing credit comes from the actual/nominal conversion amounts.
 * Queued proc events, DoT ticks, pet attacks, AoE pet damage, Shield of Vengeance explosions, and Mindgames-twisted Ancestral Knowledge self-damage keep their own separate hp_damage-based crediting sites; never double-count a packet that is credited elsewhere.
 * Viewer snapshots (`sockets.snapshot_for()`) expose `friendly_total_pet_healing` / `enemy_total_pet_healing` alongside the existing damage/healing fields; the post-combat summary displays pet healing as its own statistic and never folds it back into regular healing. Overhealing buckets are tracked internally and are not yet displayed.
@@ -801,11 +803,11 @@ Attached DoTs can supply `dot.log` on application and refresh, such as `Infects 
 
 An ability with `steals_ability` holds a copy of what the enemy casts this turn in the effect `effect_id`, except what is listed in `never`. `log` or `nothing_log` replaces the full stop after the ability name.
 
-* It resolves before the enemy's cast, but crowd control cast on its user this turn stops it like any other spell. A cast that is denied or refused can't be stolen, but the enemy's cast otherwise goes on as usual.
+* A steal goes first unless the opposing cast can stop it. A forced miss resolves before a steal, so an unprotected thief misses. A thief protected by immunity or a guard can still steal the committed spell. Denied or refused casts cannot be stolen.
 * While the effect runs, the button and command cast the stolen ability. Submissions keep the button's ID. `button_for_command()` also accepts the stolen ability's command or name, unless the player has that ability from their own class or weapon. Ask `castable_ability()` for the ability behind it and never look the submitted ID up in `ABILITIES`.
 * `_STOLEN_ABILITY_DROPS` lists what only the original class can have, such as costs, forms and required procs. HP limits, pet requirements and pet commands stay, so a stolen Kill Command heals the thief's own pet and forces its special. As for a Hunter, a denied cast forces nothing after actions. Damage and healing use the thief's own stats.
 * `spends_effect` is the price of a stolen cast. It is used up when the cast is committed, also when it misses, and never when it is denied.
-* An ability that spends a whole resource sets `spends_all`, and the stolen one counts as if it spent what the enemy did.
+* `spends_all` requires a positive balance at selection and resolution. A stolen cast uses the original `amount_spent` and is free.
 
 ## Pets, totems, redirects, and AoE
 
@@ -838,6 +840,8 @@ Redirect behavior must be resolved before final target-specific mitigation whene
 
 AoE should not accidentally use single-target redirect logic.
 
+An `on_hit` passive may restrict its parent hit with `requires_hit_school` and `requires_single_target`. Check both before rolling. Twin Blades rolls once per landed, damaging single-target Physical hit, including a fully absorbed one. Each bonus packet respects immunity to its own school even if its damage was already mitigated.
+
 `resolve_action()` works out once who an attack lands on (`hit_recipient`): the champion, the pet guarding them, or `None` when an area attack misses a blinked champion, even though the area still damages pets. Weapon procs, strike-again, ability on-hit effects, DoTs and immunity checks read it and nothing else. Dodges, hit chance and target HP conditions stay with the champion who was aimed at.
 
 Look up a guarding pet only with `effects.single_target_redirect_pet()`. A guarded hit, from a champion or a pet, stays unmitigated until `apply_damage()` mitigates it once for whoever takes it, so never apply the champion's armor first. The result's `recipient` is where an attached DoT goes, and a DoT ends with a pet that the hit killed.
@@ -846,7 +850,9 @@ An action on the caster's own pets (`summon_pet_id` or `pet_heal`) resolves befo
 
 Pets other than totems obey effects that stop or spoil an attack, such as crowd control, `forced_miss` and `forced_miss_single_target`, like champions do.
 
-The `forced_miss` flag, such as Typhoon's, spoils every cast with damage. `forced_miss_single_target`, such as Earth Shock's, spoils every harmful single-target cast, crowd control and pure DoTs included, and lets area attacks through. It also counts in same-turn control prediction, and its miss names the effect.
+The `forced_miss` flag spoils every new hostile cast by the affected combatant, including control, new DoTs, all targets of an area attack and enemy-facing utility. Self effects, existing ticks, independent pets and automatic effects continue. For immediate effects, a dodge avoids Typhoon and hard control can prevent it. Opposing Typhoons both check the state before either lands. Predict control with the same miss check used for resolution.
+
+`forced_miss_single_target`, such as Earth Shock's, spoils every harmful single-target cast, crowd control and pure DoTs included, and lets area attacks through. It also counts in same-turn control prediction, and its miss names the effect.
 
 Queued proc damage must resolve against the actual final target at application time, not the originally assumed target.
 

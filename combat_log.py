@@ -31,6 +31,11 @@ _DAMAGE = re.compile(r"\ue002([a-z]+)(!?):([0-9]+(?: [A-Z][a-z]+)? damage)\ue003
 DamageRange = tuple[int, int, str] | tuple[int, int, str, bool]
 
 
+def displayed_damage(packet: Mapping[str, Any]) -> int:
+    """Full hit shown in the log. Only hp_damage counts toward damage dealt."""
+    return sum(int(packet.get(key) or 0) for key in ("hp_damage", "absorbed", "mindgames_healing", "overkill"))
+
+
 def damage_phrase(amount: int, packet: Mapping[str, Any], *, critical: bool = False) -> str:
     """Mark a single resolved component. Untyped damage must be explicit."""
     school = damage_school(packet.get("school"), packet.get("subschool"))

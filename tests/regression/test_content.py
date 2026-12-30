@@ -283,6 +283,12 @@ def _check_item(path, key, data):
             }
             assert trigger in kinds, f"{sub}.trigger: unsupported {trigger!r}"
             _ref(f"{sub}.type", kind, kinds[trigger])
+            if "requires_hit_school" in passive:
+                assert trigger == "on_hit", sub
+                _ref(f"{sub}.requires_hit_school", passive["requires_hit_school"], ("physical", "magical"))
+            if "requires_single_target" in passive:
+                assert trigger == "on_hit", sub
+                _flag(f"{sub}.requires_single_target", passive["requires_single_target"])
             _formula(sub, passive, item=True)
             # The effects panel prints these numbers in every snapshot.
             for row in effects._ITEM_PASSIVE_PANEL_ROWS.get(kind, ()):
