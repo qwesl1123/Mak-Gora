@@ -144,6 +144,8 @@ window.WHATS_NEW = [
         ground: "#17110d",
         changes: [
           { name: "Drain Life", who: "warlock", what: "Damage and healing", was: "0.8 x Intellect", now: "0.4 x Intellect" },
+          { name: "Healthstone", who: "warlock", what: "Cooldown", was: "8", now: "13" },
+          { name: "Eviscerate", who: "rogue", what: "Damage", was: "1.2 x Attack", now: "1.5 x Attack" },
           { name: "Flash Heal", who: "priest", what: "Healing", was: "1.5 x Intellect", now: "0.9 x Intellect" },
           { name: "Shadow Word: Death", who: "priest", what: "Damage", was: "1.0 x Intellect", now: "0.4 x Intellect" },
           { name: "Shadow Word: Death", who: "priest", what: "Cost", was: "Free", now: "5 Mana" },

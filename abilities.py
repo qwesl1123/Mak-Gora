@@ -344,7 +344,7 @@ ABILITIES = {
         "name": "Eviscerate",
         "cost": {"energy": 30},
         "dice": {"type": "d10", "power_on": "roll"},
-        "scaling": {"atk": 1.2},
+        "scaling": {"atk": 1.5},
         "damage_type": "physical",
         "tags": ["attack", "physical"],
         "cooldown": 1,
@@ -772,7 +772,7 @@ ABILITIES = {
         "heal_hp_pct": 25,
         "tags": ["spell", "defense"],
         "school": "magical",
-        "cooldown": 8,
+        "cooldown": 13,
         "classes": ["warlock"],
     },
     "drain_life": {
