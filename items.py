@@ -159,7 +159,7 @@ ITEMS = {
             "subschool": "shadow",
             "scaling": {"stats": ["atk"], "multiplier": 0.6, "rounding": "floor"},
             "dice": None,
-            "target_mode": "all_players_and_pets",
+            "target_mode": "aoe_enemy",
             "activation_text": "unleashes Chaos Bane!",
             "damage_name": "Chaos Bane",
         },

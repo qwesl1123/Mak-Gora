@@ -467,7 +467,8 @@ def scenario_pets_are_told_to_the_last_turn() -> None:
 def scenario_mindgames_tells_who_dealt_the_damage() -> None:
     """Damage that champions deal to themselves is marked, and what happens to a pet stays with the pet."""
     for seat in SEATS:
-        for items in ({"weapon": "shadowmourne"}, {"trinket": "vial_of_shadows"}):
+        # The Vial of Shadows hits its own Warrior too. Chaos Bane never does.
+        for items, hits_self in (({"weapon": "shadowmourne"}, False), ({"trinket": "vial_of_shadows"}, True)):
             match, priest, warrior, turn = _duel("priest", "warrior", seat, items=(None, items))
             for action in ("basic_attack", PASS, PASS, PASS):
                 turn(action, action)
@@ -478,7 +479,8 @@ def scenario_mindgames_tells_who_dealt_the_damage() -> None:
                     (cue["side"] == "you") == (viewer is priest): cue["event"].get("self_hit", False)
                     for cues in snap["log_resources"].values() for cue in cues if (cue.get("event") or {}).get("source") == "mindgames"
                 }
-                assert flips == {True: False, False: True}, (items, flips)  # the Priest: False, the Warrior: True
+                # The Priest: False. The Warrior: True.
+                assert flips == ({True: False, False: True} if hits_self else {True: False}), (items, flips)
 
         # A volley on a Mindgamed Hunter's enemies: the pet's heal is the pet's, and the priest has their own.
         match, priest, hunter, turn = _duel("priest", "hunter", seat)

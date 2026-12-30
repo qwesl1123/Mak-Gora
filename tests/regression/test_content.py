@@ -257,8 +257,8 @@ def _check_item(path, key, data):
             periodic_items._validated_schedule(key, index, passive)
             assert callable(periodic_items.PERIODIC_ITEM_HANDLERS.get(kind)), f"{sub}.type: no handler for {kind!r}"
             global_damage = kind == periodic_items.PERIODIC_GLOBAL_DAMAGE_HANDLER
-            mode = "all_players_and_pets" if global_damage else "self"
-            assert passive.get("target_mode") == mode, f"{sub}.target_mode: expected {mode}"
+            modes = periodic_items.PERIODIC_GLOBAL_DAMAGE_TARGET_MODES if global_damage else ("self",)
+            _ref(f"{sub}.target_mode", passive.get("target_mode"), modes)
             if global_damage:
                 # Reuse the engine's grouped-stat and rounding validation.
                 _positive(f"{sub}.scaling.multiplier", passive.get("scaling", {}).get("multiplier"))
@@ -511,6 +511,8 @@ def scenario_malformed_content_diagnostics():
         ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "agony", {"tick_ramp": {"step": 1}}, "tick_ramp.max"),
         ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "stealth", {"on_reapply": "extend"}, "on_reapply"),
         ("ITEMS", ITEMS, "rage_crystal", {"passive": {"type": "missing"}}, "passive[0].type"),
+        ("ITEMS", ITEMS, "shadowmourne", {"passive": {**ITEMS["shadowmourne"]["passive"], "target_mode": "self"}},
+         "passive[0].target_mode"),
         ("ITEMS", ITEMS, "rage_crystal", {"passive": {"type": "resource_gain_multiplier", "resource": "rage"}},
          "passive[0].multiplier"),
         ("PETS", PETS, "imp", {"behavior_id": "missing"}, "behavior_id"),

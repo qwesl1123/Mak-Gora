@@ -2501,7 +2501,7 @@
             <p><span class="stat">Command: <span class="kbd">/item weapon shadowmourne</span></span></p>
             <p><span class="stat">+8 Physical Attack</span></p>
             <p><span class="stat">Soul Harvest</span> — At the beginning of each turn, increase your total Attack by 10%, stacking up to 5 times.</p>
-            <p><span class="stat">Chaos Bane</span> — At 5 stacks, unleash Shadow damage equal to 60% of your Attack against all champions, pets and summons at the end of the turn, including yourself. Consumes all Soul Harvest stacks.</p>
+            <p><span class="stat">Chaos Bane</span> — At 5 stacks, unleash Shadow damage equal to 60% of your Attack against the enemy champion and all their pets and summons at the end of the turn. Consumes all Soul Harvest stacks.</p>
           </div>
 
           <div class="doc-item">
@@ -5553,7 +5553,7 @@
           for (const cue of champions) {
             // "Mindgames flips 42 Physical damage into healing; Priest restores 42 HP."
             const { side, end, event, res } = cue, hit = (ranges || []).filter(range => range[1] < end).at(-1);
-            // Damage that champions dealt to themselves, as with Shadowmourne, crosses no box. It only heals their bar.
+            // Damage that champions dealt to themselves, as with Vial of Shadows, crosses no box. It only heals their bar.
             if (event?.source !== "mindgames" || event.kind !== "healing" || event.self_hit || !hit) continue;
             let run = null;
             added.push({ end: hit[1], act() {
@@ -5851,7 +5851,7 @@
           stats: "+8 Physical Attack",
           lines: [
             { type: "passive", text: "Soul Harvest — At the beginning of each turn, increase your total Attack by 10%, stacking up to 5 times." },
-            { type: "passive", text: "Chaos Bane — At 5 stacks, unleash Shadow damage equal to 60% of your Attack against all champions, pets and summons at the end of the turn, including yourself. Consumes all Soul Harvest stacks." },
+            { type: "passive", text: "Chaos Bane — At 5 stacks, unleash Shadow damage equal to 60% of your Attack against the enemy champion and all their pets and summons at the end of the turn. Consumes all Soul Harvest stacks." },
           ],
         },
         // ── Epic (#a335ee) ───────────────────────────────────────────────────

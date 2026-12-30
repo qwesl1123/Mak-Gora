@@ -33,6 +33,8 @@ from ..content.items import ITEMS
 
 PERIODIC_ITEM_TRIGGER = "periodic_end_of_turn"
 PERIODIC_GLOBAL_DAMAGE_HANDLER = "periodic_global_damage"
+# "aoe_enemy" means the same as on an ability: the opposing side only.
+PERIODIC_GLOBAL_DAMAGE_TARGET_MODES = ("all_players_and_pets", "aoe_enemy")
 PERIODIC_SELF_HEAL_HANDLER = "periodic_self_heal"
 PERIODIC_SELF_SACRIFICE_EMPOWER_HANDLER = "periodic_self_sacrifice_empower"
 
@@ -106,11 +108,18 @@ PeriodicItemHandler = Callable[
 
 def _periodic_global_targets(
     context: PeriodicItemHandlerContext,
+    owner_sid: str,
+    target_mode: str,
 ) -> tuple[tuple[str, PlayerState | PetState, bool], ...]:
-    """Snapshot players and living owned entities in deterministic order."""
+    """Snapshot players and living owned entities in deterministic order.
+
+    ``aoe_enemy`` leaves out the item's owner and everything they own.
+    """
 
     targets: list[tuple[str, PlayerState | PetState, bool]] = []
     for player_sid in context.player_sids:
+        if target_mode == "aoe_enemy" and player_sid == owner_sid:
+            continue
         player = context.match.state.get(player_sid)
         if player is None:
             continue
@@ -393,9 +402,11 @@ def periodic_global_damage(
     """Resolve one metadata-driven global damage pulse from an equipped item."""
 
     passive = activation.passive_metadata
-    if passive.get("target_mode") != "all_players_and_pets":
+    target_mode = passive.get("target_mode")
+    if target_mode not in PERIODIC_GLOBAL_DAMAGE_TARGET_MODES:
         raise ValueError(
-            "periodic_global_damage requires target_mode='all_players_and_pets'"
+            "periodic_global_damage requires target_mode to be one of "
+            f"{PERIODIC_GLOBAL_DAMAGE_TARGET_MODES}"
         )
 
     owner = context.match.state.get(activation.owner_sid)
@@ -421,7 +432,7 @@ def periodic_global_damage(
 
     # Target eligibility is fixed before the first packet of this activation.
     # A later committed activation creates its own fresh snapshot.
-    target_snapshot = _periodic_global_targets(context)
+    target_snapshot = _periodic_global_targets(context, activation.owner_sid, target_mode)
     offense = activation.offense or _snapshot_offense(owner, passive, context)
     outgoing_raw_damage = offense.damage
     # An item may own the flavor wording for its own activation line. Items

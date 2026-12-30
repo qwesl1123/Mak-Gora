@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import itertools
 import random
 import re
 
@@ -1585,47 +1586,56 @@ def scenario_chaos_bane_power_window_and_views() -> bool:
         snap = SOCKETS.snapshot_for(match, viewer.sid)
         lines = snap["log"]
         # Basic Attack uses floor(30 * .2) + d4. Vial still sees all five stacks.
-        hit = re.search(r"Roll d4 = (\d+).*Deals (\d+) Physical damage", lines[-8])
+        hit = re.search(r"Roll d4 = (\d+).*Deals (\d+) Physical damage", lines[-7])
         assert hit and int(hit[2]) == 6 + int(hit[1])
-        assert "Vial of Shadows hits" in lines[-4] and "10 Shadow damage" in lines[-4]
-        assert lines[-3] == f"{label}'s {_SHADOWMOURNE_FX} unleashes Chaos Bane!"
-        for index, target in zip((len(lines) - 2, len(lines) - 1), (owner, enemy)):
-            line = lines[index]
-            assert line.startswith("Chaos Bane hits ") and "Shadowmourne" not in line
-            (start, end, school), = snap["log_damage"][index]
-            assert school == "shadow" and line[start:end] == "18 Shadow"
-            assert line[end:] == " damage."
-            cue, = snap["log_resources"][index]
-            assert cue["side"] == ("you" if target == viewer else "enemy")
-            assert cue["end"] == len(line.removesuffix("."))
-            assert cue["event"] == {"kind": "damage", "by": "shadow", "source": "shadowmourne"}
-            assert cue["res"]["hp"] == target.res.hp
+        # The Vial still hits both champions. Chaos Bane hits the enemy alone.
+        for line in lines[-4:-2]:
+            assert "Vial of Shadows hits" in line and "10 Shadow damage" in line
+        assert lines[-2] == f"{label}'s {_SHADOWMOURNE_FX} unleashes Chaos Bane!"
+        index, line = len(lines) - 1, lines[-1]
+        assert line.startswith("Chaos Bane hits Mage") and "Shadowmourne" not in line
+        (start, end, school), = snap["log_damage"][index]
+        assert school == "shadow" and line[start:end] == "18 Shadow"
+        assert line[end:] == " damage."
+        cue, = snap["log_resources"][index]
+        assert cue["side"] == ("you" if viewer is enemy else "enemy")
+        assert cue["end"] == len(line.removesuffix("."))
+        assert cue["event"] == {"kind": "damage", "by": "shadow", "source": "shadowmourne"}
+        assert cue["res"]["hp"] == enemy.res.hp
         recovered = SOCKETS._combat_log_payload(match, viewer.sid, after=0)
         assert recovered["log"] == lines and recovered["log_damage"] == snap["log_damage"]
         assert "log_resources" not in recovered
-    assert match.combat_totals[owner.sid]["damage"] == 56 + int(hit[2])
+    assert owner.res.hp == owner.res.hp_max - 10
+    assert match.combat_totals[owner.sid]["damage"] == 38 + int(hit[2])
     assert effects.modify_stat(owner, "atk", owner.stats["atk"]) == 22
     return True
 
 
 def scenario_chaos_bane_entities_and_denial() -> bool:
-    for denial in ("stunned", "ring_of_ice_freeze", "feared"):
-        match, owner, enemy = _fifth_turn()
+    """It hits the enemy champion and all they own, never the wielder's side, from either seat."""
+    for denial, reverse in itertools.product(("stunned", "ring_of_ice_freeze", "feared"), (False, True)):
+        if reverse:
+            match, enemy, owner = _fifth_turn("mage", "warrior", None, _SHADOWMOURNE)
+        else:
+            match, owner, enemy = _fifth_turn()
         effects.apply_effect_by_id(owner, denial, overrides={"duration": 2})
         owner.stats.update(acc=0, crit=100)
         effects.apply_effect_by_id(enemy, "blocking_defence")
-        entities = [
-            _add_periodic_test_entity(player, kind, name=kind.title(), entity_type=kind)
-            for player in (owner, enemy) for kind in ("pet", "summon", "totem")
-        ]
+        own, theirs = (
+            [_add_periodic_test_entity(player, kind, name=kind.title(), entity_type=kind)
+             for kind in ("pet", "summon", "totem")]
+            for player in (owner, enemy)
+        )
+        actions = ("basic_attack", _DEF_PASS)
         with _fixed_vial_roll(1, calls := []):
-            submit_turn(match, "basic_attack", _DEF_PASS)
+            submit_turn(match, *(actions[::-1] if reverse else actions))
         assert not calls
-        assert all(pet.hp == 32 for pet in entities)
-        assert all(p.res.hp == p.res.hp_max - 18 for p in (owner, enemy))
-        assert match.combat_totals[owner.sid]["damage"] == 8 * 18
+        assert all(pet.hp == 32 for pet in theirs) and all(pet.hp == 50 for pet in own)
+        assert enemy.res.hp == enemy.res.hp_max - 18 and owner.res.hp == owner.res.hp_max
+        assert match.combat_totals[owner.sid]["damage"] == 4 * 18
         assert match.combat_totals[enemy.sid]["damage"] == 0
-        assert sum("Chaos Bane hits" in line for line in match.log) == 8
+        hits = [line for line in match.log if "Chaos Bane hits" in line]
+        assert len(hits) == 4 and all(participant_ref(enemy.sid) in line for line in hits), hits
     return True
 
 
@@ -1651,29 +1661,27 @@ def scenario_chaos_bane_blink_like_avoidance() -> bool:
             actions = ("overpower", dodge)
             submit_turn(match, *(actions[::-1] if reverse else actions))
             assert dodger.res.hp == before and pet.hp == 32
-            assert match.combat_totals[owner.sid]["damage"] - total == 36
+            assert match.combat_totals[owner.sid]["damage"] - total == 18
             assert effects.get_effect(owner, "soul_harvest")["stacks"] == 1
             for viewer in (owner, dodger):
                 snap = SOCKETS.snapshot_for(match, viewer.sid)
                 label = CLASSES[class_id]["name"] + ("(you)" if viewer == dodger else "")
                 index = snap["log"].index(f"{label} {reason} — Miss.")
-                assert "unleashes Chaos Bane!" in snap["log"][-4]
-                assert index >= len(snap["log"]) - 3
+                assert "unleashes Chaos Bane!" in snap["log"][-3]
+                assert index == len(snap["log"]) - 2
                 assert index not in snap["log_damage"] and index not in snap.get("log_resources", {})
 
-    # The wielder can dodge their own pulse. Their committed damage still
-    # reaches the other champion, even with two simultaneous activations.
+    # A wielder who dodges the enemy's pulse still sends out their own.
     match, mage, warrior = _fifth_turn("mage", "warrior", _SHADOWMOURNE, _SHADOWMOURNE)
     submit_turn(match, "blink", _DEF_PASS)
-    assert mage.res.hp == mage.res.hp_max and warrior.res.hp == warrior.res.hp_max - 28
+    assert mage.res.hp == mage.res.hp_max and warrior.res.hp == warrior.res.hp_max - 10
     assert match.combat_totals[mage.sid]["damage"] == 10
-    assert match.combat_totals[warrior.sid]["damage"] == 18
+    assert match.combat_totals[warrior.sid]["damage"] == 0
     return True
 
 
 def scenario_chaos_bane_protection_and_mindgames() -> bool:
     match, owner, enemy = _fifth_turn()
-    effects.apply_effect_by_id(owner, "divine_shield")
     enemy.stats.update(shadow_resist=5, magic_resist=3)
     expected = effects.resolve_incoming_damage(18, enemy, "magical", subschool="shadow")
     assert 5 < expected < effects.resolve_incoming_damage(18, enemy, "magical", subschool="fire")
@@ -1682,10 +1690,18 @@ def scenario_chaos_bane_protection_and_mindgames() -> bool:
     assert owner.res.hp == owner.res.hp_max and enemy.res.hp == enemy.res.hp_max - expected + 5
     assert match.combat_totals[owner.sid]["damage"] == expected - 5
     snap = SOCKETS.snapshot_for(match, owner.sid)
-    assert snap["log"][-2] == "Chaos Bane cannot harm Warrior(you); the target is immune."
     (start, end, _), = snap["log_damage"][len(snap["log"]) - 1]
     assert snap["log"][-1][start:end] == f"{expected} Shadow"
     assert snap["log"][-1][end:] == " damage. (5 absorbed by Barrier)"
+
+    # Immunity protects the enemy champion, and never their pets.
+    match, owner, enemy = _fifth_turn()
+    effects.apply_effect_by_id(enemy, "divine_shield")
+    pet = _add_periodic_test_entity(enemy, "imp")
+    submit_turn(match, _DEF_PASS, _DEF_PASS)
+    assert enemy.res.hp == enemy.res.hp_max and pet.hp == 32
+    assert match.combat_totals[owner.sid]["damage"] == 18
+    assert SOCKETS.snapshot_for(match, enemy.sid)["log"][-2] == "Chaos Bane cannot harm Mage(you); the target is immune."
 
     match, owner, caster = _fifth_turn("warrior", "priest")
     effects.apply_effect_by_id(owner, "mindgames", overrides={"source_sid": caster.sid})
@@ -1694,23 +1710,24 @@ def scenario_chaos_bane_protection_and_mindgames() -> bool:
         effects.add_absorb(player, 4, source_name="Barrier", effect_id="barrier")
         _add_periodic_test_entity(player, "imp", hp=50).hp = 30
     submit_turn(match, _DEF_PASS, _DEF_PASS)
-    for player in (owner, caster):
-        assert player.res.hp == player.res.hp_max - 2 and effects.absorb_total(player) == 4
-        assert player.pets["imp"].hp == 48
+    # Mindgames turns it into healing for the same targets, so the wielder's side gets none.
+    for player, healed in ((owner, 0), (caster, 18)):
+        assert player.res.hp == player.res.hp_max - 20 + healed and effects.absorb_total(player) == 4
+        assert player.pets["imp"].hp == 30 + healed
     assert match.combat_totals[owner.sid]["damage"] == 0
-    assert match.combat_totals[caster.sid]["healing"] == 72
+    assert match.combat_totals[caster.sid]["healing"] == 36
     return True
 
 
 def scenario_chaos_bane_commit_and_lethals() -> bool:
-    # Both Focus Charms are active at commitment, both drop below 70%
-    # during the first explosion. The second must still hit for 19.
+    # Both Focus Charms are active at commitment. The first explosion takes
+    # the second wielder below 70%, whose own must still hit for 19.
     gear = {**_SHADOWMOURNE, "trinket": "focus_charm"}
     match, a, b = _fifth_turn("warrior", "warrior", gear, gear)
     a.res.hp = b.res.hp = 80
     submit_turn(match, _DEF_PASS, _DEF_PASS)
-    assert a.res.hp == b.res.hp == 42
-    assert all(t["damage"] == 38 for t in match.combat_totals.values())
+    assert a.res.hp == b.res.hp == 61 < 0.7 * b.res.hp_max
+    assert all(t["damage"] == 19 for t in match.combat_totals.values())
 
     for reverse in (False, True):
         first, second = (_SHADOWMOURNE, None) if reverse else (None, _SHADOWMOURNE)
@@ -1722,17 +1739,26 @@ def scenario_chaos_bane_commit_and_lethals() -> bool:
         resolver.submit_action(match, attacker.sid, attack)
         assert resolver.resolve_turn(match)
         assert match.phase == "ended" and match.winner is None
-        assert owner.res.hp < -18 and attacker.res.hp == 0
+        assert owner.res.hp <= 0 and attacker.res.hp == 0
         assert not effects.has_effect(owner, "soul_harvest")
-        assert match.combat_totals[owner.sid]["damage"] == 36
+        assert match.combat_totals[owner.sid]["damage"] == 18
 
-        match, a, b = _fifth_turn("warrior", "warrior", _SHADOWMOURNE, _SHADOWMOURNE)
-        a.res.hp, b.res.hp = (18, 36) if reverse else (36, 18)
+        # The wielder outlives their own explosion, however little HP they have left.
+        match, a, b = _fifth_turn("warrior", "warrior", first, second)
+        owner, enemy = (a, b) if reverse else (b, a)
+        owner.res.hp, enemy.res.hp = 1, 18
         match.submitted = {sid: {"ability_id": _DEF_PASS} for sid in match.players}
         assert resolver.resolve_turn(match)
-        assert match.phase == "ended" and match.winner is None
-        assert sum("unleashes Chaos Bane!" in line for line in match.log) == 2
-        assert all(t["damage"] == 36 for t in match.combat_totals.values())
+        assert match.phase == "ended" and match.winner == owner.sid and owner.res.hp == 1
+
+    # The first explosion fells the second wielder, whose own still goes off.
+    match, a, b = _fifth_turn("warrior", "warrior", _SHADOWMOURNE, _SHADOWMOURNE)
+    a.res.hp = b.res.hp = 18
+    match.submitted = {sid: {"ability_id": _DEF_PASS} for sid in match.players}
+    assert resolver.resolve_turn(match)
+    assert match.phase == "ended" and match.winner is None
+    assert sum("unleashes Chaos Bane!" in line for line in match.log) == 2
+    assert all(t["damage"] == 18 for t in match.combat_totals.values())
     return True
 
 
@@ -1740,14 +1766,14 @@ def scenario_chaos_bane_shield_checkpoint() -> bool:
     match, owner, paladin = _fifth_turn("warrior", "paladin")
     effects.apply_effect_by_id(paladin, "shield_of_vengeance", overrides={"duration": 2, "absorbed": 10})
     effects.add_absorb(paladin, 5, source_name="Shield of Vengeance", effect_id="shield_of_vengeance")
-    owner.res.hp, paladin.res.hp = 33, 13
+    owner.res.hp, paladin.res.hp = 15, 13
     submit_turn(match, _DEF_PASS, _DEF_PASS)
     assert owner.res.hp == paladin.res.hp == 0 and match.winner is None
     assert match.phase == "ended" and not effects.has_effect(owner, "soul_harvest")
     assert match.log.index("Shield of Vengeance explodes!") > max(
         i for i, line in enumerate(match.log) if "Chaos Bane hits" in line
     )
-    assert match.combat_totals[owner.sid]["damage"] == 31
+    assert match.combat_totals[owner.sid]["damage"] == 13
     assert match.combat_totals[paladin.sid]["damage"] == 15
     return True
 

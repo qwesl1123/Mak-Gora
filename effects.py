@@ -1278,8 +1278,8 @@ _EFFECT_PANEL_DISPLAY_NAMES: Dict[str, str] = {
 _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Soul Harvest": (
         "Attack increased by {mult}%. Chaos Bane: At 5 stacks, unleash Shadow damage equal to "
-        "60% of your Attack against all champions, pets and summons at the end of the turn, "
-        "including yourself. Consumes all Soul Harvest stacks."
+        "60% of your Attack against the enemy champion and all their pets and summons at the end "
+        "of the turn. Consumes all Soul Harvest stacks."
     ),
     "Rending Roar": "Dragon Roar bleed deals Physical damage each turn.",
     "Astral Surge": "Able to cast Starfire (if not on cooldown).",

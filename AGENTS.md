@@ -309,14 +309,16 @@ hit and immunity lines use that name instead of the item's.
 Use explicit `dice: None` for scaling alone. In the same periodic batch,
 dispatch ordinary items first, then commit all cycle finishers' effective
 damage, outgoing modifiers and Mindgames state before applying any of them.
-Keep canonical ordering within each group. Each activation still targets both
-champions regardless of HP and all then-living owned entities. Consume the
+Keep canonical ordering within each group. `target_mode` picks the targets:
+`all_players_and_pets` (Vial of Shadows) covers both champions regardless of HP
+and all then-living owned entities. `aoe_enemy` (Chaos Bane) covers the same on
+the opposing side only, never the wielder or anything they own. Consume the
 cycle buffs after the last packet and before the existing reaction checkpoint.
 For Shadowmourne this means Vial of Shadows sees the fifth stack, both Chaos
 Banes can fire on a lethal turn, and Shield of Vengeance reacts afterward.
 Chaos Bane opts into `respect_untargetable`. Blink-like abilities skip only
-the dodging champion, including the wielder, while owned entities still take
-their own packets. Vial retains its existing behavior through Blink.
+the dodging champion, while their owned entities still take their own packets.
+Vial retains its existing behavior through Blink.
 
 ### Periodic self-sacrifice empowerment
 
