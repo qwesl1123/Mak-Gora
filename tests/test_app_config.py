@@ -187,6 +187,18 @@ class AssetTests(unittest.TestCase):
                         missing.add(url)
         self.assertEqual(missing - MISSING_ART, set())
 
+    def test_arena_loader_precedes_blocking_assets(self):
+        home, duel = (self.client.get(path).get_data(as_text=True) for path in ("/", "/duel"))
+        self.assertRegex(home, r'<a href="/duel" class="[^"]*mode-card-pvp')
+        dialog = re.compile(r'<dialog id="arenaLoading".*?</dialog>', re.S)
+        self.assertEqual(len(dialog.findall(home)), 1)
+        self.assertEqual(dialog.findall(home), dialog.findall(duel))
+        for html in (home, duel):
+            self.assertLess(html.index("#arenaLoading::backdrop"), html.index('<dialog id="arenaLoading"'))
+            self.assertLess(html.index('</dialog>'), html.index('screen.showModal()'))
+        for resource in ('rel="stylesheet"', '<script src='):
+            self.assertLess(duel.index('screen.showModal()'), duel.index(resource))
+
     def test_duel_carvings_are_shipped(self):
         self.app.static_folder = str(APP.parent / "static")
         html = self.client.get("/duel").get_data(as_text=True)

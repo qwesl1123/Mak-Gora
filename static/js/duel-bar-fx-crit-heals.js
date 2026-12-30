@@ -3,6 +3,7 @@
 (() => {
   const { add, kit } = window.barFx;
   const {
+    artwork,
     back,
     behind,
     blade,
@@ -111,20 +112,21 @@
     [0.84, "#fbffe6", 1],
     [1, "#ffffff", 1],
   ]);
-  // A small picture painted once, pixel by pixel, and kept.
-  const kept = {};
-  const bake = (id, w, h, shade) => {
-    if (kept[id]) return kept[id];
+  // A small picture painted one row at a time.
+  function* bake(w, h, shade) {
     const cv = document.createElement("canvas");
     cv.width = w;
     cv.height = h;
     const g = cv.getContext("2d"),
       image = g.createImageData(w, h),
       data = new Int32Array(image.data.buffer);
-    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++) data[i++] = shade(x, y);
+    for (let y = 0, i = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) data[i++] = shade(x, y);
+      yield;
+    }
     g.putImageData(image, 0, 0);
-    return (kept[id] = cv);
-  };
+    return cv;
+  }
   // A strip of picture laid along a line of points.
   const ribbon = (c, e, strip, pts, wide) => {
     const u = e.u,
@@ -457,10 +459,10 @@
     move(t) {
       return kick(t, this.burst, 0.07, 0.4, 3.6);
     },
-    atlas(k) {
+    warmFor: "mage",
+    artKey: (W, u) => Math.max(2, Math.round(2 * u * 10) / 10),
+    *buildArt(k) {
       // eight crystals, painted once at this size and then only moved
-      const made = (this.made ||= new Map());
-      if (made.has(k)) return made.get(k);
       const w = 26,
         h = 44,
         cv = document.createElement("canvas");
@@ -476,7 +478,7 @@
           [0.76, "#b6eeff"],
           [1, "#ffffff"],
         ]);
-      for (let j = 0, i = 0; j < cv.height; j++)
+      for (let j = 0, i = 0; j < cv.height; j++) {
         for (let p = 0; p < cv.width; p++, i++) {
           const id = (p / (w * k)) | 0,
             x = (p + 0.5) / k - id * w - w / 2,
@@ -511,16 +513,15 @@
           col = shine(col, rgba(255, 255, 255), clamp(1 - edge * 2.2) * 0.6 + clamp(1 - side * 1.6) * 0.75);
           data[i] = veil(col, Math.min(1, side * 2.4) * clamp(y / 9) * (0.8 + 0.2 * cloud));
         }
+        yield;
+      }
       g.putImageData(image, 0, 0);
-      const one = { cv, w, h };
-      if (made.size > 3) made.clear();
-      made.set(k, one);
-      return one;
+      return { cv, w, h, k };
     },
     draw(c, t, e) {
       const { u, x0, x1, W, span, mid, S } = place(e),
-        k = Math.max(2, Math.round(2 * u * 10) / 10),
-        art = this.atlas(k),
+        art = artwork(this, W, u),
+        k = art.k,
         s = t - this.burst,
         n = clamp(Math.round(W / 11), 8, 26),
         chill = ease(seg(t, 0.06, 0.22)),
@@ -1579,15 +1580,13 @@
     move(t) {
       return kick(t, this.lit, 0.05, 0.34);
     },
-    draw(c, t, e) {
-      const { u, x0, x1, W, span, mid, S } = place(e),
-        X = clamp(mid, 12, W - 12),
-        Y = 9,
-        R = 45,
-        turn = -0.12 + t * 0.1,
-        open = ease(seg(t, 0, 0.5)),
-        gone = ease(seg(t, 1.35, 2)),
-        power = 0.55 + 0.6 * Math.exp(-Math.pow((t - this.lit) / 0.22, 2)) + 0.12 * Math.sin(t * 5);
+    warmFor: "priest",
+    radius: 45,
+    artKey(W, u) {
+      return Math.ceil(this.radius * 2.08 * u * 2);
+    },
+    *buildArt(D) {
+      const R = this.radius;
       const PANES = (this.panes ||= [
         ["#0a1a6e", "#2f62ff", "#c4dcff"],
         ["#6e0612", "#f0263a", "#ffc0a8"],
@@ -1652,76 +1651,81 @@
           wob = noise(x * 5 + 60, y * 5);
         return PANES[tint](0.18 + 0.3 * hash(id * 3.7) + 0.3 * wob + k);
       };
-      const D = Math.ceil(R * 2.08 * u * 2),
-        made = (this.made ||= new Map()),
-        art =
-          made.get(D) ||
-          (() => {
-            // painted once per size, unlit and lit; after that only the light changes
-            const plate = light => {
-              const cv = document.createElement("canvas");
-              cv.width = cv.height = D;
-              const g = cv.getContext("2d"),
-                image = g.createImageData(D, D),
-                data = new Int32Array(image.data.buffer);
-              for (let j = 0, i = 0; j < D; j++)
-                for (let k = 0; k < D; k++, i++) {
-                  const x = ((k + 0.5) / D) * R * 2.08 - R * 1.04,
-                    y = ((j + 0.5) / D) * R * 2.08 - R * 1.04,
-                    r = dist(x, y),
-                    rho = r / R;
-                  if (rho > 1.02) continue;
-                  const [d, tint] = pane(rho, Math.atan2(y, x), x, y);
-                  let col;
-                  if (d < -1.15 && rho < 0.9) {
-                    const lead = seam(x * 6.6 + 90, y * 6.6 + 90),
-                      q = glass(rho < 0.5 ? 4 : 0, x + 40, y, light * 0.16 - 0.16);
-                    col = blend(
-                      rgba(8, 7, 12),
-                      lit(q, 0.3 + 0.6 * light),
-                      clamp(lead * 9 - 0.2) * clamp((-1.15 - d) * 1.6),
-                    );
-                  } else if (d > 0.55) {
-                    const lead = seam(x * 5.4 + 60, y * 5.4 + 60),
-                      edge = clamp((d - 0.55) * 1.1);
-                    col = blend(
-                      rgba(12, 9, 12),
-                      lit(
-                        glass(tint, x, y, light * 0.13 + Math.exp(-rho * 3) * 0.16 * light - 0.1),
-                        0.35 + 0.75 * light,
-                      ),
-                      Math.min(edge, clamp(lead * 9 - 0.25)),
-                    );
-                  } else {
-                    const groove =
-                        rho >= 0.9 ? Math.abs((((rho - 0.9) * R) % 4.4) - 2.2) / 2.2 : clamp(Math.abs(d + 0.3) / 0.9),
-                      face = clamp(
-                        0.3 +
-                          ((-x * 0.5 - y * 0.8) / Math.max(4, r)) * 0.25 +
-                          (1 - groove) * 0.55 +
-                          noise(x * 9 + 90, y * 9 + 90) * 0.18,
-                      ),
-                      stone = blend(rgba(22, 15, 11), rgba(214, 164, 84), face * face * 1.15);
-                    col = rho > 0.985 ? lit(stone, 0.5) : shine(stone, rgba(255, 200, 110), light * 0.16 * face);
-                  }
-                  data[i] = veil(col, clamp((1.02 - rho) * R * 1.5));
-                }
-              g.putImageData(image, 0, 0);
-              return { cv, data };
-            };
-            const sheet2 = size => {
-                const cv = document.createElement("canvas");
-                cv.width = cv.height = size;
-                return { cv, g: cv.getContext("2d") };
-              },
-              mask = sheet2(48);
-            mask.image = mask.g.createImageData(48, 48);
-            mask.data = new Int32Array(mask.image.data.buffer);
-            const one = { dark: plate(0.1), bright: plate(1), mask, cut: sheet2(D) };
-            if (made.size > 3) made.clear();
-            made.set(D, one);
-            return one;
-          })();
+      // painted once per size, unlit and lit; after that only the light changes
+      function* plate(light) {
+        const cv = document.createElement("canvas");
+        cv.width = cv.height = D;
+        const g = cv.getContext("2d"),
+          image = g.createImageData(D, D),
+          data = new Int32Array(image.data.buffer);
+        for (let j = 0, i = 0; j < D; j++) {
+          for (let k = 0; k < D; k++, i++) {
+            const x = ((k + 0.5) / D) * R * 2.08 - R * 1.04,
+              y = ((j + 0.5) / D) * R * 2.08 - R * 1.04,
+              r = dist(x, y),
+              rho = r / R;
+            if (rho > 1.02) continue;
+            const [d, tint] = pane(rho, Math.atan2(y, x), x, y);
+            let col;
+            if (d < -1.15 && rho < 0.9) {
+              const lead = seam(x * 6.6 + 90, y * 6.6 + 90),
+                q = glass(rho < 0.5 ? 4 : 0, x + 40, y, light * 0.16 - 0.16);
+              col = blend(
+                rgba(8, 7, 12),
+                lit(q, 0.3 + 0.6 * light),
+                clamp(lead * 9 - 0.2) * clamp((-1.15 - d) * 1.6),
+              );
+            } else if (d > 0.55) {
+              const lead = seam(x * 5.4 + 60, y * 5.4 + 60),
+                edge = clamp((d - 0.55) * 1.1);
+              col = blend(
+                rgba(12, 9, 12),
+                lit(
+                  glass(tint, x, y, light * 0.13 + Math.exp(-rho * 3) * 0.16 * light - 0.1),
+                  0.35 + 0.75 * light,
+                ),
+                Math.min(edge, clamp(lead * 9 - 0.25)),
+              );
+            } else {
+              const groove =
+                  rho >= 0.9 ? Math.abs((((rho - 0.9) * R) % 4.4) - 2.2) / 2.2 : clamp(Math.abs(d + 0.3) / 0.9),
+                face = clamp(
+                  0.3 +
+                    ((-x * 0.5 - y * 0.8) / Math.max(4, r)) * 0.25 +
+                    (1 - groove) * 0.55 +
+                    noise(x * 9 + 90, y * 9 + 90) * 0.18,
+                ),
+                stone = blend(rgba(22, 15, 11), rgba(214, 164, 84), face * face * 1.15);
+              col = rho > 0.985 ? lit(stone, 0.5) : shine(stone, rgba(255, 200, 110), light * 0.16 * face);
+            }
+            data[i] = veil(col, clamp((1.02 - rho) * R * 1.5));
+          }
+          yield;
+        }
+        g.putImageData(image, 0, 0);
+        return { cv, data };
+      }
+      const sheet2 = size => {
+          const cv = document.createElement("canvas");
+          cv.width = cv.height = size;
+          return { cv, g: cv.getContext("2d") };
+        },
+        mask = sheet2(48);
+      mask.image = mask.g.createImageData(48, 48);
+      mask.data = new Int32Array(mask.image.data.buffer);
+      return { dark: yield* plate(0.1), bright: yield* plate(1), mask, cut: sheet2(D) };
+    },
+    draw(c, t, e) {
+      const { u, x0, x1, W, span, mid, S } = place(e),
+        X = clamp(mid, 12, W - 12),
+        Y = 9,
+        art = artwork(this, W, u),
+        D = art.bright.cv.width,
+        R = this.radius,
+        turn = -0.12 + t * 0.1,
+        open = ease(seg(t, 0, 0.5)),
+        gone = ease(seg(t, 1.35, 2)),
+        power = 0.55 + 0.6 * Math.exp(-Math.pow((t - this.lit) / 0.22, 2)) + 0.12 * Math.sin(t * 5);
       const through = (picture, alpha) => {
         // the picture, seen only where alpha(rho, angle) lets it through
         const { mask, cut } = art;
@@ -1882,21 +1886,8 @@
         kick(t, this.loose + 0.1, 0.055, 0.4, 1.6),
       );
     },
-    draw(c, t, e) {
-      const { u, x0, x1, W, span, S } = place(e),
-        s = t - this.loose,
-        grip = clamp(x0 + 4, Math.min(30, W / 2), Math.max(W / 2, W - 24)),
-        rise = back(seg(t, 0, 0.24)),
-        gone = ease(seg(t, 1.32, 1.85));
-      const pull =
-          s < 0
-            ? ease(seg(t, 0.2, 0.74)) * (1 + 0.012 * Math.sin(t * 95) * seg(t, 0.7, 0.8))
-            : -0.16 * Math.exp(-7 * s) * Math.cos(s * 70),
-        rest = grip - 10,
-        nock = s < 0 ? rest - 21 * pull : rest + 7 * Math.exp(-8 * s) * Math.sin(s * 75),
-        tail = s < 0 ? nock : mix(nock, x1 - 33, Math.min(1, s / 0.12)),
-        head = tail + 35,
-        stuck = s - 0.12;
+    warmFor: "hunter",
+    *buildArt() {
       const YEW = (this.yew ||= ramp([
           [0, "#1a0c04"],
           [0.25, "#4a2410"],
@@ -1911,7 +1902,7 @@
           [0.75, "#b7a88c"],
           [1, "#fffbe9"],
         ]));
-      const limb = bake("bowlimb", 420, 40, (px, py) => {
+      return yield* bake(420, 40, (px, py) => {
         // yew with a horn belly, bound with sinew, tipped with horn
         const a = px / 420,
           v = (py - 19.5) / 20,
@@ -1941,6 +1932,23 @@
         if (!bind && Math.abs(n - 0.3) < 0.07) col = lit(col, 0.55);
         return veil(col, clamp((1 - w) * 7));
       });
+    },
+    draw(c, t, e) {
+      const { u, x0, x1, W, span, S } = place(e),
+        s = t - this.loose,
+        grip = clamp(x0 + 4, Math.min(30, W / 2), Math.max(W / 2, W - 24)),
+        rise = back(seg(t, 0, 0.24)),
+        gone = ease(seg(t, 1.32, 1.85));
+      const pull =
+          s < 0
+            ? ease(seg(t, 0.2, 0.74)) * (1 + 0.012 * Math.sin(t * 95) * seg(t, 0.7, 0.8))
+            : -0.16 * Math.exp(-7 * s) * Math.cos(s * 70),
+        rest = grip - 10,
+        nock = s < 0 ? rest - 21 * pull : rest + 7 * Math.exp(-8 * s) * Math.sin(s * 75),
+        tail = s < 0 ? nock : mix(nock, x1 - 33, Math.min(1, s / 0.12)),
+        head = tail + 35,
+        stuck = s - 0.12;
+      const limb = artwork(this, W, u);
       const show = (1 - gone) * seg(t, 0, 0.1),
         bend = Math.max(-0.2, pull),
         tips = [];
@@ -2832,11 +2840,10 @@
         kick(t, this.strike + 0.02, 0.1, 0.62, 0),
       );
     },
-    forge(W, u) {
+    warmFor: "paladin",
+    artKey: (W, u) => W.toFixed(1) + "|" + u.toFixed(2),
+    *buildArt(key, W, u) {
       // plates and hammer are painted once, pixel by pixel, for this size of bar
-      const made = (this.made ||= new Map()),
-        name = W.toFixed(1) + "|" + u.toFixed(2);
-      if (made.has(name)) return made.get(name);
       const k = clamp(2.4 * u, 1.6, 3.4),
         STEEL = ramp([
           [0, "#0c0d11"],
@@ -2854,18 +2861,8 @@
           [0.92, "#fff6c4"],
           [1, "#ffffff"],
         ]);
-      const paint = (w, h, shade) => {
-        const cv = document.createElement("canvas");
-        cv.width = Math.ceil(w * k);
-        cv.height = Math.ceil(h * k);
-        const g = cv.getContext("2d"),
-          image = g.createImageData(cv.width, cv.height),
-          data = new Int32Array(image.data.buffer);
-        for (let j = 0, i = 0; j < cv.height; j++)
-          for (let p = 0; p < cv.width; p++) data[i++] = shade((p + 0.5) / k, (j + 0.5) / k);
-        g.putImageData(image, 0, 0);
-        return cv;
-      };
+      const paint = (w, h, shade) =>
+        bake(Math.ceil(w * k), Math.ceil(h * k), (x, y) => shade((x + 0.5) / k, (y + 0.5) / k));
       const half = W / 2,
         crown = Math.min(26, W * 0.2),
         metal = (d, nx, ny, x, y) => {
@@ -2912,7 +2909,7 @@
         });
       const HW = 50,
         HH = 40,
-        head = paint(HW, HH, (x, y) => {
+        head = yield* paint(HW, HH, (x, y) => {
           // the head of the hammer, with a stub of its haft that fades away
           const dx = Math.abs(x - HW / 2),
             yy = y - 20,
@@ -2941,16 +2938,13 @@
               )
             : face;
         });
-      const one = { k, up: plate(false), down: plate(true), head, HW, HH, half, crown };
-      if (made.size > 3) made.clear();
-      made.set(name, one);
-      return one;
+      return { k, up: yield* plate(false), down: yield* plate(true), head, HW, HH, half, crown };
     },
     draw(c, t, e) {
       const { u, x0, x1, W, span, mid, S } = place(e),
         w = e.w,
         h = e.h,
-        art = this.forge(W, u),
+        art = artwork(this, W, u),
         s = t - this.strike,
         half = W / 2,
         leave = seg(t, 1.86, 2.45),

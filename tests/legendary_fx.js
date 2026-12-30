@@ -27,7 +27,8 @@
   const watched = new Map();
   window.IntersectionObserver = class {
     constructor(callback) { this.callback = callback; }
-    observe(span) { watched.set(span, this.callback); }
+    // Codex art observes its cards independently of the legendary spans.
+    observe(span) { if (span.matches(".fx")) watched.set(span, this.callback); }
     unobserve(span) { watched.delete(span); }
   };
   function visible(span, show) {
@@ -414,6 +415,31 @@
     }
   }
 
+  function testSharedDragonwrath() {
+    const staff = `[[fx:fx_dragonwrath]]${orangeItems[1]}[[/fx]]`;
+    for (let i = 0; i < 3; i++) appendLine(staff, "logLineTurn");
+    const spans = [...logDiv.querySelectorAll(".fx_dragonwrath")];
+    spans.forEach(span => visible(span, true));
+    counts(0, 1, 0);
+    fire(frames);
+    fire(frames);
+    counts(0, 1, 0);
+    check(spans.length === 3 && spans.every(span => span.querySelectorAll(".arcane-orb").length === 4),
+      "Lost Dragonwrath orbs while sharing frames");
+    const layers = [...logDiv.querySelectorAll("canvas.arcane-trail")];
+    if (devicePixelRatio === 1 && "filter" in (window.CanvasRenderingContext2D?.prototype || {})) {
+      check(layers.length === 12 && layers.every(c => c.width && c.height), "Missing shared trails");
+    }
+    visible(spans[0], false);
+    fire(frames);
+    check(layers.every(c => !c.width && !c.isConnected), "Retained unused Dragonwrath layers");
+    check(spans[1].querySelector(".trail-segment").getAttribute("d")?.includes("L"),
+      "Did not resume vector trails");
+    disposeLegendaryFx(logDiv);
+    logDiv.replaceChildren();
+    counts(0, 0, 0);
+  }
+
   async function test() {
     // Discard the unrelated initial pet alignment timeout.
     delays.clear();
@@ -533,6 +559,7 @@
     setItemLabel(friendlyWeapon, "<img>[[fx:fx_thunderfury]]<b>&[[/fx]]");
     check(!friendlyWeapon.querySelector("img,b") && friendlyWeapon.textContent === "<img><b>&", "Escaping");
     setItemLabel(friendlyWeapon, null);
+    testSharedDragonwrath();
     testSharedDusk();
     testHistory();
     testLogSync();

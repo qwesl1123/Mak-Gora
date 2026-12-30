@@ -6,6 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1c100a" />
   <title>Mak'Gora — Home</title>
+  {% import "arena-loading.html" as loading %}
+  {{ loading.style() }}
   <link rel="icon" href="{{ versioned_static('branding/favicon.ico') }}" sizes="16x16 32x32 48x48" />
   <link rel="icon" href="{{ versioned_static('branding/icon-192.png') }}" type="image/png" sizes="192x192" />
   <link rel="apple-touch-icon" href="{{ versioned_static('branding/apple-touch-icon.png') }}" />
@@ -641,6 +643,34 @@
 </head>
 
 <body>
+  {{ loading.screen() }}
+  <script>
+    (() => {
+      const screen = document.getElementById("arenaLoading");
+      if (!screen.showModal) return;
+      // Leave new tabs, downloads and modified clicks to the browser.
+      document.addEventListener("click", event => {
+        const link = event.target.closest("a.mode-card-pvp");
+        if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey ||
+            event.altKey || event.shiftKey || link.target || link.hasAttribute("download")) return;
+        event.preventDefault();
+        if (screen.open) return;
+        screen.showModal();
+        // Paint once on the current document, even with a cached destination.
+        let pending = true;
+        const enter = () => {
+          if (!pending) return;
+          pending = false;
+          location.assign(link.href);
+        };
+        requestAnimationFrame(() => requestAnimationFrame(enter));
+        setTimeout(enter, 100); // Animation frames can pause on a background tab.
+      });
+      window.addEventListener("pageshow", event => {
+        if (event.persisted) screen.close();
+      });
+    })();
+  </script>
 
   <div class="page">
 

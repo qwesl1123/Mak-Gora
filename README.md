@@ -75,14 +75,14 @@ have not been verified.
 ### Application layout
 
 Launch from the **deployed application root**. The source checkout is flat.
-Keep `app.py` at the root, the three HTML files under `templates/`, and the
+Keep `app.py` at the root, the HTML files under `templates/`, and the
 duel package under `games/duel/`. In that package, put `abilities.py`, `balance.py`,
 `classes.py`, `items.py` and `pets.py` under `content/`. Keep `__init__.py`,
 `availability.py`, `routes.py`, `sockets.py` and `state.py` at package level.
 The remaining game modules go under `engine/`.
 
 Copy everything in the `static/` folder into `static/` beside `app.py`, then
-copy `duel.html`, `makgora-home.html` and `whats-new.html` into `templates/`
+copy the shared `arena-loading.html` first, then `duel.html`, `makgora-home.html` and `whats-new.html` into `templates/`
 from the same revision. Open `/`, `/whats-new` and `/duel` and check in the
 browser's network panel that each file under `/static/` loads with HTTP 200.
 

@@ -612,6 +612,79 @@ function testStatusPlayback(timers) {
   status("--");
 }
 
+// Give the first-use artwork idle time by hand. The two Rose Window plates must already
+// be painted when the heal starts. Its small moving mask is separate.
+function testBarPreparation() {
+  if (document.hidden) return;
+  receive("duel_role", "P1", "priest");
+  const box = friendlyHpContainer, queue = new Set();
+  const { requestIdleCallback: request, cancelIdleCallback: cancel } = window;
+  const proto = CanvasRenderingContext2D.prototype, { putImageData, drawImage } = proto;
+  let plates = 0, copies = 0, scratch;
+  const step = (ms = 10) => {
+    check(queue.size === 1, "expected one idle callback for bar preparation");
+    const [run] = queue;
+    queue.delete(run);
+    run({ timeRemaining: typeof ms === "function" ? ms : () => ms });
+  };
+  const drain = () => {
+    for (let i = 0; queue.size && i < 500; i++) step();
+    check(!queue.size, "bar preparation did not finish");
+  };
+  try {
+    window.requestIdleCallback = fn => { queue.add(fn); return fn; };
+    window.cancelIdleCallback = fn => queue.delete(fn);
+    receive("duel_snapshot", { ...fixture.snapshots.priest, enemy_class_id: "" });
+    box.scrollIntoView({ block: "center" });
+    const { top, bottom } = box.getBoundingClientRect();
+    if (bottom <= 0 || top >= innerHeight) return;
+    const before = box.outerHTML;
+    proto.putImageData = function (image, ...args) {
+      if (image.width === image.height && image.width > 48) plates++;
+      return putImageData.call(this, image, ...args);
+    };
+    proto.drawImage = function (...args) {
+      if (!this.canvas.isConnected) {
+        copies++;
+        scratch = [this.canvas, args[0]];
+      }
+      return drawImage.apply(this, args);
+    };
+    step(0);
+    step();
+    check(!plates && queue.size, "built a whole window in one slice");
+    drain();
+    check(plates === 2 && !copies && box.outerHTML === before, "prepared the wrong artwork or changed the bar");
+    barFx.prepare(box, "priest");
+    check(!queue.size, "an unchanged champion queued its artwork again");
+    barFx.prepare(box, "mage");
+    barFx.play(box, barEffects.healing.priest[1], { from: 0.4, to: 0.72 });
+    check(barFx.pending && plates === 2, "the first critical heal rebuilt its plates");
+    const active = copies;
+    step();
+    check(copies === active && !queue.size, "sample competed with a live effect");
+    barFx.stop(box);
+    const resting = box.outerHTML;
+    let budget = 1;
+    step(() => budget-- > 0 ? 10 : 0);
+    check(copies === active && queue.size, "sample started after its idle budget ran out");
+    drain();
+    check(copies > active && box.outerHTML === resting && !barFx.pending, "preparation missed the raster or changed the bar");
+    check(scratch.every(canvas => canvas.width === 0), "sample kept its scratch canvases");
+    barFx.prepare(box, "mage");
+    check(!queue.size, "repeated the first fire raster");
+    barFx.prepare(box, "paladin");
+    step();
+    barFx.stop();
+    check(!queue.size && !barFx.pending, "duel reset left bar work behind");
+  } finally {
+    barFx.stop();
+    Object.assign(window, { requestIdleCallback: request, cancelIdleCallback: cancel });
+    Object.assign(proto, { putImageData, drawImage });
+    receive("disconnect");
+  }
+}
+
 // Steps the bar effects by hand, 20 frames a second, and compares the end of the health and the
 // shield that the browser computes with the real values. No time passes for CSS transitions here,
 // so one that starts by mistake keeps the old value and fails the check.
@@ -852,6 +925,12 @@ function testResourcePlayback(timers) {
     }
     step();
     final(turn, name + " settled");
+    const observer = new MutationObserver(() => {});
+    for (const part of Object.values(bars).flat()) observer.observe(part, { childList: true, attributeFilter: ["class"] });
+    send(turn);
+    const changed = observer.takeRecords();
+    observer.disconnect();
+    check(!changed.length, name + " repeated snapshot rewrote bar labels or classes");
     check(!timers.size, name + " left a timer");
   }
 
@@ -1274,6 +1353,20 @@ async function testBarLooks() {
   };
   const picture = bar => bar.parentElement.querySelector(".bar-look").toDataURL();
   friendlyHpBar.scrollIntoView({ block: "center" });
+  await new Promise(requestAnimationFrame);
+  const box = friendlyHpContainer, cover = box.querySelector(".bar-look.over");
+  // The extra picture is needed until a broken shield finishes shrinking.
+  const hit = shield => barFx.play(box, "smolder", { from: 0.7, to: 0.4, shield: { from: shield, to: 0 } });
+  hit(0);
+  await new Promise(requestAnimationFrame);
+  check(getComputedStyle(cover).display === "none", "painted a cover without a shield");
+  barFx.stop(box);
+  hit(0.2);
+  await new Promise(requestAnimationFrame);
+  check(getComputedStyle(cover).display === "block" && cover.toDataURL() === picture(friendlyHpBar),
+    "missing health over a shrinking shield");
+  await until(() => getComputedStyle(cover).display === "none", "kept the cover after the shield broke");
+  barFx.stop(box);
   const show = (id, hp, power, phase = "instant") => renderChampionResources({
     side: "you", resource: { id, label: id },
     res: { hp, hp_max: 100, absorb: 0, [id]: power, [id + "_max"]: 100 },
@@ -1435,6 +1528,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   try {
     testInput();
     testDamageColors();
+    testBarPreparation();
     testPlayback("text");
     testPlayback("buttons");
     await testBarLooks();

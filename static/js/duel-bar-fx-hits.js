@@ -96,6 +96,8 @@
 
   // Smolder. A ragged ember line eats the lost health back to its new edge.
   add("smolder", {
+    warmFor: "mage",
+    sampleAt: 0.32,
     secs: 1.05,
     draw(c, t, e) {
       inside(c, e);

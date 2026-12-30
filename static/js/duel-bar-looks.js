@@ -385,6 +385,7 @@ vec3 contents(vec2 p, vec3 bed){
   if (!gl) return;
 
   const bars = new Map();
+  const waiting = new Set(); // bars whose effect still has to position the edge this frame
   const made = {}; // the finished program of each kind
   const linking = new Map();
   let lost = false,
@@ -437,6 +438,7 @@ vec3 contents(vec2 p, vec3 bed){
   stage.addEventListener("webglcontextlost", event => {
     event.preventDefault();
     lost = true;
+    waiting.clear();
     linking.clear();
     for (const kind of KINDS) wear(kind, null);
     for (const bar of bars.values()) bar.box.classList.remove("is-live"); // back to the plain bars
@@ -509,7 +511,7 @@ vec3 contents(vec2 p, vec3 bed){
     if (!held(bar)) return null;
     const text = bar.box.style.getPropertyValue("--bar-fx-edge"),
       edge = parseFloat(text);
-    return Number.isFinite(edge) ? clamp(text.includes("%") ? edge / 100 : edge / (bar.box.clientWidth || 1)) : null;
+    return Number.isFinite(edge) ? clamp(text.includes("%") ? edge / 100 : edge / bar.cssWidth) : null;
   }
 
   // ---- one bar -----------------------------------------------------------------------
@@ -534,7 +536,7 @@ vec3 contents(vec2 p, vec3 bed){
       time: 20 + clock,
       level: 0, target: 0, from: 0, last: 0, since: 1, began: 0,
       trail: 0, hold: 0, flow: 0, tilt: 0, swing: 0, speed: 0, stir: 0, gain: 0, dead: 0,
-      seen: true, w: 0, h: 0,
+      seen: true, w: 0, h: 0, cssWidth: 1, layered: false,
     };
     bars.set(box, bar);
     const attributes = { attributes: true, attributeFilter: ["style", "class"] };
@@ -546,27 +548,36 @@ vec3 contents(vec2 p, vec3 bed){
     sizes.observe(box);
     measure(bar);
     read(bar);
-    paint(bar); // Pet rows are built anew every turn and must not flicker.
+    paint(bar); // A newly summoned pet needs its picture straight away.
   }
   function drop(bar) {
+    waiting.delete(bar);
     bars.delete(bar.box);
     sight.unobserve(bar.box);
     sizes.unobserve(bar.box);
     bar.canvas.width = bar.over.width = 0; // iPhones are slow to give canvas memory back.
   }
-  function measure(bar) {
+  function measure(bar, paintingThisTick = false) {
     const w = bar.box.clientWidth,
       h = bar.box.clientHeight;
     if (!w || !h) return;
+    // Keep the CSS size even if the pixel cap leaves the canvas size unchanged. Reading
+    // clientWidth after an effect writes its edge would force layout on every frame.
+    const resized = bar.cssWidth !== w;
+    bar.cssWidth = w;
+    if (resized && held(bar)) slide(bar, 0);
     // At least 40 pixels high, so the bar is crisp on an ordinary screen too.
     const s =
       Math.min(Math.max(window.devicePixelRatio || 1, 40 / h), Math.sqrt(110000 / (w * h)), 1500 / w) * quality;
     const cw = Math.round(w * s),
       ch = Math.round(h * s);
-    if (cw === bar.w && ch === bar.h) return;
+    if (cw === bar.w && ch === bar.h) {
+      if (resized && !paintingThisTick && bar.level !== bar.painted) paint(bar);
+      return;
+    }
     bar.w = bar.canvas.width = bar.over.width = cw;
     bar.h = bar.canvas.height = bar.over.height = ch;
-    paint(bar); // A new size empties a canvas.
+    if (!paintingThisTick) paint(bar); // A new size empties a canvas.
   }
 
   // ---- movement ----------------------------------------------------------------------
@@ -581,7 +592,7 @@ vec3 contents(vec2 p, vec3 bed){
       if (!bar.began) bar.began = now;
       bar.since = Math.min(1, (now - bar.began) / 300);
       // An effect stops a full bar at the sliver of shield, already painted as health lies under it.
-      if (bar.shielded && bar.target === 1 && bar.from > 1 - 7 / (bar.box.clientWidth || 1)) bar.since = 1;
+      if (bar.shielded && bar.target === 1 && bar.from > 1 - 7 / bar.cssWidth) bar.since = 1;
       bar.level = bar.from + (bar.target - bar.from) * ease(bar.since);
     }
   }
@@ -605,12 +616,22 @@ vec3 contents(vec2 p, vec3 bed){
     bar.time += dt * (1 + 1.5 * bar.stir + 0.6 * bar.gain);
   }
 
+  // The final shield can already be zero while a broken shield is still shrinking.
+  // Follow the width the effect actually shows, even on frames where only the shield moves.
+  function overlay(bar, fresh) {
+    if (!bar.shield || !bar.box.classList.contains("is-live")) return;
+    const needed = held(bar) && parseFloat(bar.box.style.getPropertyValue("--bar-fx-shield-width")) > 0;
+    if (needed && (fresh || !bar.layered)) bar.overPen.drawImage(bar.canvas, 0, 0);
+    if (needed !== bar.layered) {
+      bar.layered = needed;
+      bar.over.classList.toggle("cover-shield", needed);
+    }
+  }
   function paint(bar) {
     const look = !lost && bar.w && bar.pen && bar.overPen && made[bar.kind];
     if (bar.box.classList.contains("is-live") !== Boolean(look)) bar.box.classList.toggle("is-live");
     bar.dirty = false;
     bar.painted = bar.level;
-    bar.layered = Boolean(bar.shield) && held(bar);
     if (!look) return;
     if (stage.width < bar.w) stage.width = bar.w;
     if (stage.height < bar.h) stage.height = bar.h;
@@ -618,26 +639,29 @@ vec3 contents(vec2 p, vec3 bed){
     gl.useProgram(program);
     gl.viewport(0, 0, bar.w, bar.h);
     gl.uniform2f(at.uRes, bar.w, bar.h);
-    for (const [name, value] of [
-      ["uLevel", bar.level],
-      ["uTime", bar.time],
-      ["uFlow", bar.flow],
-      ["uTilt", bar.tilt],
-      ["uStir", bar.stir],
-      ["uTrail", bar.trail],
-      ["uGain", bar.gain],
-      ["uDead", bar.dead],
-      ["uSeed", bar.seed],
-    ])
-      gl.uniform1f(at[name], value);
+    gl.uniform1f(at.uLevel, bar.level);
+    gl.uniform1f(at.uTime, bar.time);
+    gl.uniform1f(at.uFlow, bar.flow);
+    gl.uniform1f(at.uTilt, bar.tilt);
+    gl.uniform1f(at.uStir, bar.stir);
+    gl.uniform1f(at.uTrail, bar.trail);
+    gl.uniform1f(at.uGain, bar.gain);
+    gl.uniform1f(at.uDead, bar.dead);
+    gl.uniform1f(at.uSeed, bar.seed);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     bar.pen.drawImage(stage, 0, stage.height - bar.h, bar.w, bar.h, 0, 0, bar.w, bar.h);
-    if (bar.layered) bar.overPen.drawImage(bar.canvas, 0, 0);
+    overlay(bar, true);
+  }
+  function present(bar, due) {
+    if (due || bar.level !== bar.painted) paint(bar);
+    else overlay(bar, false);
   }
 
   // ---- the clock ---------------------------------------------------------------------
   let clock = 0,
     last = 0,
+    tickAt = -1,
+    effectsAt = -1,
     frame = 0,
     quality = 1,
     slow = 0;
@@ -648,6 +672,8 @@ vec3 contents(vec2 p, vec3 bed){
   function tick(now) {
     frame = 0;
     if (lost) return;
+    tickAt = now;
+    waiting.clear();
     if (linking.size) collect();
     const gap = now - last,
       due = gap >= 30, // About 30 frames a second is plenty for the contents ...
@@ -660,10 +686,11 @@ vec3 contents(vec2 p, vec3 bed){
       if (slow > 20 && quality > 0.5) {
         quality *= 0.75;
         slow = 0;
-        for (const bar of bars.values()) measure(bar);
+        for (const bar of bars.values()) measure(bar, shown(bar));
       }
     }
     let moving = linking.size > 0;
+    const effectsNext = effectsAt !== now && window.barFx?.pending && window.barLooks?.afterEffects === afterEffects;
     for (const bar of bars.values()) {
       if (!bar.box.isConnected) {
         drop(bar);
@@ -672,7 +699,9 @@ vec3 contents(vec2 p, vec3 bed){
       if (!shown(bar)) continue;
       if (due) step(bar, now, dt);
       else slide(bar, now); // ... but the end of the fill moves on every one.
-      if (due || bar.dirty || bar.level !== bar.painted) paint(bar);
+      if (due) bar.dirty = true;
+      if (effectsNext && held(bar)) waiting.add(bar);
+      else present(bar, bar.dirty);
       moving ||= Boolean(made[bar.kind]);
     }
     if (moving) wake();
@@ -681,17 +710,36 @@ vec3 contents(vec2 p, vec3 bed){
     if (!frame && !lost) frame = requestAnimationFrame(tick);
   }
 
+  // The two animation callbacks share a timestamp but can run in either order. Keep the
+  // spring step on its original clock and paint only once, with this frame's final edge.
+  function afterEffects(now) {
+    effectsAt = now;
+    if (lost) return;
+    if (tickAt !== now && frame) {
+      edges.takeRecords(); // tick will read these edges itself, before the browser paints
+      return;
+    }
+    for (const bar of waiting) {
+      if (!bar.box.isConnected || !shown(bar)) continue;
+      if (held(bar)) slide(bar, 0);
+      present(bar, bar.dirty);
+    }
+    waiting.clear();
+  }
+
   // ---- watching the page -------------------------------------------------------------
   const values = new MutationObserver(changes => {
     for (const box of new Set(changes.map(change => change.target.parentNode))) if (bars.has(box)) read(bars.get(box));
   });
-  // An effect sets the edge once a frame. Painting right then keeps the contents on it.
+  // The first picture of an effect and interruptions can also happen outside either tick.
   const edges = new MutationObserver(changes => {
     for (const box of new Set(changes.map(change => change.target))) {
       const bar = bars.get(box);
-      if (!bar || !shown(bar) || !held(bar)) continue;
-      slide(bar, 0);
-      if (bar.level !== bar.painted || (bar.shield && !bar.layered)) paint(bar);
+      if (!bar || !shown(bar)) continue;
+      if (held(bar)) {
+        slide(bar, 0);
+        present(bar, false);
+      } else if (waiting.delete(bar)) present(bar, bar.dirty);
     }
     wake();
   });
@@ -718,6 +766,6 @@ vec3 contents(vec2 p, vec3 bed){
   }
   setUp();
   // The tests lose and restore the context through gl.
-  window.barLooks = { dress, kinds: KINDS, has: kind => Boolean(made[kind]), gl };
+  window.barLooks = { dress, afterEffects, kinds: KINDS, has: kind => Boolean(made[kind]), gl };
   dress();
 })();

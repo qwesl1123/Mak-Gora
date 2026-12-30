@@ -468,7 +468,11 @@ async function testFonts() {
   if (!drawn) return;
   if (!inFrame) {
     const page = Object.assign(document.createElement("iframe"), { src: location.pathname + "?only=testFonts" });
-    page.style.cssText = "position:fixed; left:0; top:0; width:900px; height:700px; border:0; z-index:9999";
+    // Keep both cards visible during reflow. With a short frame the old scroll
+    // offset can hide a card for one observation before the resize handler runs.
+    // Scale only the outer frame so even the widest step fits on a phone.
+    page.style.cssText = "position:fixed; left:0; top:0; width:900px; height:1400px; border:0; z-index:9999;" +
+      "transform:scale(.25); transform-origin:0 0";
     const result = await new Promise(done => {
       window.addEventListener("message", ({ source, data }) => {
         if (source !== page.contentWindow) return;

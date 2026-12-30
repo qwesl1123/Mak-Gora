@@ -4,7 +4,7 @@
 .is-live > .bar-look:not(.over) { display: block; }
 /* The same picture over the shield, up to the end of the health, while an effect slides the
    shield along behind it. */
-.is-live.bar-fx-moving > .bar-look.over {
+.is-live.bar-fx-moving > .bar-look.over.cover-shield {
   display: block;
   z-index: 1;
   clip-path: inset(0 calc(100% - var(--bar-fx-edge, 0%)) 0 0);
