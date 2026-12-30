@@ -187,6 +187,21 @@ class AssetTests(unittest.TestCase):
                         missing.add(url)
         self.assertEqual(missing - MISSING_ART, set())
 
+    def test_duel_carvings_are_shipped(self):
+        self.app.static_folder = str(APP.parent / "static")
+        html = self.client.get("/duel").get_data(as_text=True)
+        stylesheet = re.search(r'/static/css/duel-art\.css\?v=[0-9a-f]{16}', html)
+        self.assertIsNotNone(stylesheet)
+        self.assertLess(html.index("duel-special.css"), stylesheet.start())
+        with self.client.get(stylesheet.group()) as response:
+            self.assertEqual(response.status_code, 200)
+            pictures = re.findall(r'url\("\.\./(duel-art/[^"]+\.webp)"\)', response.get_data(as_text=True))
+        self.assertTrue(pictures)
+        for picture in pictures:
+            with self.client.get("/static/" + picture) as response:
+                self.assertEqual(response.status_code, 200, picture)
+                self.assertEqual(response.data[8:12], b"WEBP", picture)
+
     def test_every_page_has_the_tab_icon(self):
         for page in PAGES:
             html = self.client.get(page).get_data(as_text=True)
