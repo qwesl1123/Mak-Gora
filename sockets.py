@@ -397,6 +397,17 @@ def _ability_reminder(actor, target, ability_id, ability):
     return None
 
 
+def _ability_kind(ability):
+    """What sets a button apart at a glance: it summons something or changes a form."""
+    if ability.get("summon_pet_id"):
+        return "summon"
+    if ability.get("transform_pet") or any(
+        effect_template(entry.get("id") or "").get("type") == "form" for entry in ability.get("self_effects") or ()
+    ):
+        return "form"
+    return None
+
+
 def _ability_buttons(actor, target):
     buttons = {}
     cc_reason = get_cant_act_reason(actor)
@@ -420,6 +431,8 @@ def _ability_buttons(actor, target):
         button = {"usable": usable}
         if any(costs.values()):
             button["cost"] = costs
+        if kind := _ability_kind(ability):
+            button["kind"] = kind
         if cast_id != ability_id:
             # The button turns into the ability it stole, in the color of its class.
             button["casts"] = {"name": ability["name"], "class_id": (ABILITIES[cast_id].get("classes") or [None])[0]}

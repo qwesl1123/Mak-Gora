@@ -627,6 +627,7 @@ from .test_effects_cc import (
 from .test_ui_docs_metadata import (
     scenario_ability_button_reminders,
     scenario_ability_button_availability,
+    scenario_ability_button_kinds,
     scenario_post_combat_summary_exposes_pet_healing_and_actual_damage_dpt,
     scenario_double_ko_post_combat_summary_renders_dpt_and_fight_length,
     scenario_warlock_imp_log_coloring_mapping_present,
@@ -1273,6 +1274,7 @@ SCENARIOS = [
     scenario_invalid_class_rejected,
     scenario_ability_button_reminders,
     scenario_ability_button_availability,
+    scenario_ability_button_kinds,
     scenario_valid_class_id_is_normalized_before_build,
     scenario_prep_selection_name_uses_current_submission,
     scenario_command_input_normalizes_abilities_and_items,

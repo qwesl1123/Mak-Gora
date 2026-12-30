@@ -197,6 +197,13 @@ class AssetTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             pictures = re.findall(r'url\("\.\./(duel-art/[^"]+\.webp)"\)', response.get_data(as_text=True))
         self.assertTrue(pictures)
+        # The form and summon buttons have pictures of their own.
+        kinds = re.search(r'/static/css/duel-button-kinds\.css\?v=[0-9a-f]{16}', html)
+        self.assertLess(html.index("duel-input.css"), kinds.start())
+        with self.client.get(kinds.group()) as response:
+            buttons = re.findall(r'url\("\.\./(button-art/[^"]+\.webp)"\)', response.get_data(as_text=True))
+        self.assertEqual(len(set(buttons)), 3)
+        pictures += buttons
         for picture in pictures:
             with self.client.get("/static/" + picture) as response:
                 self.assertEqual(response.status_code, 200, picture)

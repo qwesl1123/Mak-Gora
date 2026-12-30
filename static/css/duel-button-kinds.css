@@ -1,0 +1,59 @@
+/* Ability buttons that change form or summon something. duel-input.js puts data-kind on them from the snapshot.
+   Form change: a plate drawn to a point on both sides. Summon: a carving cut into the button's face.
+   The pictures are see-through where the class color shines, so one picture serves every class. */
+.mg-actionbar .mg-tile[data-kind] { isolation: isolate; }
+.mg-actionbar .mg-tile[data-kind]::before {      /* the class color, at the very back */
+  inset: 0;
+  height: auto;
+  z-index: -2;
+  box-shadow: none;
+}
+.mg-actionbar .mg-tile[data-kind]::after {      /* the picture over it, under the name and the cost */
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--picked, none), var(--kind-art) center / 100% 100% no-repeat;
+}
+.mg-actionbar .mg-tile[data-kind] .mg-name { text-shadow: 0 0 3px #000, 0 1px 2px #000, 0 0 6px #000; }
+.mg-actionbar .mg-tile[data-kind] .mg-cost { text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 1px #000; }
+/* The turns left stand on black, the edges let the shape through. */
+.mg-actionbar .mg-tile[data-kind] .mg-cd {
+  background: radial-gradient(ellipse 62% 78% at 50% 50%, rgba(0, 0, 0, .86) 35%, rgba(0, 0, 0, .5) 100%);
+}
+
+.mg-actionbar .mg-tile[data-kind="summon"] { --kind-art: url("../button-art/summon.webp"); }
+.mg-actionbar .mg-tile[data-kind="summon"] .mg-name { padding-top: 4px; }
+.mg-actionbar .mg-tile[data-kind="summon"].is-locked-in {
+  --picked: linear-gradient(180deg, rgba(255, 215, 0, .22), rgba(255, 215, 0, .04));
+}
+
+/* The plate has its own outline, so the square frame steps aside and a gold rim marks the choice. */
+.mg-actionbar .mg-tile[data-kind="form"] {
+  --kind-art: url("../button-art/form.webp");
+  --plate: polygon(8.5% 1%, 91.5% 1%, 99.5% 50%, 91.5% 99%, 8.5% 99%, .5% 50%);
+  overflow: visible;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+.mg-actionbar .mg-tile[data-kind="form"]::before { inset: 1px 9px auto; height: 9px; }
+.mg-actionbar .mg-tile[data-kind="form"]::after { inset: -2px; }
+.mg-actionbar .mg-tile[data-kind="form"] .mg-name { padding-bottom: 2px; }
+.mg-actionbar .mg-tile[data-kind="form"].mg-long .mg-name { padding-bottom: 7px; }
+.mg-actionbar .mg-tile[data-kind="form"] .mg-cost { right: 10px; bottom: 4px; }
+.mg-actionbar .mg-tile[data-kind="form"] .mg-cd { inset: -1px; clip-path: var(--plate); }
+.mg-actionbar .mg-tile[data-kind="form"].is-selected {
+  --picked: url("../button-art/form-selected.webp") center / 100% 100% no-repeat;
+}
+.mg-actionbar .mg-tile[data-kind="form"].is-locked-in {
+  --picked: url("../button-art/form-selected.webp") center / 100% 100% no-repeat,
+    linear-gradient(180deg, rgba(255, 215, 0, .22), rgba(255, 215, 0, .04));
+}
+.mg-actionbar .mg-tile[data-kind="form"].is-locked-in::after { clip-path: var(--plate); }
+/* A stolen Dark Transformation glows like any stolen ability, around the plate instead of around a square. */
+.mg-actionbar .mg-tile[data-kind="form"][data-proc] { animation-name: ready-plate; }
+@keyframes ready-plate {
+  0%, 100% { filter: drop-shadow(0 0 3px var(--outer-low)); }
+  50% { filter: drop-shadow(0 0 8px var(--outer-high)); }
+}
