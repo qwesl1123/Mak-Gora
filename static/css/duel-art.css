@@ -1,0 +1,168 @@
+/* Each class slab holds two equal panels, front on the left, effects on the right.
+   Match only the visible title for each side, including its separate pet panel. */
+:root {
+  --carving-strength: .30;
+  --arena-wall: url("../duel-art/arena.webp");
+}
+
+.champion-flipper:has(.champion-name-class.warrior),
+.pet-clip.friendly:has(~ #warCouncilPanel #friendlyLabel .warrior),
+.pet-clip.enemy:has(~ #warCouncilPanel #enemyLabel .warrior),
+[data-class-id="warrior"], [data-class-id="warrior"] + .doc-grid {
+  --slab: url("../duel-art/warrior.webp");
+}
+
+.champion-flipper:has(.champion-name-class.paladin),
+.pet-clip.friendly:has(~ #warCouncilPanel #friendlyLabel .paladin),
+.pet-clip.enemy:has(~ #warCouncilPanel #enemyLabel .paladin),
+[data-class-id="paladin"], [data-class-id="paladin"] + .doc-grid {
+  --slab: url("../duel-art/paladin.webp");
+}
+
+.champion-flipper:has(.champion-name-class.priest),
+.pet-clip.friendly:has(~ #warCouncilPanel #friendlyLabel .priest),
+.pet-clip.enemy:has(~ #warCouncilPanel #enemyLabel .priest),
+[data-class-id="priest"], [data-class-id="priest"] + .doc-grid {
+  --slab: url("../duel-art/priest.webp");
+}
+
+.champion-flipper:has(.champion-name-class.mage),
+.pet-clip.friendly:has(~ #warCouncilPanel #friendlyLabel .mage),
+.pet-clip.enemy:has(~ #warCouncilPanel #enemyLabel .mage),
+[data-class-id="mage"], [data-class-id="mage"] + .doc-grid {
+  --slab: url("../duel-art/mage.webp");
+}
+
+.champion-flipper:has(.champion-name-class.rogue),
+.pet-clip.friendly:has(~ #warCouncilPanel #friendlyLabel .rogue),
+.pet-clip.enemy:has(~ #warCouncilPanel #enemyLabel .rogue),
+[data-class-id="rogue"], [data-class-id="rogue"] + .doc-grid {
+  --slab: url("../duel-art/rogue.webp");
+}
+
+.champion-flipper:has(.champion-name-class.druid),
+.pet-clip.friendly:has(~ #warCouncilPanel #friendlyLabel .druid),
+.pet-clip.enemy:has(~ #warCouncilPanel #enemyLabel .druid),
+[data-class-id="druid"], [data-class-id="druid"] + .druid-lanes {
+  --slab: url("../duel-art/druid.webp");
+}
+
+.champion-flipper:has(.champion-name-class.hunter),
+.pet-clip.friendly:has(~ #warCouncilPanel #friendlyLabel .hunter),
+.pet-clip.enemy:has(~ #warCouncilPanel #enemyLabel .hunter),
+[data-class-id="hunter"], [data-class-id="hunter"] + .doc-grid {
+  --slab: url("../duel-art/hunter.webp");
+}
+
+.champion-flipper:has(.champion-name-class.shaman),
+.pet-clip.friendly:has(~ #warCouncilPanel #friendlyLabel .shaman),
+.pet-clip.enemy:has(~ #warCouncilPanel #enemyLabel .shaman),
+[data-class-id="shaman"], [data-class-id="shaman"] + .doc-grid {
+  --slab: url("../duel-art/shaman.webp");
+}
+
+.champion-flipper:has(.champion-name-class.warlock),
+.pet-clip.friendly:has(~ #warCouncilPanel #friendlyLabel .warlock),
+.pet-clip.enemy:has(~ #warCouncilPanel #enemyLabel .warlock),
+[data-class-id="warlock"], [data-class-id="warlock"] + .doc-grid {
+  --slab: url("../duel-art/warlock.webp");
+}
+
+.champion-flipper:has(.champion-name-class.death_knight),
+.pet-clip.friendly:has(~ #warCouncilPanel #friendlyLabel .death_knight),
+.pet-clip.enemy:has(~ #warCouncilPanel #enemyLabel .death_knight),
+[data-class-id="death_knight"], [data-class-id="death_knight"] + .doc-grid {
+  --slab: url("../duel-art/death_knight.webp");
+}
+
+/* Keep the uncarved stone off the page background, buttons and bars. */
+.header, .main-grid .panel, .main-grid .panel-header, .pet-panel-header,
+.documentation, .controls, .cooldown-section, .chat-box {
+  background: #424242 url("../duel-art/stone.webp") center / 800px repeat;
+  background-blend-mode: multiply;
+}
+
+.main-grid .panel-header, .pet-panel-header, .header { background-color: #969696; }
+.main-grid .panel, .documentation { background-color: #686868; }
+
+/* Paint directly on the turning faces, below every effect and control.
+   The original back face has an important background shorthand. */
+.card-face.stat-card, .pet-panel-inner, .combat-log, .doc-item, .doc-subtitle {
+  --shade: rgb(0 0 0 / calc(1 - var(--carving-strength) * var(--weight, 1)));
+  --relief: linear-gradient(var(--shade), var(--shade)),
+            var(--slab, var(--arena-wall)) var(--crop, left center) / var(--size, 200% 100%) no-repeat #111;
+  background: var(--relief);
+}
+
+.card-back {
+  --crop: right center;
+  background: var(--relief) !important;
+}
+
+.pet-panel-inner {
+  --crop: 15% 36%;
+  --size: 310% auto;
+  --weight: .64;
+}
+
+.combat-log {
+  --size: 100% 100%;
+  --weight: .74;
+}
+
+/* Keep the two darkest rarities on deep stone even across a lit bevel. */
+.stat-row strong:is(.log-item-blue, .log-item-purple) {
+  background-color: rgb(0 0 0 / .78);
+  box-shadow: 0 0 6px rgb(0 0 0 / .72);
+}
+
+.combat-log :is(.log-item-blue, .log-item-purple) {
+  background-color: rgb(0 0 0 / .92);
+}
+
+.doc-subtitle[data-class-id] {
+  --size: 200% auto;
+  --crop: left 42%;
+  padding-block: .32em;
+  text-indent: .5em;
+}
+
+.doc-subtitle:not([data-class-id]), .doc-subtitle:not([data-class-id]) + .doc-grid .doc-item {
+  --size: cover;
+  --crop: center;
+}
+
+[data-equipment="weapons"], [data-equipment="armor"] {
+  --slab: url("../duel-art/armory.webp");
+}
+
+[data-equipment="trinkets"] { --slab: url("../duel-art/treasury.webp"); }
+
+/* At 400% width the first half spans positions 0–33%, the second 67–100%.
+   Vary the two axes independently so neighboring rows get different cuts. */
+.doc-item {
+  --size: 400% 190%;
+  --weight: .73;
+  --crop: calc(var(--panel-start, 0%) + var(--x, 0%)) var(--y, 0%);
+}
+
+.doc-item[data-class-id] { --size: 200% 100%; --crop: left center; }
+.doc-item:nth-child(even) { --panel-start: 67%; }
+[data-equipment="weapons"] .doc-item { --panel-start: 0%; }
+[data-equipment="armor"] .doc-item { --panel-start: 67%; }
+
+.doc-item:nth-child(5n + 2) { --x: 29%; }
+.doc-item:nth-child(5n + 3) { --x: 14%; }
+.doc-item:nth-child(5n + 4) { --x: 4%; }
+.doc-item:nth-child(5n) { --x: 33%; }
+.doc-item:nth-child(3n + 2) { --y: 100%; }
+.doc-item:nth-child(3n) { --y: 50%; }
+
+/* Follow a different vertical slice of the tree or moon down each form. */
+.druid-lane .doc-item { --crop: var(--lane, 0%) var(--y, 0%); }
+.druid-lane:nth-child(2) { --lane: 33%; }
+.druid-lane:nth-child(3) { --lane: 67%; }
+.druid-lane:nth-child(4) { --lane: 100%; }
+.druid-lane .doc-item:nth-child(n + 4) { --size: 400% 245%; }
+.druid-lane .doc-item:nth-child(4) { --y: 18%; }
+.druid-lane .doc-item:nth-child(5) { --y: 72%; }

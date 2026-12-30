@@ -39,7 +39,7 @@ window.WHATS_NEW = [
     name: "Death and Decay",
     date: "December 2026",
     intro:
-      "The Death Knight joins the duel with fifteen abilities, three undead servants and a resource of its own. Shadowmourne is the fourth legendary weapon, and Shamans get a new totem.",
+      "The Death Knight joins the duel with fifteen abilities, three undead servants and a resource of its own. Shadowmourne is the fourth legendary weapon, and Shamans get a new totem. Black stone carvings now decorate the champion and pet panels, the combat log and the Champion's Codex.",
     picture: "/static/branding/death-and-decay.webp",
     colors: ["#050208", "#120620", "#2f0d55", "#6c1cb4", "#b548ff", "#f2c9ff"],
     parts: [
