@@ -98,18 +98,29 @@ void main(){
 }`;
 
   // ---- the canvas ------------------------------------------------------------------------
-  function program(key, vertex, fragment, attributes = ["a"]) {
-    let made = programs.get(key);
-    if (made) return made;
+  let parallel = null;
+  const linking = new Map();
+  function link(vertex, fragment, attributes = ["a"]) {
     const p = gl.createProgram();
     for (const [type, code] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
       const s = gl.createShader(type);
       gl.shaderSource(s, code); gl.compileShader(s); gl.attachShader(p, s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(key + ": " + gl.getShaderInfoLog(s));
+      gl.deleteShader(s); // The program keeps its attached shaders alive.
     }
     attributes.forEach((name, i) => gl.bindAttribLocation(p, i, name));
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(key + ": " + gl.getProgramInfoLog(p));
+    return p;
+  }
+  function program(key, vertex, fragment, attributes = ["a"]) {
+    let made = programs.get(key);
+    if (made) return made;
+    // A live effect can claim a program still warming in the background.
+    const p = linking.get(key) || link(vertex, fragment, attributes);
+    linking.delete(key);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) {
+      const errors = gl.getAttachedShaders(p).map(s => gl.getShaderInfoLog(s)).filter(Boolean);
+      throw new Error(key + ": " + [gl.getProgramInfoLog(p), ...errors].join(" "));
+    }
     const at = {};
     for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) {
       const { name } = gl.getActiveUniform(p, i);
@@ -124,6 +135,7 @@ void main(){
     try {
       gl = canvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false });
       if (!gl) { lost = true; return false; }
+      parallel = gl.getExtension("KHR_parallel_shader_compile");
       buffer = gl.createBuffer(); noise = gl.createTexture();
       // The same clouds that the bar effects use, as a picture: soft, grainy and cells.
       const { soft, noise: grain, seam, cell } = barFx.kit, pixels = new Uint8Array(256 * 256 * 4);
@@ -140,7 +152,7 @@ void main(){
     } catch (error) { console.warn("Class effects unavailable", error); lost = true; gl = null; }
     return Boolean(gl);
   }
-  canvas.addEventListener("webglcontextlost", event => { event.preventDefault(); lost = true; gl = null; programs.clear(); stop(); });
+  canvas.addEventListener("webglcontextlost", event => { event.preventDefault(); lost = true; gl = null; programs.clear(); linking.clear(); stop(); });
   canvas.addEventListener("webglcontextrestored", () => { lost = false; again(); });
 
   // Many things can move the boxes in one go. The next picture measures them once.
@@ -552,9 +564,20 @@ void main(){
   const cold = [["bits", BITS_V, BITS, ["a", "b"]]], idle = f => (window.requestIdleCallback ? requestIdleCallback(f) : setTimeout(f, 250));
   let warming = false;
   function heatUp() {
-    const next = cold.shift();
+    const next = cold[0];
     if (!next || !open()) { warming = false; return; }
     try {
+      // Checking compile/link status too early forces a round trip to the GPU.
+      // Keep the job queued until the driver has finished, one program at a time.
+      const [key, vertex, fragment, attrs] = next;
+      if (parallel && !programs.has(key)) {
+        if (!linking.has(key)) linking.set(key, link(vertex, fragment, attrs));
+        if (!gl.getProgramParameter(linking.get(key), parallel.COMPLETION_STATUS_KHR)) {
+          idle(heatUp);
+          return;
+        }
+      }
+      cold.shift();
       const { p, at, attributes } = program(...next), dot = new Float32Array(attributes.length * 12);
       if (!acts.size) {
         [[0, 0], [2, 0], [0, 2]].forEach(([x, y], i) => dot.set([x, y], i * attributes.length * 4));
