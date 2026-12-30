@@ -55,6 +55,50 @@
 
       * { box-sizing: border-box; margin: 0; padding: 0; }
 
+      #arenaLoading {
+        margin: auto;
+        border: 0;
+        outline: none;
+        background: transparent;
+        color: #f4dfac;
+        text-align: center;
+        font: bold clamp(40px, 5vw, 76px) Georgia, serif;
+        letter-spacing: .08em;
+        padding: 36px;
+        text-shadow: 0 3px 14px #000;
+      }
+      #arenaLoading::backdrop {
+        background: radial-gradient(ellipse at center, #39291d, #17120f 57%, #090706);
+      }
+      #arenaLoading small {
+        display: block;
+        font: 14px Georgia, serif;
+        letter-spacing: .26em;
+        color: #d5b688;
+      }
+      #arenaLoading .track {
+        display: block;
+        margin: 24px auto;
+        width: 88%;
+        height: 8px;
+        border: 1px solid #997043;
+        background: #100c09;
+        box-shadow: 0 0 14px #cb792533;
+        overflow: hidden;
+      }
+      #arenaLoading .track::after {
+        content: "";
+        display: block;
+        width: 48%;
+        height: 100%;
+        background: linear-gradient(90deg, transparent, #d88c34, #ffedb7, #d88c34, transparent);
+        animation: arenaSweep 1.25s ease-in-out infinite alternate;
+      }
+      @keyframes arenaSweep { to { transform: translateX(108%); } }
+      @media (prefers-reduced-motion: reduce) {
+        #arenaLoading .track::after { animation: none; width: 100%; }
+      }
+
       body {
         background:
           linear-gradient(
@@ -2062,6 +2106,31 @@
   </head>
 
   <body>
+    <dialog id="arenaLoading" aria-labelledby="arenaLoadingLabel">
+      MAK'GORA
+      <span class="track" aria-hidden="true"></span>
+      <small id="arenaLoadingLabel" role="status">PREPARING THE ARENA</small>
+    </dialog>
+    <script type="text/javascript">
+      // Run before the blocking duel scripts. No minimum delay or socket dependency.
+      (() => {
+        const screen = document.getElementById("arenaLoading");
+        const phone = matchMedia("(max-width: 600px)");
+        if (phone.matches || !screen.showModal) return;
+        screen.showModal();
+        const dismiss = () => {
+          clearTimeout(limit);
+          phone.removeEventListener("change", dismiss);
+          screen.close();
+        };
+        const limit = setTimeout(dismiss, 8000);
+        phone.addEventListener("change", dismiss);
+        window.addEventListener("load", () => {
+          requestAnimationFrame(() => requestAnimationFrame(dismiss));
+        }, { once: true });
+      })();
+    </script>
+
     <!-- Item tooltip -->
     <div id="mkgTooltip">
       <div class="tip-inner">
@@ -4778,6 +4847,18 @@
         chatBox.appendChild(msgDiv);
         finishHistoryAppend(chatBox, MAX_CHAT_MESSAGES, following);
       }
+
+      // Let the arena load before the offscreen Codex textures. Once revealed,
+      // a card keeps its artwork even when the reader scrolls away.
+      const codexArt = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          entry.target.classList.add("art-ready");
+          codexArt.unobserve(entry.target);
+        }
+      }, { rootMargin: "600px 0px" });
+      document.querySelectorAll(".documentation :is(.doc-item, .doc-subtitle)")
+        .forEach(card => codexArt.observe(card));
 
       applyDocumentationItemRarityColors();
       renderAbilityDocIcons();
