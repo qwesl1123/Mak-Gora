@@ -99,6 +99,14 @@
   background: var(--relief) !important;
 }
 
+/* Keep the Codex text and layout available for search and combat tooltips.
+   Request each carving only when its card approaches the viewport. */
+@media screen {
+  .documentation :is(.doc-item, .doc-subtitle):not(.art-ready) {
+    background-image: none;
+  }
+}
+
 .pet-panel-inner {
   --crop: 15% 36%;
   --size: 310% auto;
