@@ -916,6 +916,35 @@ def scenario_codex_crowd_control_cards_show_their_school() -> bool:
     return True
 
 
+def scenario_druid_form_cards_match_live_stats() -> bool:
+    """Each form card lists exactly the changes a real shift gives an unequipped Druid."""
+    html = _detect_duel_html_path().read_text(encoding="utf-8")
+    labels = {
+        "atk": "Attack", "int": "Intellect", "def": "Defense", "crit": "Crit",
+        "acc": "Accuracy", "eva": "Evasion", "spirit": "Spirit",
+        "physical_reduction": "Armor", "magic_resist": "Magic Resist",
+    }
+    match = make_match("druid", "warrior", seed=123)
+    sid, other = match.players
+    for command in ("bear", "cat", "moonkin", "moonkin", "tree"):
+        submit_turn(match, command, _DEF_PASS)
+        snapshot = SOCKETS.snapshot_for(match, sid)
+        assert snapshot["you_form"] == command + "_form"
+        tip = snapshot["you_champion_mouseover"]
+        assert tip == SOCKETS.snapshot_for(match, other)["enemy_champion_mouseover"]
+        stats = {**tip["stats"], **tip["mitigations"]}
+        changes = {key: stat["value"] - stat["base"] for key, stat in stats.items() if stat["value"] != stat["base"]}
+        if command == "moonkin":
+            assert changes["int"] == 6, "Moonkin grants +6 Intellect, even after a recast"
+
+        heading = f'<h4>{ABILITIES[command]["name"]}</h4>'
+        card = html.split(heading, 1)[1].split("</div>", 1)[0]
+        shown = re.findall(r'<span class="stat">([+-]\d+ [^<]+)</span>', card)
+        expected = [f"{delta:+d} {labels[key]}" for key, delta in changes.items()]
+        assert sorted(shown) == sorted(expected), (command, shown, expected)
+    return True
+
+
 def scenario_codex_ability_cards_match_the_data() -> bool:
     """The numbers on every hand-written Codex ability card are the ones combat uses."""
     html = _detect_duel_html_path().read_text(encoding="utf-8")

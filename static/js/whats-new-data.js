@@ -151,6 +151,7 @@ window.WHATS_NEW = [
           { name: "Earth Shock", who: "shaman", what: "Makes these miss", was: "Attacks", now: "Single-target attacks, spells and crowd control. Area attacks land." },
         ],
         lines: [
+          "Moonkin Form now grants +6 Intellect, and the Codex lists every stat change for all four Druid forms.",
           "Totems are immune to crowd control.",
           "Typhoon now makes all new hostile casts miss, Twin Blades can strike again only on single-target Physical hits, and we fixed healing, damage credit against pets, empowered casts and Frenzied Regeneration at zero Rage.",
           "Mass Dispel no longer removes Stealth.",
