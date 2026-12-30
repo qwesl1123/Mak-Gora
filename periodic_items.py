@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any, Callable, Dict, Mapping, Sequence
 
-from .combat_log import damage_phrase, participant_ref
+from .combat_log import damage_phrase, displayed_damage, participant_ref
 from .damage_types import DAMAGE_SOURCE_PERIODIC_ITEM
 from .dice import roll
 from .effects import (
@@ -14,6 +14,7 @@ from .effects import (
     resource_cue,
     status_cue,
     apply_player_hp_sacrifice,
+    can_receive_healing,
     damage_multiplier_from_passives,
     effect_template,
     get_effect,
@@ -236,7 +237,7 @@ def periodic_self_heal(
 
     # Cyclone suppresses the healing event entirely, before Mindgames can
     # convert it.
-    if has_flag(owner, "cycloned"):
+    if not can_receive_healing(owner):
         return
 
     item = ITEMS.get(activation.item_id, {})
@@ -469,13 +470,11 @@ def periodic_global_damage(
                 )
             continue
 
-        hp_damage = int(target_damage.get("hp_damage", 0) or 0)
-        absorbed = int(target_damage.get("absorbed", 0) or 0)
-        converted_healing = int(target_damage.get("mindgames_healing", 0) or 0)
-        total_hp_damage += hp_damage
+        total_hp_damage += int(target_damage.get("hp_damage", 0) or 0)
+        landed = displayed_damage(target_damage)
         context.match.log.append(
             f"{damage_name} hits {target_label} for "
-            f"{damage_phrase(hp_damage + absorbed + converted_healing, target_damage)}{target_damage.get('resource_cue', '')}."
+            f"{damage_phrase(landed, target_damage)}{target_damage.get('resource_cue', '')}."
             f"{_periodic_absorb_suffix(target_damage)}"
             f"{context.mindgames_flip_suffix(target_damage)}"
         )

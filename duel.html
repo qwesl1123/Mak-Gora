@@ -2481,7 +2481,7 @@
             <h4 class="doc-item-name">Twin Blades of Azzinoth</h4>
             <p><span class="stat">Command: <span class="kbd">/item weapon twin_blades_azzinoth</span></span></p>
             <p><span class="stat">+7 Physical Attack</span></p>
-            <p><span class="stat">Passive: 30% chance on successful damaging hit to strike again for 40% of the hit as Physical damage</span></p>
+            <p><span class="stat">Passive: Each landed single-target Physical hit has a 30% chance to strike again for 40% of the hit as Physical damage, even if a shield absorbs the entire hit.</span></p>
             <p><span class="stat">Active: <span class="kbd">fury_of_azzinoth</span> — 4 strikes (Attack x0.2 + d6 Physical damage each), heal for total damage dealt.</span></p>
           </div>
 
@@ -2849,7 +2849,7 @@
               <h4>Frenzied Regeneration</h4>
               <p><span class="stat">Cost: all current Rage</span> | <span class="stat">Cooldown: 30</span></p>
               <p><span class="stat">Command: <span class="kbd">frenzied_regeneration</span></span></p>
-              <p>Consumes all Rage and heals over 4 turns, for a total of 1% of max HP per Rage.</p>
+              <p>Requires at least 1 Rage. Consumes all Rage and heals over 4 turns, for a total of 1% of max HP per Rage.</p>
             </div>
             <div class="doc-item">
               <h4>Barkskin</h4>
@@ -2930,7 +2930,7 @@
               <h4>Typhoon</h4>
               <p><span class="stat">Cost: 0 Mana</span> | <span class="stat">Cooldown: 5</span></p>
               <p><span class="stat">Command: <span class="kbd">typhoon</span></span></p>
-              <p>Blasts enemy away with Nature magic and causes their attacks to miss this turn and next turn.</p>
+              <p>Blasts the enemy away with Nature magic. All their new hostile casts miss this turn and next, including area attacks, control, dispels against enemies and new damage-over-time effects. Self effects, existing ticks, pets and automatic effects continue. Blink and similar dodges avoid Typhoon.</p>
             </div>
           </div>
 
@@ -5807,7 +5807,7 @@
           stats: "+7 Physical Attack",
           lines: [
             { type: "active",  text: "Fury of Azzinoth — 4 strikes (Attack x0.2 + d6 Physical damage each), heal for total damage dealt." },
-            { type: "passive", text: "30% chance on successful damaging hit to strike again for 40% of the hit as Physical damage" },
+            { type: "passive", text: "Each landed single-target Physical hit has a 30% chance to strike again for 40% of the hit as Physical damage, even if a shield absorbs the entire hit." },
           ],
           flavor: "Demonic warglaives torn from Azzinoth himself. Fel energy courses through every strike.",
         },

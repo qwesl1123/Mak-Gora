@@ -411,11 +411,10 @@ def _ability_buttons(actor, target):
         if cc_reason:
             usable = usable and resolver.can_cast_while_crowd_control(ability, actor, reason=cc_reason)
 
-        # This handler spends all current Rage at resolution, outside the fixed
-        # cost pipeline. Show the live amount without changing admission.
-        if ability_id == "frenzied_regeneration":
-            costs = {"rage": actor.res.rage}
-            usable = usable and actor.res.rage > 0
+        # Admission checks this variable cost too. A stolen cast is free.
+        if ability.get("spends_all") and "amount_spent" not in ability:
+            resource = ability["spends_all"]
+            costs = {resource: getattr(actor.res, resource)}
         else:
             costs = resolver.adjusted_resource_costs(actor, ability.get("cost", {}))
         button = {"usable": usable}

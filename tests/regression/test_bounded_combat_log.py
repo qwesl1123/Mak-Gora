@@ -1379,10 +1379,12 @@ def scenario_resource_gains_move_with_their_hit() -> bool:
                 hits = [int(snap["log"][index][start:end].split()[0]) for index, row in sorted(snap["log_damage"].items())
                         for start, end, school, *_ in row if school == "physical"]
                 assert len(hits) == count, (ability_id, dodged, hits)
+                # The last two Cleave hits show full rolls, even on 5 HP Imps.
+                earned = hits if ability_id == "overpower" else hits[:-2] + [5, 5]
                 _check_bars(match, warrior, "rage", [
-                    ("Physical damage", sum(hits[:shown])) for shown in range(1, count + 1)
+                    ("Physical damage", sum(earned[:shown])) for shown in range(1, count + 1)
                 ])
-                assert warrior.res.rage == sum(hits)
+                assert warrior.res.rage == sum(earned)
 
         # Overpower and its extra strike deal 7 and 3. Split the rounded 12
         # before applying the cap, including when only 9 Rage fits.
@@ -1435,6 +1437,8 @@ def scenario_multiplier_adjusted_rage_cues() -> bool:
                 warrior.res.rage = start
                 for number in range(pets):
                     _add_pet(warlock, f"imp_{number}")
+                    pet = warlock.pets[f"imp_{number}"]
+                    pet.hp = pet.hp_max = damage  # Equal HP loss for the rounding check.
                 submit_turn(match, *actions)
                 _check_bars(match, warrior, "rage", [
                     (f"Deals {damage} Physical damage" if i == 0 else f"for {damage} Physical damage", value)

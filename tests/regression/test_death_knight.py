@@ -267,8 +267,8 @@ def scenario_blood_boil_infects_everyone_it_hits() -> None:
             # One sentence on the cast covers everyone in the area.
             assert lines[0].startswith(me) and lines[0].endswith(" Infects enemies with Blood Plague."), lines
             assert sum("nfects" in line for line in lines) == 1, lines
-            # 6 on the champion, shield included, and 6 on each of the four pets, as the log says.
-            dealt = 6 * 5
+            # Shield consumption counts, overkill on the last Imp does not.
+            dealt = 6 * 4 + 3
             assert knight.res.runic_power == dealt, (knight.res.runic_power, lines)
             assert _bar_cues(match, knight.sid, "you")[-1][1]["runic_power"] == dealt
             for pet in enemy.pets.values():

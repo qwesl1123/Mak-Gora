@@ -134,7 +134,8 @@ def scenario_venom_flask_protection_and_dispels():
             effects.apply_effect_by_id(rogue, effect)
             effects.apply_effect_by_id(target, "stealth")
             turn(FLASK)
-            assert effects.has_effect(target, FLASK) and not effects.is_stealthed(rogue)
+            assert effects.has_effect(target, FLASK) == (effect == "earth_shock")
+            assert not effects.is_stealthed(rogue)
 
         match, rogue, priest, turn = _duel(seat, opponent="priest")
         effects.remove_stealth(rogue)

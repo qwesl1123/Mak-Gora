@@ -134,6 +134,8 @@ ITEMS = {
         "passive": {
             "type": "strike_again",
             "trigger": "on_hit",
+            "requires_hit_school": "physical",
+            "requires_single_target": True,
             "chance": 0.3,
             "multiplier": 0.4,
         },
