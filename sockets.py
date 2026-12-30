@@ -398,12 +398,10 @@ def _ability_reminder(actor, target, ability_id, ability):
 
 
 def _ability_kind(ability):
-    """What sets a button apart at a glance: it summons something or changes a form."""
+    """What sets a button apart at a glance: it summons something or changes its champion's form."""
     if ability.get("summon_pet_id"):
         return "summon"
-    if ability.get("transform_pet") or any(
-        effect_template(entry.get("id") or "").get("type") == "form" for entry in ability.get("self_effects") or ()
-    ):
+    if any(effect_template(entry.get("id") or "").get("type") == "form" for entry in ability.get("self_effects") or ()):
         return "form"
     return None
 

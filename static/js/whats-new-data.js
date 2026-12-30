@@ -171,7 +171,7 @@ window.WHATS_NEW = [
           "The War Council box keeps its size, and totems show what they are.",
           "Pets and totems come, change and fall when the log says so, and a pet is called before anything can hit it.",
           "Mindgames, Apocalypse, Ice Block, Cyclone, Wildfire Bomb, Venom Flask, Dragon Roar, a Rogue's Stealth and the Death Knight's diseases have animations of their own.",
-          "Ability buttons that change form are pointed plates, and buttons that summon something carry carved horns.",
+          "Druid form buttons are pointed plates, and buttons that summon something carry carved horns.",
         ],
       },
     ],

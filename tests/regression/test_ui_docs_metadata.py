@@ -262,7 +262,7 @@ def scenario_ability_button_reminders() -> bool:
 
 def scenario_ability_button_kinds() -> bool:
     expected = {
-        **dict.fromkeys(("bear", "cat", "moonkin", "tree", "dark_transformation"), "form"),
+        **dict.fromkeys(("bear", "cat", "moonkin", "tree"), "form"),
         **dict.fromkeys((
             "summon_imp", "shadowfiend", "call_saber", "call_serpent", "call_boar", "mana_tide_totem",
             "capacitor_totem", "spirit_link_totem", "raise_dead", "summon_gargoyle",
@@ -281,15 +281,15 @@ def scenario_ability_button_kinds() -> bool:
                 if "kind" in button:
                     kinds[ability] = button["kind"]
     assert kinds == expected
-    assert {"lichborne", "sacrificial_pact", "prowl", "vanish", "demonic_circle", "demonic_gateway"} <= seen
+    assert {"dark_transformation", "lichborne", "sacrificial_pact", "prowl", "vanish", "demonic_circle", "demonic_gateway"} <= seen
 
     # The button shows what it will cast, so a stolen summon has the look of a summon until it is used.
     steal = "dark_simulacrum"
     for enemy, stolen, kind in (("warlock", "summon_imp", "summon"), ("mage", "fireball", None),
-                                ("death_knight", "dark_transformation", "form")):
+                                ("death_knight", "dark_transformation", None)):
         match = make_match("death_knight", enemy)
         sid = match.players[0]
-        if kind == "form":
+        if stolen == "dark_transformation":
             match.state[match.players[1]].res.runic_power = 100
             submit_turn(match, "raise_dead", "raise_dead")
         match.state[sid].res.runic_power = 100

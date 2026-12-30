@@ -1,4 +1,4 @@
-/* Ability buttons that change form or summon something. duel-input.js puts data-kind on them from the snapshot.
+/* Ability buttons that change the champion's form or summon something. duel-input.js puts data-kind on them from the snapshot.
    Form change: a plate drawn to a point on both sides. Summon: a carving cut into the button's face.
    The pictures are see-through where the class color shines, so one picture serves every class. */
 .mg-actionbar .mg-tile[data-kind] { isolation: isolate; }
@@ -51,7 +51,7 @@
     linear-gradient(180deg, rgba(255, 215, 0, .22), rgba(255, 215, 0, .04));
 }
 .mg-actionbar .mg-tile[data-kind="form"].is-locked-in::after { clip-path: var(--plate); }
-/* A stolen Dark Transformation glows like any stolen ability, around the plate instead of around a square. */
+/* A form button with a proc glows around the plate instead of around a square. No form has one yet. */
 .mg-actionbar .mg-tile[data-kind="form"][data-proc] { animation-name: ready-plate; }
 @keyframes ready-plate {
   0%, 100% { filter: drop-shadow(0 0 3px var(--outer-low)); }
