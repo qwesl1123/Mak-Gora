@@ -763,7 +763,7 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "type": "stat_mods",
         "name": "Moonkin Form",
         "duration": 999,
-        "mods": {"int": 2, "crit": 1, "acc": 5},
+        "mods": {"int": 6, "crit": 1, "acc": 5},
     },
     "tree_form": {
         "type": "form",

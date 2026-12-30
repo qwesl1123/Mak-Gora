@@ -1467,6 +1467,16 @@
         text-shadow: 0 0 12px rgba(255, 215, 0, 0.2);
       }
 
+      .druid-form-stats {
+        display: flex;
+        flex-wrap: wrap;
+        column-gap: 0.8em;
+      }
+
+      .druid-form-stats .stat {
+        white-space: nowrap;
+      }
+
       @media (max-width: 1200px) {
         .druid-lanes {
           grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2831,7 +2841,13 @@
             <div class="doc-item druid-form-master">
               <h4>Bear Form</h4>
               <p><span class="stat">Command: <span class="kbd">bear</span></span></p>
-              <p>Shift into Bear Form to access Rage-based abilities.</p>
+              <p>Build Rage and spend it to heal.</p>
+              <p class="druid-form-stats">
+                <span class="stat">+1 Attack</span>
+                <span class="stat">+15 Defense</span>
+                <span class="stat">+3 Armor</span>
+                <span class="stat">-5 Evasion</span>
+              </p>
             </div>
             <div class="doc-item">
               <h4>Maul</h4>
@@ -2868,7 +2884,14 @@
             <div class="doc-item druid-form-master">
               <h4>Cat Form</h4>
               <p><span class="stat">Command: <span class="kbd">cat</span></span></p>
-              <p>Shift into Cat Form to access Energy-based abilities.</p>
+              <p>Use Energy for physical attacks.</p>
+              <p class="druid-form-stats">
+                <span class="stat">+3 Attack</span>
+                <span class="stat">+1 Defense</span>
+                <span class="stat">+2 Crit</span>
+                <span class="stat">+2 Accuracy</span>
+                <span class="stat">+2 Evasion</span>
+              </p>
             </div>
             <div class="doc-item">
               <h4>Claw</h4>
@@ -2906,7 +2929,12 @@
             <div class="doc-item druid-form-master">
               <h4>Moonkin Form</h4>
               <p><span class="stat">Command: <span class="kbd">moonkin</span></span></p>
-              <p>Shift into Moonkin Form to access Mana-based spells.</p>
+              <p>Use Mana for Nature and Arcane spells.</p>
+              <p class="druid-form-stats">
+                <span class="stat">+6 Intellect</span>
+                <span class="stat">+1 Crit</span>
+                <span class="stat">+5 Accuracy</span>
+              </p>
             </div>
             <div class="doc-item">
               <h4>Wrath</h4>
@@ -2938,7 +2966,12 @@
             <div class="doc-item druid-form-master">
               <h4>Tree Form</h4>
               <p><span class="stat">Command: <span class="kbd">tree</span></span></p>
-              <p>Shift into Tree Form to access powerful healing. Grants 2 Magic Resist.</p>
+              <p>Use Mana for healing spells.</p>
+              <p class="druid-form-stats">
+                <span class="stat">+2 Intellect</span>
+                <span class="stat">+3 Defense</span>
+                <span class="stat">+2 Magic Resist</span>
+              </p>
             </div>
             <div class="doc-item">
               <h4>Wild Growth</h4>
