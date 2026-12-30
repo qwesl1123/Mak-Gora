@@ -260,6 +260,48 @@ def scenario_ability_button_reminders() -> bool:
     return True
 
 
+def scenario_ability_button_kinds() -> bool:
+    expected = {
+        **dict.fromkeys(("bear", "cat", "moonkin", "tree"), "form"),
+        **dict.fromkeys((
+            "summon_imp", "shadowfiend", "call_saber", "call_serpent", "call_boar", "mana_tide_totem",
+            "capacitor_totem", "spirit_link_totem", "raise_dead", "summon_gargoyle",
+        ), "summon"),
+    }
+    seen, kinds = set(), {}
+    for champion in CLASSES:
+        match = make_match(champion, "warrior")
+        sid = match.players[0]
+        for form in (None, *effects.FORM_EFFECT_IDS) if champion == "druid" else (None,):
+            if form:
+                effects.apply_form(match.state[sid], form)
+            for ability, button in SOCKETS.snapshot_for(match, sid)["ability_buttons"].items():
+                seen.add(ability)
+                assert button.get("kind") == expected.get(ability), (champion, form, ability, button)
+                if "kind" in button:
+                    kinds[ability] = button["kind"]
+    assert kinds == expected
+    assert {"dark_transformation", "lichborne", "sacrificial_pact", "prowl", "vanish", "demonic_circle", "demonic_gateway"} <= seen
+
+    # The button shows what it will cast, so a stolen summon has the look of a summon until it is used.
+    steal = "dark_simulacrum"
+    for enemy, stolen, kind in (("warlock", "summon_imp", "summon"), ("mage", "fireball", None),
+                                ("death_knight", "dark_transformation", None)):
+        match = make_match("death_knight", enemy)
+        sid = match.players[0]
+        if stolen == "dark_transformation":
+            match.state[match.players[1]].res.runic_power = 100
+            submit_turn(match, "raise_dead", "raise_dead")
+        match.state[sid].res.runic_power = 100
+        assert "kind" not in SOCKETS.snapshot_for(match, sid)["ability_buttons"][steal]
+        submit_turn(match, steal, stolen)
+        button = SOCKETS.snapshot_for(match, sid)["ability_buttons"][steal]
+        assert button["casts"]["name"] == ABILITIES[stolen]["name"] and button.get("kind") == kind, button
+        submit_turn(match, steal, _DEF_PASS)
+        assert "kind" not in SOCKETS.snapshot_for(match, sid)["ability_buttons"][steal]
+    return True
+
+
 def scenario_ability_button_availability() -> bool:
     for champion, ability, threshold in (("warrior", "execute", 20), ("priest", "death", 20), ("shaman", "astral_shift", 50)):
         match = make_match(champion, "mage")

@@ -260,6 +260,9 @@
       tile.classList.toggle("is-unavailable", unavailable);
       if (live && !disabled && !unavailable && state?.proc) tile.dataset.proc = state.proc;
       else delete tile.dataset.proc;
+      // duel-button-kinds.css draws form and summon buttons by this alone.
+      if (state?.kind) tile.dataset.kind = state.kind;
+      else delete tile.dataset.kind;
       tile.classList.toggle("is-selected", !done && pick === cmd);
       tile.classList.toggle("is-locked-in", done && pick === cmd);
       tile.setAttribute("aria-pressed", String(pick === cmd));

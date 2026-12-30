@@ -287,6 +287,7 @@ function testButtonStates() {
     check(document.querySelector(".mg-status").textContent === name + " accepted. Waiting for next turn.", "restored " + name);
     const button = tile("dark_simulacrum");
     check(button.stolen && button.shown === name, "stolen " + name);
+    check(button.dataset.kind === (key === "saber" ? "summon" : undefined), "look of the stolen " + name);
     showAbilityTip(button.shown, "log-ability-" + button.shownClass, { clientX: 20, clientY: 20 }, button.stolen);
     check(tipName.textContent === name && tipMeta.textContent === meta && tipDesc.textContent.includes(text) &&
       tipDesc.textContent.endsWith("Stolen: gives no procs and needs no form, proc, weapon or Demonic Circle."), "stolen tooltip " + name);

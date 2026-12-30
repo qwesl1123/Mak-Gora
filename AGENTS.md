@@ -22,6 +22,7 @@ Core files:
 * `whats-new.html` and `static/js/whats-new-data.js`: the What's new page. The data file holds every text on it, newest update first, and its first comment lists the fields. `whats-new.js` draws the page and `expansion-fx.js` the moving ground.
 * `static/css/duel-mobile.css`: phone layout, responsive spacing and tooltip sizing. Keep every rule inside the 600 CSS pixel maximum-width breakpoint.
 * `static/css/duel-art.css` uses the arena wall until a class has its own carving. For Demon Hunter or another new class, add a grayscale WebP to `static/duel-art/` with the front on the left and the effects side on the right, then copy one class rule with the new class ID and filename.
+* `static/css/duel-button-kinds.css` and `static/button-art/`: the look of ability buttons that change the champion's own form or summon something. A pet's change of form, such as Dark Transformation, stays plain. `_ability_kind()` in `sockets.py` reads the kind from the data of the ability that will be cast, so a new class needs no list of names.
 * `static/js/duel-bar-effects.js`: the one table from a hit or heal to its HP bar effect. `duel-bar-fx.js` is the drawing engine and the other `duel-bar-fx-*.js` files hold the effects.
 * `static/js/duel-bar-looks.js` and `static/css/duel-bar-looks.css`: the animated contents of the HP, mana, rage, energy and Runic Power bars, for champions and pets.
 * `static/js/duel-spirit-link.js` and `static/css/duel-spirit-link.css`: the link that carries HP between a totem and its owner.
