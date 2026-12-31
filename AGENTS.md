@@ -921,7 +921,7 @@ Run subschool validation when changing school/subschool behavior.
 
 When adding or changing an item, ability, pet, effect, or command, update `duel.html` if the player-facing docs or UI should expose it.
 
-When players would notice a change, add one plain sentence about it to the newest entry in `static/js/whats-new-data.js`. A new version number or expansion name comes from the owner, never from you.
+The What's new page covers gameplay changes that affect what players decide in a duel: new classes, abilities, items and pets, buffs, nerfs and other balance changes, and changes or fixes to how something behaves in combat. Add one plain sentence for each to the newest entry in `static/js/whats-new-data.js`. Leave out everything else, such as animations, visual polish, loading screens, performance and technical work. A new version number or expansion name comes from the owner, never from you.
 
 Define class names, colors, descriptions and primary resource display in
 `classes.py` under `CLASSES`. Use canonical registry keys in snapshots and
