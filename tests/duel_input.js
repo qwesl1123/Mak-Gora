@@ -379,6 +379,33 @@ function testLayout() {
     document.querySelectorAll(".mg-actionbar").length === 1, "restore button layout and selection");
 }
 
+function testRepeatedPanels() {
+  const entry = { name: "Ward", description: "Absorbs damage", stackable: true, stacks: 2, duration: 3 };
+  const show = () => renderEffectPanel(friendlyEffectsPanel, { buffs_magical: [{ ...entry }] });
+  const cooldown = (name, turns) => renderFriendlyCooldowns({ ward: turns }, { ward: { name } });
+  show();
+  cooldown("Ward", 2);
+  const label = friendlyEffectsPanel.querySelector(".effect-name"), row = cooldownTracker.firstChild;
+  show();
+  cooldown("Ward", 2);
+  check(label.isConnected && row === cooldownTracker.firstChild, "identical panels replaced their nodes");
+  entry.description = "Absorbs more damage";
+  show();
+  check(friendlyEffectsPanel.querySelector(".effect-name").dataset.tipEffectDesc === entry.description,
+    "unchanged name kept an old tooltip");
+  entry.stacks = 3;
+  entry.duration = 1;
+  show();
+  cooldown("New Ward", 2);
+  check(friendlyEffectsPanel.querySelectorAll(".stack-pip").length === 3 &&
+    friendlyEffectsPanel.querySelector(".effect-duration").textContent === "1 turn" &&
+    cooldownTracker.textContent === "New Ward — 2 turns", "stale stacks, duration or cooldown name");
+  cooldown("New Ward", 1);
+  check(cooldownTracker.textContent === "New Ward — 1 turn", "stale cooldown count");
+  renderEffectPanel(friendlyEffectsPanel, {});
+  renderFriendlyCooldowns({});
+}
+
 function testStatusTransitions() {
   const frames = new Map();
   const request = window.requestAnimationFrame, cancel = window.cancelAnimationFrame;
@@ -429,6 +456,17 @@ function testStatusTransitions() {
       show(effects, "boundary");
       show(effects, "snapshot");
       check(canvas() === current && frames.size === 1, "duplicate replay " + label);
+      if (style === "terror") {
+        const pen = current.getContext("2d"), measure = pen.measureText;
+        let reads = 0;
+        pen.measureText = function (text) { reads++; return measure.call(this, text); };
+        advance(95);
+        check(!reads, "Feared remeasured unchanged letters");
+        document.fonts.dispatchEvent(new Event("loadingdone"));
+        advance(140);
+        check(reads === label.length, "Feared kept stale font metrics");
+        pen.measureText = measure;
+      }
       advance(270);
       const actual = friendlyStatus.getBoundingClientRect();
       check(["x", "y", "width", "height"].every(key => actual[key] === box[key]), "layout drift " + label);
@@ -610,6 +648,35 @@ function testStatusPlayback(timers) {
   check(!timers.size && !fx() && duration() === "1 turn", "reconnection replayed transient status");
   receive("duel_role", "P1", "mage");
   status("--");
+}
+
+// Compare every cached coordinate with the actual sample. Fractional movement can
+// change the grid even when its width and height round to the same pixel counts.
+function testSampleGrid() {
+  const c = document.createElement("canvas").getContext("2d");
+  const grid = { stride: 2 }, run = { u: 1, a() {} };
+  function draw(left, px, fresh) {
+    let samples = 0;
+    barFx.kit.field(c, run, [left, 0, left + 12, 8], (x, y, index, column) => {
+      check(index === samples++ && column === index % grid.W, "incorrect field index");
+      check(grid.fresh === fresh, "incorrect geometry invalidation");
+      if (grid.fresh) {
+        grid.values[2 * index] = x;
+        grid.values[2 * index + 1] = y;
+      }
+      check(grid.values[2 * index] === x && grid.values[2 * index + 1] === y, "stale sample");
+      return 0;
+    }, { grid, px });
+    check(samples === grid.W * grid.H && samples > 0, "field skipped a sample");
+  }
+  draw(0, 10000, true);
+  const first = grid.values;
+  draw(0, 10000, false);
+  draw(0.125, 10000, true);
+  draw(0.125, 80, true);
+  draw(0.125, 80, false);
+  draw(0.125, 10000, true);
+  check(grid.values === first, "discarded a reusable field buffer");
 }
 
 // Give the first-use artwork idle time by hand. The two Rose Window plates must already
@@ -1153,6 +1220,7 @@ function testPlayback(input) {
     testResourcePlayback(timers);
     testClassEffectCues(timers);
     testBarPainting();
+    testRepeatedPanels();
     testStatusTransitions();
   } finally {
     window.setTimeout = schedule;
@@ -1528,6 +1596,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   try {
     testInput();
     testDamageColors();
+    testSampleGrid();
     testBarPreparation();
     testPlayback("text");
     testPlayback("buttons");

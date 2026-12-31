@@ -164,7 +164,13 @@
     check(requests.length === 1 && requests[0].match_id === "a" && requests[0].after === 25 &&
       lastLogLength === 25 && tail(1)[0] === "#25", "Advanced over missing entries");
     snapshot(range("a", 81, 110));
+    const commits = new MutationObserver(() => {});
+    commits.observe(logDiv, { childList: true });
     reply(25, range("a", 26, 70));
+    const recoveredRows = commits.takeRecords().filter(record => record.addedNodes.length);
+    commits.disconnect();
+    check(recoveredRows.length === 1 && recoveredRows[0].addedNodes.length === 45,
+      "Recovery appended the missing rows separately");
     checkRange(1, 70);
     check(requests.length === 2 && requests[1].after === 70, "Lost high-water mark");
     reply(25, range("a", 26, 70));
@@ -296,7 +302,8 @@
     snapshot(0, 1, []);
     logDiv.scrollTop = logDiv.scrollHeight;
     const weapon = "[[fx:fx_thunderfury]]" + orangeItems[0] + "[[/fx]]";
-    snapshot(1, 1, ["Turn 1", "Mage(you) uses " + weapon + " against Imp. <img>"]);
+    snapshot(1, 1, ["Turn 1", "Mage(you) uses " + weapon + " against Imp. <img>",
+      "Unfinished turn.", "Last line."]);
     fire(delays, 330);
     fire(delays, 95);
     fire(delays, 95);
@@ -307,7 +314,14 @@
     fire(delays, 95);
     fire(delays, 95);
     check(cast.querySelector("[data-tip-pet]") && logDiv.scrollTop === 50, "Live pet tooltip or scroll");
+    const commits = new MutationObserver(() => {});
+    commits.observe(logDiv, { childList: true });
     receive("disconnect");
+    const added = commits.takeRecords().filter(record => record.addedNodes[0]?.matches(".logLineTurn"));
+    commits.disconnect();
+    check(added.length === 1 && added[0].addedNodes.length === 2 &&
+      cast.nextElementSibling.textContent === "Unfinished turn." && added[0].addedNodes[1].textContent === "Last line.",
+      "Interrupted rows were not committed together");
     check(cast.querySelector(".fx") === fx && !cast.querySelector("img") &&
       cast.textContent.endsWith("Imp. <img>") && !logDiv.querySelector(".log-playing"),
       "Interrupted cast replaced FX, lost escaping or kept playing");

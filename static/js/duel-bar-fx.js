@@ -628,14 +628,14 @@
     c.drawImage(s.cv, l - ux, t - uy, sw * ux, sh * uy);
     c.restore();
   }
-  // Fills a rectangle (in CSS pixels) by asking shade(x, y) for every point, in units of u
-  // from the bar's top left corner. The bar is 18 units high.
+  // shade(x, y, index, column) receives coordinates in units of u from the bar's
+  // top left corner and zero-based indices into the field's row-major sample grid.
   function field(
     c,
     e,
     [l, t, r, b],
     shade,
-    { a = 1, mode = "", bloom = 0, spread = 6, key = 110, px = 30000, feather = 0, whole = false } = {},
+    { a = 1, mode = "", bloom = 0, spread = 6, key = 110, px = 30000, feather = 0, whole = false, grid } = {},
   ) {
     const w = r - l,
       h = b - t;
@@ -645,14 +645,24 @@
     const W = Math.max(2, Math.ceil(w * s)),
       H = Math.max(2, Math.ceil(h * s)),
       { cv, g, image, data } = sheet(W, H, true);
+    // Geometry belongs to one run, never to the shared drawing sheet. Keep full
+    // JS precision and rebuild when the sample positions change, even by a fraction.
+    if (grid) {
+      grid.fresh = grid.step !== step || grid.W !== W || grid.H !== H || grid.l !== l || grid.t !== t;
+      if (grid.fresh) {
+        Object.assign(grid, { step, W, H, l, t });
+        const length = W * H * grid.stride;
+        if (!grid.values || grid.values.length < length) grid.values = new Float64Array(length);
+      }
+    }
     settling = false;
     // The columns that only light the old health: they start softly on the left, and go together
     // with what lies next to them. Not for a picture that covers the whole bar.
     const tint = whole || !e.rising || t !== 0 || h !== e.h ? 0 : clamp(Math.ceil((e.x0 - l) * s - 0.5), 0, W);
     for (let j = 0, i = 0; j < H; j++) {
       melted = 0;
-      for (let k = 0, y = t / e.u + (j + 0.5) * step, x = l / e.u + 0.5 * step; k < W; k++, x += step)
-        data[i++] = shade(x, y);
+      for (let k = 0, y = t / e.u + (j + 0.5) * step, x = l / e.u + 0.5 * step; k < W; k++, x += step, i++)
+        data[i] = shade(x, y, i, k);
       if (melted || l > 0)
         for (let k = 0, n = i - W; k < tint; k++, n++)
           data[n] = veil(data[n], (1 - melted) * (l > 0 ? ease((k + 0.5) / (tint * 0.6)) : 1));
@@ -838,7 +848,7 @@
     }
     return s;
   }
-  function measure(s, w = s.box.clientWidth, h = s.box.clientHeight) {
+  function measure(s, w, h) {
     const dpr = Math.min(3, window.devicePixelRatio || 1);
     if (w === s.w && h === s.h && dpr === s.dpr) return;
     const pad = Math.ceil(h * REACH);
@@ -993,8 +1003,10 @@
   function change(box, effect, { from, to, shield = { from: 0, to: 0 } }) {
     if (!effect && !live.has(stages.get(box))) return;
     if (!visible(box)) return;
+    // Read with the visibility check, before the first use appends its canvas.
+    const w = box.clientWidth, h = box.clientHeight;
     const s = stageFor(box);
-    measure(s);
+    measure(s, w, h);
     if (!s.w) return;
     const old = shown(s.w, from, shield.from),
       goal = (s.goal = shown(s.w, to, shield.to)),
@@ -1143,6 +1155,7 @@
     if (!live.size) schedule();
     handBack(s);
     s.runs.length = s.glides.length = 0;
+    s.lead = null; // A stopped run may still own its sampling grid.
     s.canvas.width = s.canvas.height = s.w = 0; // A bar at rest holds no canvas memory.
     s.edge = 0;
     s.box.style.transform = s.text.style.transform = "";

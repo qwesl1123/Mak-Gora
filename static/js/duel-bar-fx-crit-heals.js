@@ -179,35 +179,48 @@
       sy = Math.sin(spin),
       cx = Math.cos(lean),
       sx = Math.sin(lean);
-    return gem.map(([x, y, z, d], i) => {
+    return gem.map(([x, y, z, d]) => {
       const x1 = x * cy + z * sy,
         z1 = -x * sy + z * cy,
-        y1 = y * cx - z1 * sx;
-      return [x1, y1, y * sx + z1 * cx, d, i];
+        y1 = y * cx - z1 * sx,
+        z2 = y * sx + z1 * cx;
+      // Every pixel on this face sees the same normal and light.
+      return {
+        x: x1, y: y1, z: z2, d,
+        light: x1 * -0.42 + y1 * -0.62 + z2 * 0.62,
+        flash: Math.pow(clamp(x1 * -0.3 + y1 * -0.5 + z2 * 0.81), 24),
+      };
     });
   };
-  const gemAt = (gem, x, y) => {
+  const gemAt = (gem, x, y, hit) => {
     let front = 1e9,
+      second = Infinity,
       back1 = -1e9,
       face = null,
       far = null;
     for (const p of gem) {
-      const r = p[3] - p[0] * x - p[1] * y;
-      if (p[2] > 0.001) {
-        const z = r / p[2];
+      const r = p.d - p.x * x - p.y * y;
+      if (p.z > 0.001) {
+        const z = r / p.z;
         if (z < front) {
+          second = front;
           front = z;
           face = p;
-        }
-      } else if (p[2] < -0.001) {
-        const z = r / p[2];
+        } else if (z < second) second = z;
+      } else if (p.z < -0.001) {
+        const z = r / p.z;
         if (z > back1) {
           back1 = z;
           far = p;
         }
-      } else if (r < 0) return null;
+      } else if (r < 0) return false;
+      if (front <= back1) return false; // Remaining faces can only narrow the interval.
     }
-    return front > back1 ? [face, far, front - back1] : null;
+    hit.face = face;
+    hit.far = far;
+    hit.deep = front - back1;
+    hit.near = second - front; // distance to the next face, for the bright edge
+    return true;
   };
 
   // Heart of War. An iron-strapped heart as tall as the frame beats once, so hard that it bursts
@@ -1049,14 +1062,15 @@
           [Math.max(-37, X - RX - 30) * u, TOP * u, Math.min(W + 37, X + RX + 30) * u, LOW * u],
           (x, y) => {
             let v = 0;
-            const n = noise(x * 2.8 + S, y * 2.8 + t * 105) * 0.6 + noise(x * 6.2, y * 6.2 + t * 190) * 0.4,
-              side = (noise(x * 3 + S, y * 2 + t * 80) - 0.5) * 6;
+            const side = (noise(x * 3 + S, y * 2 + t * 80) - 0.5) * 6;
             for (let k = 0; k < 6; k++) {
               const h = hit(x + side * k * 0.3, y + k * 2.1);
               if (h * (1 - k * 0.16) > v) v = h * (1 - k * 0.16);
               if (v > 0.9) break;
             }
-            const heat = v < 0.04 ? 0 : v * (0.3 + n * 0.7) - 0.06;
+            if (v < 0.04) return 0;
+            const n = noise(x * 2.8 + S, y * 2.8 + t * 105) * 0.6 + noise(x * 6.2, y * 6.2 + t * 190) * 0.4;
+            const heat = v * (0.3 + n * 0.7) - 0.06;
             return heat > 0.03 ? FELFIRE(heat) : 0;
           },
           { bloom: 0.6, px: 42000, key: 120, spread: 5, a: fade, feather: 3 },
@@ -1073,27 +1087,34 @@
       c.save();
       inside(c, e);
       const live = 1 - ease(seg(s, 0.34, 0.98));
-      if (got > 0)
+      if (got > 0) {
+        // The same five impacts feed every sample of this frame.
+        const rings = (e.memo.rings ||= new Float64Array(this.count * 3));
+        let end = 0;
+        for (let i = 0; i < this.count; i++) {
+          const v = t - this.dive(i) - 0.18;
+          if (v <= 0 || v >= 0.3) continue;
+          rings[end++] = mix(x0, x1, (i + 0.5) / this.count);
+          rings[end++] = v * 90;
+          rings[end++] = 1 - v / 0.3;
+        }
         field(
           c,
           e,
           [Math.max(0, x0 - 10) * u, 0, Math.min(W, x1) * u, e.h],
           (x, y) => {
+            if (x < x0 - 0.8) return e.still ? 0 : veil(rgba(150, 240, 60), Math.exp((x - x0) / 5) * 0.6 * live);
+            const d = front - x + (soft(y * 5, t * 34 + S) - 0.5) * 6;
+            if (d <= 0) return 0;
             const wx = x + soft(y * 3 + S, x * 2.4) * 9,
               a = noise(wx * 2.2 - t * 44, y * 3.4 + t * 40 + S),
               b = noise(wx * 4.8 + t * 30, y * 5.6 + t * 90 + S),
-              d = front - x + (soft(y * 5, t * 34 + S) - 0.5) * 6,
               boil = core(wx * 7, y * 7 + t * 150 + S),
               at = (x - x0) / span;
-            if (x < x0 - 0.8) return e.still ? 0 : veil(rgba(150, 240, 60), Math.exp((x - x0) / 5) * 0.6 * live);
-            if (d <= 0) return 0;
             let splash = 0;
-            for (let i = 0; i < this.count; i++) {
-              const v = t - this.dive(i) - 0.18;
-              if (v > 0 && v < 0.3) {
-                const r = Math.abs(dist(x - mix(x0, x1, (i + 0.5) / this.count), (y - 9) * 1.4) - v * 90) / 4;
-                splash = Math.max(splash, Math.exp(-r * r) * (1 - v / 0.3));
-              }
+            for (let i = 0; i < end; i += 3) {
+              const r = Math.abs(dist(x - rings[i], (y - 9) * 1.4) - rings[i + 1]) / 4;
+              splash = Math.max(splash, Math.exp(-r * r) * rings[i + 2]);
             }
             return settle(
               e,
@@ -1111,6 +1132,7 @@
           },
           { bloom: 0.55 * live, px: 18000, key: 130, spread: 5 },
         );
+      }
       c.restore();
       if (s > 0) {
         glow(c, e, X * u, 9 * u, 80 * u, 38 * u, "#b4ff5a", 0.75 * (1 - seg(s, 0, 0.3)));
@@ -1713,6 +1735,15 @@
         mask = sheet2(48);
       mask.image = mask.g.createImageData(48, 48);
       mask.data = new Int32Array(mask.image.data.buffer);
+      // The two exposures use the same polar coordinates and opening mask.
+      mask.radius = new Float64Array(48 * 48);
+      mask.angle = new Float64Array(48 * 48);
+      mask.opening = new Float64Array(48 * 48);
+      for (let i = 0; i < mask.data.length; i++) {
+        const x = (i % 48 + 0.5) / 24 - 1, y = (Math.floor(i / 48) + 0.5) / 24 - 1;
+        mask.radius[i] = dist(x, y) * 1.04;
+        mask.angle[i] = Math.atan2(y, x);
+      }
       return { dark: yield* plate(0.1), bright: yield* plate(1), mask, cut: sheet2(D) };
     },
     draw(c, t, e) {
@@ -1729,12 +1760,11 @@
       const through = (picture, alpha) => {
         // the picture, seen only where alpha(rho, angle) lets it through
         const { mask, cut } = art;
-        for (let j = 0, i = 0; j < 48; j++)
-          for (let k = 0; k < 48; k++) {
-            const x = (k + 0.5) / 24 - 1,
-              y = (j + 0.5) / 24 - 1;
-            mask.data[i++] = (clamp(alpha(dist(x, y) * 1.04, Math.atan2(y, x))) * 255) << 24;
-          }
+        for (let i = 0; i < mask.data.length; i++) {
+          const value = alpha(mask.radius[i], mask.angle[i], i);
+          if (picture === art.dark) mask.opening[i] = value;
+          mask.data[i] = (clamp(value) * 255) << 24;
+        }
         mask.g.putImageData(mask.image, 0, 0);
         const g = cut.g;
         g.globalCompositeOperation = "copy";
@@ -1787,7 +1817,7 @@
             g.drawImage(
               through(
                 art.bright,
-                (rho, a) => show(rho, a) * wake(rho, a) * (0.8 + 0.4 * noise(a * 40.74 * 3 + t * 40, rho * 60)),
+                (rho, a, i) => art.mask.opening[i] * wake(rho, a) * (0.8 + 0.4 * noise(a * 40.74 * 3 + t * 40, rho * 60)),
               ),
               -z,
               -z,
@@ -1811,6 +1841,7 @@
         squeeze = mix(0.8, 0.52, seg(t, 0.2, 1.2)),
         cs = Math.cos(turn),
         sn = Math.sin(turn),
+        flash = 0.4 * Math.exp(-Math.pow(s / 0.14, 2)),
         half = R * 1.04,
         seen = art.bright.data; // the same window, cast across the bar and stretched
       field(
@@ -1832,7 +1863,7 @@
           return veil(
             settle(
               e,
-              shine(light, rgba(255, 236, 190), 0.4 * Math.exp(-Math.pow(s / 0.14, 2))),
+              shine(light, rgba(255, 236, 190), flash),
               x,
               y,
               ease(seg(t, 0.95 + 0.3 * at, 1.4 + 0.5 * at)),
@@ -2235,7 +2266,7 @@
         20 -
         tall * Math.exp(-Math.pow(Math.max(0, F - x - 2) / (34 + 14 * curl), 1.5)) -
         (1.1 * Math.sin(x * 0.24 + t * 8) + 0.7 * Math.sin(x * 0.51 - t * 11)) * up;
-      const crowns = new Float32Array(2400).fill(-999),
+      const crowns = (e.memo.crowns ||= new Float32Array(2400)).fill(-999),
         crownOf = x => {
           const i = ((x + 40) * 3) | 0;
           return crowns[i] > -999 ? crowns[i] : (crowns[i] = crownAt(x));
@@ -2965,23 +2996,29 @@
         // a sun comes up behind the whole frame
         c.save();
         behind(c, e);
-        const grown = out(seg(s, 0, 0.16));
+        const grown = out(seg(s, 0, 0.16)),
+          grid = (e.memo.rays ||= { stride: 4 });
         glow(c, e, half * u, 9 * u, (half + 44) * u, 46 * u, "#ff9c1e", 0.5 * blaze);
         field(
           c,
           e,
           [-37 * u, TOP * u, (W + 37) * u, LOW * u],
-          (x, y) => {
+          (x, y, index) => {
             // rays fan out from the bar and each one ends where it likes
-            const bone = half - 9,
-              ox = Math.max(0, Math.abs(x - half) - bone),
-              dy = y - 9,
-              r = dist(ox, dy),
-              lean = 34 / (34 + r),
-              sideways = x > half ? 1 : -1,
-              bend = 1.5708 - Math.abs(Math.atan2(dy, ox + 0.001)),
-              q = sideways * (Math.min(Math.abs(x - half), bone) * lean + bend * 15),
-              row = 60 + (26 * dy) / (r + 0.001);
+            const i = index * 4, values = grid.values, dy = y - 9;
+            if (grid.fresh) {
+              const bone = half - 9,
+                ox = Math.max(0, Math.abs(x - half) - bone),
+                r = dist(ox, dy),
+                lean = 34 / (34 + r),
+                sideways = x > half ? 1 : -1,
+                bend = 1.5708 - Math.abs(Math.atan2(dy, ox + 0.001));
+              values[i] = r;
+              values[i + 1] = sideways * (Math.min(Math.abs(x - half), bone) * lean + bend * 15);
+              values[i + 2] = 60 + (26 * dy) / (r + 0.001);
+              values[i + 3] = 0.5 * Math.exp(-Math.max(0, r - 9) / 6);
+            }
+            const r = values[i], q = values[i + 1], row = values[i + 2];
             const ray = noise(q * 2.1 + t * 9, row + S),
               fine = noise(q * 6.5 - t * 16, row + 90 + S),
               reach = grown * (17 + 21 * ray + 8 * fine) + 9,
@@ -2994,12 +3031,12 @@
               tip *
               tip *
               (3 - 2 * tip) *
-              (0.22 + 0.62 * ray * ray + 0.3 * fine * ray + 0.5 * Math.exp(-Math.max(0, r - 9) / 6)) *
+              (0.22 + 0.62 * ray * ray + 0.3 * fine * ray + values[i + 3]) *
               (1 + 0.7 * pulse) *
               blaze;
             return veil(FORGE(0.4 + v * 0.55), Math.min(1, v * 1.2));
           },
-          { px: 24000, bloom: 0.35 },
+          { px: 24000, bloom: 0.35, grid },
         );
         c.restore();
       }
@@ -3011,17 +3048,17 @@
           e,
           [Math.max(0, x0 - 26) * u, 0, Math.min(W, x1) * u, h],
           (x, y) => {
-            const d = wash - Math.abs(x - half) + (noise(x * 3, y * 4 + S) - 0.5) * 9,
-              way = x > half ? -1 : 1,
+            const d = wash - Math.abs(x - half) + (noise(x * 3, y * 4 + S) - 0.5) * 9;
+            if (x < x0 - 0.8)
+              return e.still || d < 0 ? 0 : veil(rgba(255, 190, 70), Math.exp((x - x0) / 12) * 0.62 * blaze);
+            if (d <= 0) return 0;
+            const way = x > half ? -1 : 1,
               wx = x + soft(y * 3, x * 2 + t * 20) * 8,
               n =
                 noise(wx * 2.2 + way * s * 74, y * 3.4 + S) * 0.62 +
                 noise(wx * 5.4 + way * s * 110, y * 6 - t * 30) * 0.38,
               thread = ridge(n, 7),
               at = Math.abs(x - half) / half;
-            if (x < x0 - 0.8)
-              return e.still || d < 0 ? 0 : veil(rgba(255, 190, 70), Math.exp((x - x0) / 12) * 0.62 * blaze);
-            if (d <= 0) return 0;
             return settle(
               e,
               shine(
@@ -3311,6 +3348,7 @@
       if (s < 0) {
         glow(c, e, X * u, Y * u, 44 * u, 36 * u, "#6cff3a", (0.3 + 0.5 * split) * rise);
         const gem = turnGem(this.gem, t * 3.1 + 0.3, 0.32 + 0.1 * Math.sin(t * 4)),
+          hit = {},
           shake = split * 0.5 * Math.sin(t * 170);
         for (let i = 0; i < 9; i++) {
           const a = (i * TAU) / 9 + t * 1.4,
@@ -3337,34 +3375,24 @@
           [(X - 18) * u, TOP * u, (X + 18) * u, (Y + 20) * u],
           (x, y) => {
             const px = (x - X - shake) / size,
-              py = (y - Y) / size,
-              r = gemAt(gem, px, py);
-            if (!r) return 0;
-            const [f, b, deep] = r,
-              light = f[0] * -0.42 + f[1] * -0.62 + f[2] * 0.62,
-              flash = Math.pow(clamp(f[0] * -0.3 + f[1] * -0.5 + f[2] * 0.81), 24),
-              wob = noise(px * 6 + b[0] * 40 + t * 22, py * 6 + b[1] * 40 + S),
-              soul = ridge(noise(px * 4.4 + 9 * soft(py * 6 + t * 30, S) - f[0] * 14, py * 4.4 - t * 44 + S), 5),
+              py = (y - Y) / size;
+            if (!gemAt(gem, px, py, hit)) return 0;
+            const { face, far, deep, near } = hit,
+              wob = noise(px * 6 + far.x * 40 + t * 22, py * 6 + far.y * 40 + S),
+              soul = ridge(noise(px * 4.4 + 9 * soft(py * 6 + t * 30, S) - face.x * 14, py * 4.4 - t * 44 + S), 5),
               inner = Math.exp(-(px * px + py * py * 0.5) / 40);
-            let near = 1e9;
-            for (const p of gem)
-              if (p[2] > 0.001 && p !== f) {
-                const z = (p[3] - p[0] * px - p[1] * py) / p[2],
-                  z0 = (f[3] - f[0] * px - f[1] * py) / f[2];
-                if (z - z0 < near) near = z - z0;
-              } // how close the next face is: that's an edge
             let col = GEM(
               clamp(
                 0.1 +
-                  light * 0.34 +
-                  (b[0] * 0.2 - b[1] * 0.16) +
+                  face.light * 0.34 +
+                  (far.x * 0.2 - far.y * 0.16) +
                   wob * 0.24 +
                   inner * (0.22 + 0.4 * split) +
                   clamp(deep / 26) * 0.08,
               ),
             );
             col = shine(col, rgba(214, 255, 130), soul * (0.34 + 0.5 * split) * inner);
-            col = shine(col, rgba(255, 255, 255), flash * 0.85 + clamp(1 - near * 1.5) * 0.55);
+            col = shine(col, rgba(255, 255, 255), face.flash * 0.85 + clamp(1 - near * 1.5) * 0.55);
             const crack =
               split > 0
                 ? clamp(1 - seam(px * 4.6 + 20, py * 4.6 + S) * (15 - 9 * split)) *
@@ -3428,6 +3456,8 @@
         c.save();
         inside(c, e);
         const reach = out(seg(s, 0.07, 0.5)) * (span / 2 + 9),
+          // cell() returns a byte, so every facet has one of these exact values.
+          facets = (this.facets ||= Float64Array.from({ length: 256 }, (_, id) => hash(id * 2.3))),
           live = 1 - ease(seg(t, 1.35, 1.85));
         field(
           c,
@@ -3441,7 +3471,7 @@
             if (d <= 0) return 0;
             const wx = x + soft(y * 3, x * 2.4 + t * 24) * 7,
               a = noise(wx * 2.4 + (x > mid ? -1 : 1) * t * 50, y * 3.6 + S),
-              facet = hash(cell(wx * 4.6, y * 4.6 + S) * 2.3),
+              facet = facets[cell(wx * 4.6, y * 4.6 + S)],
               lace = clamp(1 - seam(wx * 4.6, y * 4.6 + S) * 6);
             return settle(
               e,

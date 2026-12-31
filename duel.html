@@ -4798,12 +4798,32 @@
         finishHistoryAppend(logDiv, MAX_COMBAT_LOG_ENTRIES, following, disposeLogEntry);
       }
 
-      const playback = window.createLogPlayback?.(mountLogLine, (line, parts) => {
-        const following = nearHistoryBottom(logDiv);
+      function appendLogParts(line, parts) {
         line.append(...parts);
         for (const part of parts) {
           if (part.firstElementChild?.matches(".fx")) initLegendaryFx(part);
         }
+      }
+
+      // Recovery and interruption are instantaneous. Preserve one reading position
+      // across the whole commit, including a partially revealed first line.
+      function mountLogBatch(entries, partial) {
+        if (!entries.length && !partial) return;
+        if (entries.length === 1 && !partial) return mountLogLine(entries[0].line);
+        const following = nearHistoryBottom(logDiv);
+        if (partial) appendLogParts(partial.line, partial.parts);
+        if (entries.length) {
+          const fragment = document.createDocumentFragment();
+          for (const { line } of entries) fragment.appendChild(line);
+          logDiv.appendChild(fragment);
+          for (const { line } of entries) initLegendaryFx(line);
+        }
+        finishHistoryAppend(logDiv, MAX_COMBAT_LOG_ENTRIES, following, disposeLogEntry);
+      }
+
+      const playback = window.createLogPlayback?.(mountLogLine, (line, parts) => {
+        const following = nearHistoryBottom(logDiv);
+        appendLogParts(line, parts);
         if (following) logDiv.scrollTop = logDiv.scrollHeight;
       }, cue => {
         if (cue.op) return void renderPetCue(cue); // An ordinary change never holds the log back.
@@ -4811,10 +4831,10 @@
         if (cue.act) return void cue.act();
         if (cue.res) renderChampionResources(cue, "cue");
         else renderChampionStatus(cue, "cue");
-      }) ?? {
+      }, mountLogBatch) ?? {
         finish() {},
         play(lines, complete) {
-          lines.forEach(({ line }) => mountLogLine(line));
+          mountLogBatch(lines);
           complete(true);
         },
       };
@@ -4921,18 +4941,19 @@
         if (latest > lastLogLength) playback.finish();
         if (!recovery && sync.timer !== null && start > lastLogLength + 1) return;
         const before = lastLogLength;
-        const batch = liveTurn && !recovery && !document.hidden && sync.timer === null &&
-          start <= before + 1 && latest > before ? [] : null;
+        const animate = liveTurn && !recovery && !document.hidden && sync.timer === null &&
+          start <= before + 1 && latest > before;
+        const batch = [];
         if (retained > lastLogLength + 1) {
           const omitted = retained - lastLogLength - 1;
-          appendLine(`Older combat log entries ${lastLogLength + 1}–${retained - 1} are no longer available (${omitted} omitted).`, "logLineSystem");
+          appendLine(`Older combat log entries ${lastLogLength + 1}–${retained - 1} are no longer available (${omitted} omitted).`, "logLineSystem", null, batch);
           lastLogLength = retained - 1;
         }
         if (start <= lastLogLength + 1) {
           while (lastLogLength < latest) {
             const index = lastLogLength + 1 - start;
             // Pets, status and bars share one cue list in reveal order. The snapshot itself stays as it came.
-            const cues = batch && [data.log_pets, data.log_status, data.log_resources]
+            const cues = animate && [data.log_pets, data.log_status, data.log_resources]
               .flatMap(rows => rows?.[index] ?? []).map(cue => ({ ...cue })).sort(inRevealOrder);
             if (cues) markClassEffects(cues, log[index], data.log_damage?.[index]);
             appendLine(log[index], "logLineTurn", data.log_damage?.[index], batch, cues);
@@ -4946,7 +4967,12 @@
           sync.timer = sync.after = null;
         }
         continueLogSync(batch);
-        if (batch) {
+        if (!animate) {
+          if (batch.length) {
+            playback.finish();
+            mountLogBatch(batch);
+          }
+        } else {
           // The page keeps showing the turn before this one. Every change waits for its cue or for the end of the log.
           window.spiritLink?.stop();
           sync.pendingChampions = data;
@@ -5034,7 +5060,15 @@
           .filter(([, remainingTurns]) => Number(remainingTurns) > 0)
           .sort((a, b) => Number(b[1]) - Number(a[1]));
 
-        cooldownTracker.innerHTML = "";
+        const labels = entries.map(([id, remaining]) => {
+          const turns = Number(remaining);
+          return `${abilityMeta?.[id]?.name || id} — ${turns} ${turns === 1 ? "turn" : "turns"}`;
+        });
+        const current = cooldownTracker.children;
+        if (!labels.length && current.length === 1 && current[0].matches(".cooldown-empty")) return;
+        if (labels.length && current.length === labels.length &&
+            labels.every((label, i) => current[i].textContent === label)) return;
+        cooldownTracker.replaceChildren();
 
         if (!entries.length) {
           const emptyEl = document.createElement("div");
@@ -5044,13 +5078,10 @@
           return;
         }
 
-        entries.forEach(([abilityId, remainingTurns]) => {
+        labels.forEach(label => {
           const line = document.createElement("div");
           line.className = "cooldown-entry";
-          const meta = abilityMeta?.[abilityId] || {};
-          const abilityName = meta.name || abilityId;
-          const turns = Number(remainingTurns);
-          line.textContent = `${abilityName} — ${turns} ${turns === 1 ? "turn" : "turns"}`;
+          line.textContent = label;
           cooldownTracker.appendChild(line);
         });
       }
@@ -5106,12 +5137,18 @@
         return `${turns} ${turns === 1 ? "turn" : "turns"}`;
       }
 
+      const displayedPanels = new WeakMap();
       function renderEffectPanel(container, panelPayload) {
         if (!container) {
           return;
         }
-        container.innerHTML = "";
         const panel = panelPayload && typeof panelPayload === "object" ? panelPayload : {};
+        // Snapshots arrive as new objects. Include tooltip data as well as visible
+        // stacks and durations, while leaving transition and cue processing alone.
+        const key = JSON.stringify(effectSectionConfig.map(section => panel[section.key]));
+        if (displayedPanels.get(container) === key && container.firstChild) return;
+        displayedPanels.set(container, key);
+        container.replaceChildren();
         let sectionCount = 0;
 
         effectSectionConfig.forEach((section) => {
@@ -5208,9 +5245,14 @@
         },
       };
 
-      function renderChampionResources({ side, res, resource, event }, phase) {
+      function pinnedShield(res, bars) {
+        return res?.absorb > 0 && barPercent(res.hp, res.hp_max) === 100
+          ? (5 / (bars.hpContainer.offsetWidth || 300)) * 100 : 0;
+      }
+
+      function renderChampionResources({ side, res, resource, event }, phase, pinned) {
         championBars[side].res = res;
-        renderRes(res, championBars[side], resource || { id: "mp", label: "Mana", color: "var(--mana-blue)" }, phase, event);
+        renderRes(res, championBars[side], resource || { id: "mp", label: "Mana", color: "var(--mana-blue)" }, phase, event, pinned);
       }
 
       // For a gain that an effect carries to the resource bar: call this at the gain's cue, and the answer when it arrives.
@@ -5227,7 +5269,7 @@
         if (element.textContent !== text) element.textContent = text;
       }
 
-      function renderRes(res, elements, resource, phase, event) {
+      function renderRes(res, elements, resource, phase, event, pinned = pinnedShield(res, elements)) {
         // Label the bar before there are values to show, or a new duel on this
         // page would keep naming the resource of the last champion.
         // Apply resource type as a CSS class so gradients work (avoids inline backgroundColor override)
@@ -5268,10 +5310,8 @@
           absorbLeft  = hpPercent;
           absorbWidth = 0;
         } else if (emptySpace <= 0) {
-          const containerPx = elements.absorbBar?.parentElement?.offsetWidth || 300;
-          const minAbsorbPct = (5 / containerPx) * 100;
-          absorbLeft  = 100 - minAbsorbPct;
-          absorbWidth = minAbsorbPct;
+          absorbLeft  = 100 - pinned;
+          absorbWidth = pinned;
         } else {
           absorbLeft  = hpPercent;
           absorbWidth = Math.min(absorbPercentOfHp, emptySpace);
@@ -5332,9 +5372,10 @@
       }
 
       function renderSnapshotChampions(data, phase = "instant") {
-        for (const side of ["you", "enemy"]) {
-          renderChampionResources({ side, res: data[side], resource: data[side + "_resource"] }, phase);
-        }
+        // Measure both slivers before either champion's label or fill changes layout.
+        const you = pinnedShield(data.you, championBars.you), enemy = pinnedShield(data.enemy, championBars.enemy);
+        renderChampionResources({ side: "you", res: data.you, resource: data.you_resource }, phase, you);
+        renderChampionResources({ side: "enemy", res: data.enemy, resource: data.enemy_resource }, phase, enemy);
         renderSnapshotStatuses(data, phase);
         championTips.update(data);
       }
