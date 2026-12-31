@@ -628,14 +628,14 @@
     c.drawImage(s.cv, l - ux, t - uy, sw * ux, sh * uy);
     c.restore();
   }
-  // Fills a rectangle (in CSS pixels) by asking shade(x, y) for every point, in units of u
-  // from the bar's top left corner. The bar is 18 units high.
+  // shade(x, y, index, column) receives coordinates in units of u from the bar's
+  // top left corner and zero-based indices into the field's row-major sample grid.
   function field(
     c,
     e,
     [l, t, r, b],
     shade,
-    { a = 1, mode = "", bloom = 0, spread = 6, key = 110, px = 30000, feather = 0, whole = false } = {},
+    { a = 1, mode = "", bloom = 0, spread = 6, key = 110, px = 30000, feather = 0, whole = false, grid } = {},
   ) {
     const w = r - l,
       h = b - t;
@@ -645,14 +645,24 @@
     const W = Math.max(2, Math.ceil(w * s)),
       H = Math.max(2, Math.ceil(h * s)),
       { cv, g, image, data } = sheet(W, H, true);
+    // Geometry belongs to one run, never to the shared drawing sheet. Keep full
+    // JS precision and rebuild when the sample positions change, even by a fraction.
+    if (grid) {
+      grid.fresh = grid.step !== step || grid.W !== W || grid.H !== H || grid.l !== l || grid.t !== t;
+      if (grid.fresh) {
+        Object.assign(grid, { step, W, H, l, t });
+        const length = W * H * grid.stride;
+        if (!grid.values || grid.values.length < length) grid.values = new Float64Array(length);
+      }
+    }
     settling = false;
     // The columns that only light the old health: they start softly on the left, and go together
     // with what lies next to them. Not for a picture that covers the whole bar.
     const tint = whole || !e.rising || t !== 0 || h !== e.h ? 0 : clamp(Math.ceil((e.x0 - l) * s - 0.5), 0, W);
     for (let j = 0, i = 0; j < H; j++) {
       melted = 0;
-      for (let k = 0, y = t / e.u + (j + 0.5) * step, x = l / e.u + 0.5 * step; k < W; k++, x += step)
-        data[i++] = shade(x, y);
+      for (let k = 0, y = t / e.u + (j + 0.5) * step, x = l / e.u + 0.5 * step; k < W; k++, x += step, i++)
+        data[i] = shade(x, y, i, k);
       if (melted || l > 0)
         for (let k = 0, n = i - W; k < tint; k++, n++)
           data[n] = veil(data[n], (1 - melted) * (l > 0 ? ease((k + 0.5) / (tint * 0.6)) : 1));
@@ -761,15 +771,14 @@
   let serial = 0;
   // x0 is where the fill was and x1 where it is going, in CSS pixels. u is one pixel on the
   // 20px desktop bar, so everything scales down with the phone's bar.
-  function makeRun(effect, { w, h, from, to, res, start }) {
+  function makeRun(effect, { w, h, from, to, res, start }, seed = ++serial * 17.3) {
     const rising = to > from,
       at = v => clamp(v) * w,
       x1 = at(to);
     // A rise too small to see is played quietly on the last stretch.
     const still = rising && x1 - at(from) < 0.5,
       x0 = still ? Math.max(0, x1 - w * 0.16) : at(from);
-    const u = h / 18,
-      seed = ++serial * 17.3;
+    const u = h / 18;
     const e = {
       effect,
       w,
@@ -839,10 +848,8 @@
     }
     return s;
   }
-  function measure(s) {
-    const w = s.box.clientWidth,
-      h = s.box.clientHeight,
-      dpr = Math.min(3, window.devicePixelRatio || 1);
+  function measure(s, w, h) {
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
     if (w === s.w && h === s.h && dpr === s.dpr) return;
     const pad = Math.ceil(h * REACH);
     Object.assign(s, { w, h, dpr, pad });
@@ -854,6 +861,125 @@
       width: w + pad * 2 + "px",
       height: h + pad * 2 + "px",
     });
+  }
+
+  // ---- first use --------------------------------------------------------------------
+  // An effect with static artwork yields after each row. Both paths use the same drawing
+  // and cache. A live cue finishes any remaining rows immediately, even midway through a bake.
+  function artwork(effect, W, u, timeLeft) {
+    const key = effect.artKey?.(W, u),
+      made = (effect.made ||= new Map());
+    let item = made.get(key);
+    if (!item) {
+      if (made.size >= 4) made.delete(made.keys().next().value);
+      item = { rows: effect.buildArt(key, W, u) };
+      made.set(key, item);
+    }
+    if (item.rows) {
+      try {
+        do {
+          const part = item.rows.next();
+          if (part.done) {
+            item.image = part.value;
+            item.rows = null;
+            break;
+          }
+        } while (!timeLeft || timeLeft());
+      } catch (error) {
+        made.delete(key);
+        throw error;
+      }
+    }
+    return item.image;
+  }
+
+  // Exercise the first raster of a vector effect once, on detached canvases. The fixed
+  // seed leaves the next real effect's particles untouched. Never read pixels back.
+  function sample(effect, w, h) {
+    const canvas = document.createElement("canvas"),
+      copy = document.createElement("canvas");
+    try {
+      const s = { canvas };
+      measure(s, w, h);
+      const { pad, dpr } = s, c = canvas.getContext("2d");
+      c.setTransform(dpr, 0, 0, dpr, pad * dpr, pad * dpr);
+      c.lineCap = c.lineJoin = "round";
+      effect.draw(c, effect.sampleAt, makeRun(effect, { w, h, from: 0.9, to: 0.65, start: 0 }, 0));
+      copy.width = canvas.width;
+      copy.height = canvas.height;
+      copy.getContext("2d").drawImage(canvas, 0, 0);
+      effect.sampled = true;
+    } finally {
+      canvas.width = copy.width = 0;
+    }
+  }
+
+  // Only the classes already visible to this player can request work. One short slice
+  // across both champions, with a row limit even on clocks with coarse resolution.
+  const preparing = new Map(), prepared = new Map();
+  // Snapshots need no layout reads. Watch only the champion bars whose art is ready.
+  const sizes = new ResizeObserver(entries => {
+    for (const { target: box, contentRect } of entries) {
+      const done = prepared.get(box);
+      if (!done || (done.w === Math.round(contentRect.width) && done.h === Math.round(contentRect.height))) continue;
+      prepared.delete(box);
+      sizes.unobserve(box);
+      prepare(box, done.classId);
+    }
+  });
+  let idle = null;
+  function schedule() {
+    if (idle !== null || !preparing.size) return;
+    idle = window.requestIdleCallback ? requestIdleCallback(prepareSlice) : setTimeout(prepareSlice, 32);
+  }
+  function prepareSlice(deadline) {
+    idle = null;
+    const until = performance.now() + 2;
+    let rows = 32, deferred = 0;
+    const timeLeft = () => rows-- > 0 && performance.now() < until && (!deadline || deadline.timeRemaining() > 1);
+    for (const [box, { classId, pending }] of preparing) {
+      const effect = pending[0];
+      // A vector sample can't yield between rows. Wait for the last live effect to release.
+      if (live.size && !effect.buildArt) {
+        deferred++;
+        continue;
+      }
+      if (!timeLeft()) break;
+      if (!visible(box)) {
+        preparing.delete(box);
+        continue;
+      }
+      const w = box.clientWidth, h = box.clientHeight, u = h / 18;
+      if (!w || !h) {
+        preparing.delete(box);
+        continue;
+      }
+      if (!timeLeft()) break; // Measuring a dirty layout may have used up this slice.
+      try {
+        if (effect.buildArt) {
+          if (!artwork(effect, w / u, u, timeLeft)) break;
+        } else if (!effect.sampled) sample(effect, w, h);
+      } catch (error) {
+        preparing.delete(box);
+        console.warn("Bar effect preparation unavailable", error);
+        continue;
+      }
+      pending.shift();
+      if (!pending.length) {
+        preparing.delete(box);
+        prepared.set(box, { classId, w, h });
+        sizes.observe(box);
+      }
+    }
+    if (preparing.size > deferred) schedule();
+  }
+  function prepare(box, classId) {
+    if ((preparing.get(box) || prepared.get(box))?.classId === classId) return;
+    if (prepared.delete(box)) sizes.unobserve(box);
+    const pending = classId ? [...effects.values()].filter(effect => effect.warmFor === classId && !effect.sampled) : [];
+    if (pending.length) preparing.set(box, { classId, pending });
+    else preparing.delete(box);
+    schedule();
   }
 
   // ---- a change of the bar -----------------------------------------------------------
@@ -877,8 +1003,10 @@
   function change(box, effect, { from, to, shield = { from: 0, to: 0 } }) {
     if (!effect && !live.has(stages.get(box))) return;
     if (!visible(box)) return;
+    // Read with the visibility check, before the first use appends its canvas.
+    const w = box.clientWidth, h = box.clientHeight;
     const s = stageFor(box);
-    measure(s);
+    measure(s, w, h);
     if (!s.w) return;
     const old = shown(s.w, from, shield.from),
       goal = (s.goal = shown(s.w, to, shield.to)),
@@ -1024,8 +1152,10 @@
   }
   function release(s) {
     live.delete(s);
+    if (!live.size) schedule();
     handBack(s);
     s.runs.length = s.glides.length = 0;
+    s.lead = null; // A stopped run may still own its sampling grid.
     s.canvas.width = s.canvas.height = s.w = 0; // A bar at rest holds no canvas memory.
     s.edge = 0;
     s.box.style.transform = s.text.style.transform = "";
@@ -1044,8 +1174,19 @@
       load = 7;
     } else if (load < 4 && detail < 1) detail = Math.min(1, detail * 1.02);
     frame = live.size ? requestAnimationFrame(tick) : 0;
+    window.barLooks?.afterEffects?.(now);
   }
   function stop(box) {
+    if (!box) {
+      preparing.clear();
+      prepared.clear();
+      sizes.disconnect();
+      if (idle !== null) {
+        if (window.requestIdleCallback) cancelIdleCallback(idle);
+        else clearTimeout(idle);
+        idle = null;
+      }
+    }
     for (const s of [...live]) if (!box || s.box === box) release(s);
     if (live.size) return;
     cancelAnimationFrame(frame);
@@ -1061,6 +1202,8 @@
   });
 
   window.barFx = {
+    prepare,
+    get pending() { return Boolean(frame); },
     play(box, id, values) {
       change(box, effects.get(id), values);
     },
@@ -1078,6 +1221,7 @@
     },
     add: (id, effect) => effects.set(id, effect),
     kit: {
+      artwork,
       TAU,
       clamp,
       seg,

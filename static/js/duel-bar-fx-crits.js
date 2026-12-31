@@ -887,21 +887,39 @@
           sn = Math.sin(lean),
           bright = 0.75 + 0.5 * seg(t, 0.5, 0.95);
         const l = Math.max(-37, X - 52),
-          r = Math.min(W + 37, X + 52);
+          r = Math.min(W + 37, X + 52),
+          grid = (e.memo.disc ||= { stride: 4 }),
+          pull = seg(t, 0.2, 0.5);
+        const band = (q, a) => {
+          if (q < 1.4 || q > 4.7) return 0;
+          const streak = 0.35 + 0.95 * noise(a * 40.74 + (spin * 150) / Math.pow(q, 1.2) + S, q * 34),
+            body = Math.sin(clamp((q - 1.4) / 3.3) ** 0.55 * Math.PI);
+          return streak * body * (1.1 - 0.5 * Math.cos(a)) * bright;
+        };
         field(
           c,
           e,
           [l * u, TOP * u, r * u, LOW * u],
-          (x, y) => {
+          (x, y, index) => {
             const dx = x - X,
               dy = y - Y,
               r2 = dx * dx + dy * dy,
-              r = Math.sqrt(r2) + 0.001;
+              r = Math.sqrt(r2) + 0.001,
+              i = index * 4, values = grid.values;
+            // The disc spins and changes radius, but its centre and tilt stay fixed.
+            const py = -dx * sn + dy * cs;
+            if (grid.fresh) {
+              const px = dx * cs + dy * sn;
+              values[i] = Math.atan2(dy, dx);
+              values[i + 1] = values[i] * 40.74 + Math.log(r) * 60;
+              values[i + 2] = Math.atan2(py * 4, px);
+              values[i + 3] = Math.sqrt(px * px + py * py * 17);
+            }
             let col = 0;
             if (t > 0.16) {
               // the health, carried by a whirlpool with a drain: every point is traced back to where it started
               const from = Math.sqrt(r2 + K),
-                a = Math.atan2(dy, dx) + 1.15 * Math.log(from / r),
+                a = values[i] + 1.15 * Math.log(from / r),
                 sx = X + Math.cos(a) * from,
                 sy = Y + Math.sin(a) * from;
               if (sx > x1 && sx < x0 && sy > 0 && sy < 18) {
@@ -909,42 +927,31 @@
                 col = blend(
                   HEALTH(sy / 18),
                   VOIDFIRE(0.5 + 0.4 * noise(a * 40.74, from * 5)),
-                  near * 0.85 * seg(t, 0.2, 0.5),
+                  near * 0.85 * pull,
                 );
                 col = veil(col, Math.min(1, Math.min(sy, 18 - sy) * 1.4 + 0.25));
               }
             }
             if (R < 0.3) return col;
-            const px = dx * cs + dy * sn,
-              py = -dx * sn + dy * cs,
-              rr = r / R;
-            const haze =
-              // light dragged round the hole
-              Math.exp(-(rr - 1) * 0.62) * noise(Math.atan2(dy, dx) * 40.74 + Math.log(r) * 60 - spin * 90, r * 2 + S);
-            if (rr > 0.9 && haze > 0.1) col = shine(col, VOIDFIRE(haze * 0.62), 0.8);
-            const angle = Math.atan2(py * 4, px),
-              rd = Math.sqrt(px * px + py * py * 17) / R,
-              front = py > 0;
-            const band = (q, a) => {
-              if (q < 1.4 || q > 4.7) return 0;
-              const streak = 0.35 + 0.95 * noise(a * 40.74 + (spin * 150) / Math.pow(q, 1.2) + S, q * 34),
-                body = Math.sin(clamp((q - 1.4) / 3.3) ** 0.55 * Math.PI);
-              return streak * body * (1.1 - 0.5 * Math.cos(a)) * bright;
-            };
+            const rr = r / R, front = py > 0;
             if (rr < 1.02) col = rgba(1, 0, 4, 255); // nothing comes back from here
+            else {
+              const haze = Math.exp(-(rr - 1) * 0.62) * noise(values[i + 1] - spin * 90, r * 2 + S);
+              if (haze > 0.1) col = shine(col, VOIDFIRE(haze * 0.62), 0.8);
+            }
             if (rr > 1 && rr < 2.3) {
-              const arc = band(1.45 + (rr - 1.06) * 3.1, Math.atan2(dy, dx)) * Math.exp(-(rr - 1.06) * 1.5);
+              const arc = band(1.45 + (rr - 1.06) * 3.1, values[i]) * Math.exp(-(rr - 1.06) * 1.5);
               col = shine(col, VOIDFIRE(arc * 1.05));
             } // the far side of the disc, bent over the top
             const edge = Math.exp(-Math.pow((rr - 1.07) * 13, 2));
             if (edge > 0.02) col = shine(col, rgba(255, 238, 255), edge * bright);
             if (front || rr > 1.02) {
-              const v = band(rd, angle) * (front ? 1 : 0.75);
+              const v = band(values[i + 3] / R, values[i + 2]) * (front ? 1 : 0.75);
               if (v > 0.03) col = shine(col, VOIDFIRE(v));
             }
             return col;
           },
-          { bloom: 0.75, spread: 5, px: 30000, feather: 7 },
+          { bloom: 0.75, spread: 5, px: 30000, feather: 7, grid },
         );
         if (t < 0.2) {
           const q = seg(t, 0, 0.2);
@@ -972,6 +979,7 @@
         }
         return;
       }
+      e.memo.disc = null;
       const f = seg(s, 0, 0.5),
         B = out(f) * 47;
       field(

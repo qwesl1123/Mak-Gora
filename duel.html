@@ -11,7 +11,8 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Crimson+Text:wght@400;600&display=swap" rel="stylesheet" />
+    {% import "arena-loading.html" as loading %}
+    {{ loading.style() }}
 
     <style>
       :root {
@@ -54,50 +55,6 @@
       }
 
       * { box-sizing: border-box; margin: 0; padding: 0; }
-
-      #arenaLoading {
-        margin: auto;
-        border: 0;
-        outline: none;
-        background: transparent;
-        color: #f4dfac;
-        text-align: center;
-        font: bold clamp(40px, 5vw, 76px) Georgia, serif;
-        letter-spacing: .08em;
-        padding: 36px;
-        text-shadow: 0 3px 14px #000;
-      }
-      #arenaLoading::backdrop {
-        background: radial-gradient(ellipse at center, #39291d, #17120f 57%, #090706);
-      }
-      #arenaLoading small {
-        display: block;
-        font: 14px Georgia, serif;
-        letter-spacing: .26em;
-        color: #d5b688;
-      }
-      #arenaLoading .track {
-        display: block;
-        margin: 24px auto;
-        width: 88%;
-        height: 8px;
-        border: 1px solid #997043;
-        background: #100c09;
-        box-shadow: 0 0 14px #cb792533;
-        overflow: hidden;
-      }
-      #arenaLoading .track::after {
-        content: "";
-        display: block;
-        width: 48%;
-        height: 100%;
-        background: linear-gradient(90deg, transparent, #d88c34, #ffedb7, #d88c34, transparent);
-        animation: arenaSweep 1.25s ease-in-out infinite alternate;
-      }
-      @keyframes arenaSweep { to { transform: translateX(108%); } }
-      @media (prefers-reduced-motion: reduce) {
-        #arenaLoading .track::after { animation: none; width: 100%; }
-      }
 
       body {
         background:
@@ -933,8 +890,10 @@
         pointer-events: none;
       }
       @keyframes absorbShimmer {
-        0%   { left: -60%; }
-        100% { left: 110%; }
+        /* Move 170% of the shield on a 40%-wide stripe. Keep the clock running
+           even at zero width, without laying out both cards on every frame. */
+        from { transform: translateX(0); }
+        to   { transform: translateX(425%); }
       }
 
       .bar-fill.mana {
@@ -2094,6 +2053,33 @@
         font-style: normal;
       }
     </style>
+  </head>
+
+  <body>
+    {{ loading.screen() }}
+    <script type="text/javascript">
+      // Give the loader a chance to paint before waiting for fonts, CSS or game scripts.
+      (() => {
+        const screen = document.getElementById("arenaLoading");
+        if (!screen.showModal) return;
+        screen.addEventListener("cancel", event => event.preventDefault());
+        screen.showModal();
+        const dismiss = () => {
+          clearTimeout(limit);
+          screen.close();
+        };
+        // A slow response must never expose an empty body. Start the safety timeout
+        // only when the underlying arena has been parsed.
+        let limit;
+        document.addEventListener("DOMContentLoaded", () => {
+          limit = setTimeout(dismiss, 8000);
+        }, { once: true });
+        window.addEventListener("load", () => {
+          requestAnimationFrame(() => requestAnimationFrame(dismiss));
+        }, { once: true });
+      })();
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Crimson+Text:wght@400;600&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="{{ versioned_static('css/duel-shadowmourne.css') }}" />
     <link rel="stylesheet" href="{{ versioned_static('css/duel-mobile.css') }}" />
     <link rel="stylesheet" href="{{ versioned_static('css/duel-input.css') }}" />
@@ -2104,33 +2090,6 @@
     <link rel="stylesheet" href="{{ versioned_static('css/duel-spirit-link.css') }}" />
     <link rel="stylesheet" href="{{ versioned_static('css/duel-special.css') }}" />
     <link rel="stylesheet" href="{{ versioned_static('css/duel-art.css') }}" />
-  </head>
-
-  <body>
-    <dialog id="arenaLoading" aria-labelledby="arenaLoadingLabel">
-      MAK'GORA
-      <span class="track" aria-hidden="true"></span>
-      <small id="arenaLoadingLabel" role="status">PREPARING THE ARENA</small>
-    </dialog>
-    <script type="text/javascript">
-      // Run before the blocking duel scripts. No minimum delay or socket dependency.
-      (() => {
-        const screen = document.getElementById("arenaLoading");
-        const phone = matchMedia("(max-width: 600px)");
-        if (phone.matches || !screen.showModal) return;
-        screen.showModal();
-        const dismiss = () => {
-          clearTimeout(limit);
-          phone.removeEventListener("change", dismiss);
-          screen.close();
-        };
-        const limit = setTimeout(dismiss, 8000);
-        phone.addEventListener("change", dismiss);
-        window.addEventListener("load", () => {
-          requestAnimationFrame(() => requestAnimationFrame(dismiss));
-        }, { once: true });
-      })();
-    </script>
 
     <!-- Item tooltip -->
     <div id="mkgTooltip">
@@ -3628,6 +3587,7 @@
     <script src="{{ versioned_static('js/duel-stealth.js') }}"></script>
     <script src="{{ versioned_static('js/duel-dragon-roar.js') }}"></script>
     <script src="{{ versioned_static('js/duel-shadowmourne.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-dragonwrath.js') }}"></script>
     <script src="{{ versioned_static('js/duel-playback.js') }}"></script>
     <script>
       const logDiv = document.getElementById("log");
@@ -3986,8 +3946,7 @@
         return min + Math.random() * (max - min);
       }
 
-      function setDash(pathEl) {
-        const len = pathEl.getTotalLength();
+      function setDash(pathEl, len) {
         pathEl.style.strokeDasharray = `${len}`;
         pathEl.style.strokeDashoffset = `${len}`;
         pathEl.style.setProperty("--dash", len);
@@ -4199,8 +4158,12 @@
 
           strike.glow.setAttribute("d", combinedD);
           strike.path.setAttribute("d", combinedD);
-          setDash(strike.glow);
-          setDash(strike.path);
+        });
+        // Measure each distinct bolt once, after all the paths have changed.
+        const lengths = fx.strikes.map(strike => strike.path.getTotalLength());
+        fx.strikes.forEach((strike, i) => {
+          setDash(strike.glow, lengths[i]);
+          setDash(strike.path, lengths[i]);
         });
 
         span.classList.remove("is-zapped");
@@ -4287,7 +4250,6 @@
           // Unique frequency seed per orb (±15%) so orbits diverge from each other
           freqSeed: 1 + (Math.random() - 0.5) * 0.3,
           trailPoints: [],
-          lastPos: null,
         };
       }
 
@@ -4315,29 +4277,19 @@
 
         orbit.orb.style.left = `${x}px`;
         orbit.orb.style.top = `${y}px`;
-
-        orbit.trailPoints.push({ x, y, opacity: 1, time });
-        orbit.trailPoints = orbit.trailPoints.filter((point) => {
-          point.opacity = Math.max(0, 1 - (time - point.time) * 3.5);
-          return point.opacity > 0.05;
-        });
-
-        if (orbit.trailPoints.length > 30) {
-          orbit.trailPoints.shift();
+        const points = orbit.trailPoints;
+        let next;
+        while (points.length && (points.length >= 30 || 1 - (time - points[0].time) * 3.5 <= 0.05)) {
+          next = points.shift();
         }
-
-        if (orbit.trailPoints.length > 1) {
-          let pathD = `M ${orbit.trailPoints[0].x} ${orbit.trailPoints[0].y}`;
-          for (let i = 1; i < orbit.trailPoints.length; i += 1) {
-            pathD += ` L ${orbit.trailPoints[i].x} ${orbit.trailPoints[i].y}`;
-          }
-          orbit.trailPath.setAttribute("d", pathD);
-
-          const avgOpacity = orbit.trailPoints.reduce((sum, point) => sum + point.opacity, 0) / orbit.trailPoints.length;
-          orbit.trailPath.style.opacity = avgOpacity * 0.8;
-        }
-
-        orbit.lastPos = { x, y };
+        next ??= {};
+        next.x = x;
+        next.y = y;
+        next.time = time;
+        points.push(next);
+        let sum = 0;
+        for (const point of points) sum += 1 - (time - point.time) * 3.5;
+        orbit.opacity = sum / points.length * 0.8;
       }
 
       // Font loading and phone line wrapping may change the label without
@@ -4373,22 +4325,42 @@
         };
       }
 
-      function animateDragonwrath(span, fx, run) {
-        measureDragonwrath(span, fx);
-        legendarySizes.observe(span);
-        // Use an internal clock advanced by dt each frame so speed boosts apply
-        // smoothly without position jumps.
-        function frame(prevTimestamp) {
-          if (!run.current()) return;
+      // All visible labels advance together. Each keeps its own clock and click boost.
+      const activeDragonwrath = new Map();
+      const dragonTrails = [];
+      let dragonFrame = null;
+      function scheduleDragonwrath() {
+        if (dragonFrame !== null || !activeDragonwrath.size) return;
+        const id = requestAnimationFrame(() => {
+          if (dragonFrame !== id) return;
+          dragonFrame = null;
           const now = performance.now();
-          const dt = Math.min((now - prevTimestamp) / 1000, 0.05); // cap at 50ms to handle tab blur
-          const speedMult = now < fx.boostEndTime ? 3.5 : 1;
-          fx.clock += dt * speedMult;
-          fx.orbits.forEach((orbit) => updateDragonwrathOrbPosition(orbit, fx.bounds, fx.clock, fx.profile));
-          run.frame = requestAnimationFrame(() => frame(now));
-        }
-
-        run.frame = requestAnimationFrame(() => frame(performance.now()));
+          for (const [fx, run] of activeDragonwrath) {
+            if (!run.current()) {
+              syncFx(fx.span);
+              continue;
+            }
+            const dt = Math.min((now - (fx.last ?? now)) / 1000, 0.05);
+            fx.last = now;
+            fx.clock += dt * (now < fx.boostEndTime ? 3.5 : 1);
+            for (const orbit of fx.orbits) {
+              updateDragonwrathOrbPosition(orbit, fx.bounds, fx.clock, fx.profile);
+              if (orbit.trailPoints.length > 1) dragonTrails.push(orbit);
+            }
+          }
+          if (!window.dragonwrathTrails?.paint(dragonTrails)) {
+            for (const orbit of dragonTrails) {
+              const points = orbit.trailPoints;
+              let path = `M ${points[0].x} ${points[0].y}`;
+              for (let i = 1; i < points.length; i++) path += ` L ${points[i].x} ${points[i].y}`;
+              orbit.trailPath.setAttribute("d", path);
+              orbit.trailPath.style.opacity = orbit.opacity;
+            }
+          }
+          dragonTrails.length = 0;
+          scheduleDragonwrath();
+        });
+        dragonFrame = id;
       }
 
       function mountDragonwrathFx(span) {
@@ -4398,6 +4370,7 @@
         }
         const container = document.createElement("div");
         container.className = "arcane-container";
+        container.setAttribute("aria-hidden", "true");
         container.id = `dragonwrathMask_${dragonwrathFxCounter}`;
         dragonwrathFxCounter += 1;
         span.appendChild(container);
@@ -4424,6 +4397,7 @@
             };
 
         const fx = {
+          span,
           orbits,
           profile,
           clock: Math.random() * 100, // random start breaks cross-instance sync
@@ -4431,8 +4405,22 @@
         };
         return {
           overlay: container,
-          start: run => animateDragonwrath(span, fx, run),
-          stop: () => legendarySizes.unobserve(span),
+          start(run) {
+            measureDragonwrath(span, fx);
+            legendarySizes.observe(span);
+            fx.last = null;
+            activeDragonwrath.set(fx, run);
+            scheduleDragonwrath();
+          },
+          stop() {
+            legendarySizes.unobserve(span);
+            activeDragonwrath.delete(fx);
+            window.dragonwrathTrails?.release(orbits, !activeDragonwrath.size);
+            if (!activeDragonwrath.size && dragonFrame !== null) {
+              cancelAnimationFrame(dragonFrame);
+              dragonFrame = null;
+            }
+          },
           resize: () => measureDragonwrath(span, fx),
           click: () => { fx.boostEndTime = performance.now() + 1500; },
         };
@@ -4810,12 +4798,32 @@
         finishHistoryAppend(logDiv, MAX_COMBAT_LOG_ENTRIES, following, disposeLogEntry);
       }
 
-      const playback = window.createLogPlayback?.(mountLogLine, (line, parts) => {
-        const following = nearHistoryBottom(logDiv);
+      function appendLogParts(line, parts) {
         line.append(...parts);
         for (const part of parts) {
           if (part.firstElementChild?.matches(".fx")) initLegendaryFx(part);
         }
+      }
+
+      // Recovery and interruption are instantaneous. Preserve one reading position
+      // across the whole commit, including a partially revealed first line.
+      function mountLogBatch(entries, partial) {
+        if (!entries.length && !partial) return;
+        if (entries.length === 1 && !partial) return mountLogLine(entries[0].line);
+        const following = nearHistoryBottom(logDiv);
+        if (partial) appendLogParts(partial.line, partial.parts);
+        if (entries.length) {
+          const fragment = document.createDocumentFragment();
+          for (const { line } of entries) fragment.appendChild(line);
+          logDiv.appendChild(fragment);
+          for (const { line } of entries) initLegendaryFx(line);
+        }
+        finishHistoryAppend(logDiv, MAX_COMBAT_LOG_ENTRIES, following, disposeLogEntry);
+      }
+
+      const playback = window.createLogPlayback?.(mountLogLine, (line, parts) => {
+        const following = nearHistoryBottom(logDiv);
+        appendLogParts(line, parts);
         if (following) logDiv.scrollTop = logDiv.scrollHeight;
       }, cue => {
         if (cue.op) return void renderPetCue(cue); // An ordinary change never holds the log back.
@@ -4823,10 +4831,10 @@
         if (cue.act) return void cue.act();
         if (cue.res) renderChampionResources(cue, "cue");
         else renderChampionStatus(cue, "cue");
-      }) ?? {
+      }, mountLogBatch) ?? {
         finish() {},
         play(lines, complete) {
-          lines.forEach(({ line }) => mountLogLine(line));
+          mountLogBatch(lines);
           complete(true);
         },
       };
@@ -4933,18 +4941,19 @@
         if (latest > lastLogLength) playback.finish();
         if (!recovery && sync.timer !== null && start > lastLogLength + 1) return;
         const before = lastLogLength;
-        const batch = liveTurn && !recovery && !document.hidden && sync.timer === null &&
-          start <= before + 1 && latest > before ? [] : null;
+        const animate = liveTurn && !recovery && !document.hidden && sync.timer === null &&
+          start <= before + 1 && latest > before;
+        const batch = [];
         if (retained > lastLogLength + 1) {
           const omitted = retained - lastLogLength - 1;
-          appendLine(`Older combat log entries ${lastLogLength + 1}–${retained - 1} are no longer available (${omitted} omitted).`, "logLineSystem");
+          appendLine(`Older combat log entries ${lastLogLength + 1}–${retained - 1} are no longer available (${omitted} omitted).`, "logLineSystem", null, batch);
           lastLogLength = retained - 1;
         }
         if (start <= lastLogLength + 1) {
           while (lastLogLength < latest) {
             const index = lastLogLength + 1 - start;
             // Pets, status and bars share one cue list in reveal order. The snapshot itself stays as it came.
-            const cues = batch && [data.log_pets, data.log_status, data.log_resources]
+            const cues = animate && [data.log_pets, data.log_status, data.log_resources]
               .flatMap(rows => rows?.[index] ?? []).map(cue => ({ ...cue })).sort(inRevealOrder);
             if (cues) markClassEffects(cues, log[index], data.log_damage?.[index]);
             appendLine(log[index], "logLineTurn", data.log_damage?.[index], batch, cues);
@@ -4958,7 +4967,12 @@
           sync.timer = sync.after = null;
         }
         continueLogSync(batch);
-        if (batch) {
+        if (!animate) {
+          if (batch.length) {
+            playback.finish();
+            mountLogBatch(batch);
+          }
+        } else {
           // The page keeps showing the turn before this one. Every change waits for its cue or for the end of the log.
           window.spiritLink?.stop();
           sync.pendingChampions = data;
@@ -5046,7 +5060,15 @@
           .filter(([, remainingTurns]) => Number(remainingTurns) > 0)
           .sort((a, b) => Number(b[1]) - Number(a[1]));
 
-        cooldownTracker.innerHTML = "";
+        const labels = entries.map(([id, remaining]) => {
+          const turns = Number(remaining);
+          return `${abilityMeta?.[id]?.name || id} — ${turns} ${turns === 1 ? "turn" : "turns"}`;
+        });
+        const current = cooldownTracker.children;
+        if (!labels.length && current.length === 1 && current[0].matches(".cooldown-empty")) return;
+        if (labels.length && current.length === labels.length &&
+            labels.every((label, i) => current[i].textContent === label)) return;
+        cooldownTracker.replaceChildren();
 
         if (!entries.length) {
           const emptyEl = document.createElement("div");
@@ -5056,13 +5078,10 @@
           return;
         }
 
-        entries.forEach(([abilityId, remainingTurns]) => {
+        labels.forEach(label => {
           const line = document.createElement("div");
           line.className = "cooldown-entry";
-          const meta = abilityMeta?.[abilityId] || {};
-          const abilityName = meta.name || abilityId;
-          const turns = Number(remainingTurns);
-          line.textContent = `${abilityName} — ${turns} ${turns === 1 ? "turn" : "turns"}`;
+          line.textContent = label;
           cooldownTracker.appendChild(line);
         });
       }
@@ -5118,12 +5137,18 @@
         return `${turns} ${turns === 1 ? "turn" : "turns"}`;
       }
 
+      const displayedPanels = new WeakMap();
       function renderEffectPanel(container, panelPayload) {
         if (!container) {
           return;
         }
-        container.innerHTML = "";
         const panel = panelPayload && typeof panelPayload === "object" ? panelPayload : {};
+        // Snapshots arrive as new objects. Include tooltip data as well as visible
+        // stacks and durations, while leaving transition and cue processing alone.
+        const key = JSON.stringify(effectSectionConfig.map(section => panel[section.key]));
+        if (displayedPanels.get(container) === key && container.firstChild) return;
+        displayedPanels.set(container, key);
+        container.replaceChildren();
         let sectionCount = 0;
 
         effectSectionConfig.forEach((section) => {
@@ -5220,9 +5245,14 @@
         },
       };
 
-      function renderChampionResources({ side, res, resource, event }, phase) {
+      function pinnedShield(res, bars) {
+        return res?.absorb > 0 && barPercent(res.hp, res.hp_max) === 100
+          ? (5 / (bars.hpContainer.offsetWidth || 300)) * 100 : 0;
+      }
+
+      function renderChampionResources({ side, res, resource, event }, phase, pinned) {
         championBars[side].res = res;
-        renderRes(res, championBars[side], resource || { id: "mp", label: "Mana", color: "var(--mana-blue)" }, phase, event);
+        renderRes(res, championBars[side], resource || { id: "mp", label: "Mana", color: "var(--mana-blue)" }, phase, event, pinned);
       }
 
       // For a gain that an effect carries to the resource bar: call this at the gain's cue, and the answer when it arrives.
@@ -5235,23 +5265,30 @@
         };
       }
 
-      function renderRes(res, elements, resource, phase, event) {
+      function setBarText(element, text) {
+        if (element.textContent !== text) element.textContent = text;
+      }
+
+      function renderRes(res, elements, resource, phase, event, pinned = pinnedShield(res, elements)) {
         // Label the bar before there are values to show, or a new duel on this
         // page would keep naming the resource of the last champion.
         // Apply resource type as a CSS class so gradients work (avoids inline backgroundColor override)
         const barClass = { mp: "mana", rage: "rage", energy: "energy", runic_power: "runic" }[resource.id] || "mana";
-        elements.primaryBar.classList.remove("mana", "rage", "energy", "runic");
-        elements.primaryBar.classList.add(barClass);
-        elements.primaryLabel.textContent = resource.id === "runic_power" ? "Runic" : resource.label || "Mana";
-        elements.primaryLabel.style.color = resource.color || "var(--mana-blue)";
+        if (!elements.primaryBar.classList.contains(barClass)) {
+          elements.primaryBar.classList.remove("mana", "rage", "energy", "runic");
+          elements.primaryBar.classList.add(barClass);
+        }
+        setBarText(elements.primaryLabel, resource.id === "runic_power" ? "Runic" : resource.label || "Mana");
+        const color = resource.color || "var(--mana-blue)";
+        if (elements.primaryLabel.style.color !== color) elements.primaryLabel.style.color = color;
         if (!res) {
-          elements.hpText.textContent = "--";
+          setBarText(elements.hpText, "--");
           elements.hpBar.style.width = "0%";
           if (elements.absorbBar) {
             elements.absorbBar.style.left  = "0%";
             elements.absorbBar.style.width = "0%";
           }
-          elements.primaryText.textContent = "--";
+          setBarText(elements.primaryText, "--");
           elements.primaryBar.style.width = "0%";
           window.renderBarEffects?.(elements, null, phase);
           return;
@@ -5268,16 +5305,13 @@
 
         // Full-HP absorb: pin a 5px sliver at the right edge.
         // Partial HP: fill empty space up to the absorb amount.
-        const minAbsorbPx  = 5;
-        const containerPx  = (elements.absorbBar?.parentElement?.offsetWidth) || 300;
-        const minAbsorbPct = (minAbsorbPx / containerPx) * 100;
         let absorbLeft, absorbWidth;
         if (!hasAbsorb) {
           absorbLeft  = hpPercent;
           absorbWidth = 0;
         } else if (emptySpace <= 0) {
-          absorbLeft  = 100 - minAbsorbPct;
-          absorbWidth = minAbsorbPct;
+          absorbLeft  = 100 - pinned;
+          absorbWidth = pinned;
         } else {
           absorbLeft  = hpPercent;
           absorbWidth = Math.min(absorbPercentOfHp, emptySpace);
@@ -5286,16 +5320,16 @@
         const primaryResource = primaryResourceFrom(res, resource);
         const primaryPercent = barPercent(primaryResource.value, primaryResource.max);
 
-        elements.hpText.textContent = hasAbsorb
+        setBarText(elements.hpText, hasAbsorb
           ? `${res.hp} / ${res.hp_max} (+${absorbRemaining})`
-          : `${res.hp} / ${res.hp_max}`;
+          : `${res.hp} / ${res.hp_max}`);
         elements.hpBar.classList.toggle("hp-dead", isDead);
         elements.hpBar.style.width = isDead ? "100%" : hpPercent + "%";
         if (elements.absorbBar) {
           elements.absorbBar.style.left  = absorbLeft  + "%";
           elements.absorbBar.style.width = absorbWidth + "%";
         }
-        elements.primaryText.textContent = `${primaryResource.value} / ${primaryResource.max}`;
+        setBarText(elements.primaryText, `${primaryResource.value} / ${primaryResource.max}`);
         elements.primaryBar.style.width = primaryPercent + "%";
         window.renderBarEffects?.(elements, {
           hp: hpPercent / 100, absorb: hasAbsorb ? absorbPercentOfHp / 100 : 0,
@@ -5338,9 +5372,10 @@
       }
 
       function renderSnapshotChampions(data, phase = "instant") {
-        for (const side of ["you", "enemy"]) {
-          renderChampionResources({ side, res: data[side], resource: data[side + "_resource"] }, phase);
-        }
+        // Measure both slivers before either champion's label or fill changes layout.
+        const you = pinnedShield(data.you, championBars.you), enemy = pinnedShield(data.enemy, championBars.enemy);
+        renderChampionResources({ side: "you", res: data.you, resource: data.you_resource }, phase, you);
+        renderChampionResources({ side: "enemy", res: data.enemy, resource: data.enemy_resource }, phase, enemy);
         renderSnapshotStatuses(data, phase);
         championTips.update(data);
       }
@@ -5430,7 +5465,7 @@
       // Writes one pet into its row. Only what differs is touched, so an effect on a bar, an open tooltip and the
       // look of a bar outlive the changes of the others. `number` tells pets of one name apart.
       function renderPetRow(row, pet, number, event, phase) {
-        const name = petNameOf(pet), line = row.querySelector(".pet-name-line"), bars = row.querySelector(".pet-bars");
+        const name = petNameOf(pet), line = row.querySelector(".pet-name-line");
         // The parts of a row come and go: an empty one leaves no gap.
         const label = (kind, text, before = null) => {
           let el = line.querySelector("." + kind);
@@ -5453,7 +5488,11 @@
         type?.classList.toggle("pet-status", badges.length > 0);
         // The number stays outside the name, which the phone tooltip looks up.
         label("pet-number", number ? String(number) : "", type);
+        renderPetBars(row, pet, event, phase);
+      }
 
+      function renderPetBars(row, pet, event, phase) {
+        const bars = row.querySelector(".pet-bars");
         const resource = petResourceFromSnapshot(pet), health = Number(pet?.hp_max) > 0;
         const wanted = [health && ["health", pet.hp, pet.hp_max],
           resource && [resource.id === "mp" ? "mana" : resource.id, resource.value, resource.max]].filter(Boolean);
@@ -5475,7 +5514,7 @@
             fill.classList.add(kind);
             wrap.dataset.kind = kind;
           }
-          if (text.textContent !== now) text.textContent = now;
+          setBarText(text, now);
           fill.style.width = `${barPercent(value, max)}%`;
           return fill;
         });
@@ -5497,9 +5536,11 @@
         if (!container) {
           return 0;
         }
-        const list = Array.isArray(pets) ? pets : [], numbers = {};
+        const list = Array.isArray(pets) ? pets : [], numbers = new Map(), totals = new Map();
         const old = new Map([...container.children].map(row => [row.dataset.petId, row]));
         const rows = list.map(pet => {
+          const name = petNameOf(pet);
+          totals.set(name, (totals.get(name) || 0) + 1);
           const kept = pet?.id && old.get(pet.id);
           if (kept) return kept;
           const row = document.createElement("div");
@@ -5514,9 +5555,9 @@
         });
         list.forEach((pet, i) => {
           // Snapshots keep the order that the combat log numbers its Imps in.
-          const name = petNameOf(pet), twins = list.filter((other) => petNameOf(other) === name).length > 1;
-          numbers[name] = (numbers[name] || 0) + 1;
-          renderPetRow(rows[i], pet, twins && numbers[name], pet?.id === id ? event : undefined, phase);
+          const name = petNameOf(pet), number = (numbers.get(name) || 0) + 1;
+          numbers.set(name, number);
+          renderPetRow(rows[i], pet, totals.get(name) > 1 && number, pet?.id === id ? event : undefined, phase);
         });
         window.barLooks?.dress(container); // Also lets go of the removed bars.
         return list.length;
@@ -5548,14 +5589,30 @@
       let linkedPet = null; // The row whose bar a Spirit Link moves: { side, id }.
 
       function showPets(side, pets, cue) {
-        const panel = petPanels[side], look = () => panel.pets.map(({ id, name, statuses }) => [id, name, statuses]);
-        const before = JSON.stringify(look());
+        const panel = petPanels[side];
         panel.pets = pets;
         updatePetPanel(panel.clip, panel.count, renderPetList(panel.list, pets, cue));
-        // Only another row, name or status can move the boxes around it.
-        if (cue.phase === "cue" && JSON.stringify(look()) === before) return;
+        if (cue.phase === "cue") positionPets();
+      }
+
+      function positionPets() {
         alignPetPanels();
         window.fxStage?.moved();
+      }
+
+      // An HP or resource cue touches just its own bars. A different shape needs the whole list
+      // again for numbering, positioning and the registration or release of bars.
+      function updateShownPet(side, old, changes, event) {
+        const panel = petPanels[side], pet = { ...old, ...changes };
+        const pets = panel.pets.map(one => one === old ? pet : one);
+        const row = petRow(side, old.id);
+        if (row && pet.name === old.name && pet.entity_type === old.entity_type &&
+            pet.statuses === old.statuses && pet.effects === old.effects && pet.hp_max === old.hp_max &&
+            pet.primary_resource?.id === old.primary_resource?.id && pet.primary_resource?.max === old.primary_resource?.max) {
+          panel.pets = pets;
+          return renderPetBars(row, pet, event, "cue");
+        }
+        showPets(side, pets, { id: old.id, event, phase: "cue" });
       }
 
       // One cue of the log: { side, id, op } with the whole `pet` that comes, or the `changes` of one that is there. The
@@ -5568,8 +5625,8 @@
           return;
         }
         if (linkedPet?.side === side && linkedPet.id === id) window.spiritLink?.stop();
+        if (op === "update") return updateShownPet(side, old, changes, event);
         const others = pets.filter(one => one !== old);
-        if (op === "update") return showPets(side, pets.map(one => (one === old ? { ...old, ...changes } : one)), { id, event, phase: "cue" });
         // A new pet can have the id of one that is gone, but never its row.
         if (old) removePetRow(petRow(side, id));
         showPets(side, op === "create" ? [...others, pet].sort((a, b) => (a.id < b.id ? -1 : 1)) : others, { phase: "cue" });
@@ -5579,6 +5636,7 @@
       function settlePets(data, phase) {
         if (linkedPet && !data[linkedPet.side + "_pets"]?.some(({ id }) => id === linkedPet.id)) window.spiritLink?.stop();
         for (const side of ["you", "enemy"]) showPets(side, data[side + "_pets"] || [], { phase });
+        positionPets();
       }
       function renderPets(data) {
         window.spiritLink?.stop();
@@ -5600,7 +5658,7 @@
         const showOwner = () => { if (bars.res === before) renderChampionResources(ownerGains ? cue : { ...cue, event: taken }, "cue"); };
         const showPet = () => {
           if (!pet || shownPet(side, id) !== pet) return;
-          showPets(side, petPanels[side].pets.map(one => (one === pet ? { ...pet, hp: to } : one)), { id, event: ownerGains ? taken : event, phase: "cue" });
+          updateShownPet(side, pet, { hp: to }, ownerGains ? taken : event);
         };
         const bar = pet && petRow(side, id)?.querySelector(".pet-hpbar");
         if (!bar || !window.spiritLink) {
@@ -5764,6 +5822,9 @@
         }
         if (data.enemy_class) {
           setChampionLabel(enemyLabel, data.enemy_class, snapshotClassId(data, "enemy"));
+        }
+        for (const side of ["you", "enemy"]) {
+          window.barFx?.prepare?.(championBars[side].hpContainer, snapshotClassId(data, side));
         }
         
         // Update equipped items

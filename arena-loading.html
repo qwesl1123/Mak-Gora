@@ -1,0 +1,62 @@
+{# Inline on both pages so the first frame needs no other requests. #}
+{% macro style() -%}
+<style>
+  #arenaLoading {
+    margin: auto;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: #f4dfac;
+    text-align: center;
+    white-space: nowrap;
+    max-width: 100vw;
+    font: bold clamp(40px, 5vw, 76px) Georgia, serif;
+    letter-spacing: .08em;
+    padding: 36px;
+    text-shadow: 0 3px 14px #000;
+  }
+  #arenaLoading::backdrop {
+    background: radial-gradient(ellipse at center, #39291d, #17120f 57%, #090706);
+  }
+  #arenaLoading small {
+    display: block;
+    font: 14px Georgia, serif;
+    letter-spacing: .26em;
+    color: #d5b688;
+  }
+  #arenaLoading .track {
+    display: block;
+    margin: 24px auto;
+    width: 88%;
+    height: 8px;
+    border: 1px solid #997043;
+    background: #100c09;
+    box-shadow: 0 0 14px #cb792533;
+    overflow: hidden;
+  }
+  #arenaLoading .track::after {
+    content: "";
+    display: block;
+    width: 48%;
+    height: 100%;
+    background: linear-gradient(90deg, transparent, #d88c34, #ffedb7, #d88c34, transparent);
+    animation: arenaSweep 1.25s ease-in-out infinite alternate;
+  }
+  @keyframes arenaSweep { to { transform: translateX(108%); } }
+  @media (max-width: 420px) {
+    #arenaLoading { padding: 24px 12px; font-size: min(40px, 10vw); }
+    #arenaLoading small { font-size: min(14px, 4vw); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #arenaLoading .track::after { animation: none; width: 100%; }
+  }
+</style>
+{%- endmacro %}
+
+{% macro screen() -%}
+<dialog id="arenaLoading" aria-labelledby="arenaLoadingLabel">
+  MAK'GORA
+  <span class="track" aria-hidden="true"></span>
+  <small id="arenaLoadingLabel" role="status">PREPARING THE ARENA</small>
+</dialog>
+{%- endmacro %}

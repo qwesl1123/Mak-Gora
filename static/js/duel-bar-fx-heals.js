@@ -393,11 +393,14 @@
         9 +
         Math.sin(x * 0.13 + t * 17 + q) * 3.8 * clamp((x - front) / 22) * thick +
         (soft(x * 2.2 + t * 110, S + q * 40) - 0.5) * 5 * thick;
+      // Each thread's centre and width depend on the column and time, never the row.
+      // The field samples at most two columns per CSS pixel.
+      const threads = (e.memo.threads ||= new Float64Array(6 * Math.max(2, Math.ceil(far * u * 2))));
       field(
         c,
         e,
         [Math.max(0, x0 - 9) * u, 0, far * u, e.h],
-        (x, y) => {
+        (x, y, index, column) => {
           const d = front - x + (soft(y * 5, t * 34 + S) - 0.5) * 5;
           let col = 0;
           if (x < x0 - 0.8)
@@ -427,8 +430,12 @@
             const reach = clamp((far - x) / 16) * pull;
             let v = 0;
             for (let q = 0; q < 3; q++) {
-              const w = (1.1 + 1.5 * noise(x * 1.6 + t * 170, q * 60 + S)) * (0.35 + 0.65 * thick),
-                g = (y - mid(x, q * 2.1)) / w;
+              const i = column * 6 + q * 2;
+              if (index === column) {
+                threads[i] = mid(x, q * 2.1);
+                threads[i + 1] = (1.1 + 1.5 * noise(x * 1.6 + t * 170, q * 60 + S)) * (0.35 + 0.65 * thick);
+              }
+              const g = (y - threads[i]) / threads[i + 1];
               v = Math.max(v, 1.2 * Math.exp(-g * g));
             }
             col = shine(col, GLEAM(v * reach * (0.55 + 0.7 * noise(x * 3 + t * 210, y * 5 + S))), 1);

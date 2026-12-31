@@ -442,6 +442,11 @@
   }
   // MakGora-Frozen-Feared. Keep the second demo's grain sequence, Voronoi
   // fractures and individual letter motion. Shade the caster's hue throughout.
+  // Fracture geometry is seeded in local coordinates. The letter texture, on
+  // the other hand, still belongs to this activation's font and class color.
+  let iceCells;
+  let fontRevision = 0;
+  document.fonts?.addEventListener("loadingdone", () => fontRevision++);
   function special(c, mode, col, base, spacing, scale) {
     const ease = smooth;
     const rand = n => { const v = Math.sin(n * 371.71 + 54.153) * 87142.61; return v - Math.floor(v); };
@@ -518,6 +523,9 @@
         shape(g, [[x - w, y], [x, y - .2], [x + .3, y + sz]], white);
         shape(g, [[x - 1, y], [x + 1, y], [x + .5, y + sz * .7]], col);
       }
+      return { sheet, cells: iceCells ??= fractureCells(), white, blue };
+    }
+    function fractureCells() {
       const cells = [], seeds = Array.from({ length: 53 }, (_, i) => [(i % 13 - 6) * 11 + rand(i) * 8 - 4, Math.floor(i / 13) * 11 - 14 + rand(i + 88) * 7]);
       for (let [i, [x, y]] of seeds.entries()) {
         let cell = [[-79, -25], [79, -25], [79, 32], [-79, 32]];
@@ -538,7 +546,7 @@
         }
         cells.push({ cell, x, y, vx: x * .43 + rand(i + 66) * 52 - 26, vy: rand(i + 312) * 63 - 84, spin: rand(i + 88) * 8 - 4 });
       }
-      return { sheet, cells, white, blue };
+      return cells;
     }
     function frozen(c, t, b, col) {
       const { sheet, cells, white, blue } = ice;
@@ -609,14 +617,17 @@
         c.restore();
       }
     }
+    const letters = 'FEARED';
+    let sizes, startX, measuredAt;
+    const shade = mix('#000000', col, .48), pale = mix(col, '#ffffff', .68),
+      deep = mix('#000000', col, .09), outline = mix('#000000', col, .11);
     function feared(c, t, b, col) {
-      const shade = mix('#000000', col, .48), pale = mix(col, '#ffffff', .68), p = ease(t / .33), out = b >= 0;
+      const p = ease(t / .33), out = b >= 0;
       const pull = ease((b - .035) / .73), swell = (1 - ease((t - .36) / .76)) * .84 + .16 + (out ? .85 : 0);
       const opacity = p * (1 - ease((b - .25) / .64));
       const tremble = swell * (1 + .4 * Math.sin(t * 19)), shiver = 1.65 * Math.sin(83 * t) * tremble;
       tint(c, 0, -3, 106, 39, shade, opacity * (.43 + swell * .32));
       // Curling, tapered trails cling to the letter strokes.
-      const deep = mix('#000000', col, .09), outline = mix('#000000', col, .11);
       for (let i = 0; i < 48; i++) {
         let x = rand(i + 73) * 124 - 62, up = i % 4 !== 0 ? 1 : -1, q = (t * .84 + rand(i + 10)) % 1;
         let y = -up * (6 + 3 * q), h = (11 + rand(i + 54) * 24) * (.73 + .34 * swell), dir = up * h;
@@ -636,7 +647,12 @@
         c.fill();
         c.restore();
       }
-      let letters = [...'FEARED'], sizes = letters.map(k => c.measureText(k).width + spacing), x = -sizes.reduce((a, b) => a + b, 0) / 2;
+      if (measuredAt !== fontRevision) {
+        sizes = Array.from(letters, k => c.measureText(k).width + spacing);
+        startX = -sizes.reduce((a, b) => a + b, 0) / 2;
+        measuredAt = fontRevision;
+      }
+      let x = startX;
       for (let i = 0; i < letters.length; i++) {
         const l = letters[i], w = sizes[i], dir = i < 3 ? -1 : 1, m = i + 18;
         let rise = ease((t - .025 * i) / .38), leave = ease((b - rand(m) * .16) / .57), dist = 1 - rise + leave;

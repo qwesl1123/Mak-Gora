@@ -353,6 +353,28 @@ async function testWithoutEffects() {
 
 // ---- one change is one effect, and nothing else plays ----
 async function testOnce() {
+  // A hit on one Imp must not run the other Imps through the bar renderer.
+  const pets = ["a", "b", "c"].map(id => ({
+    id, name: "Imp", entity_type: "demon", hp: 5, hp_max: 5, primary_resource: { id: "mp", value: 3, max: 5 },
+  }));
+  renderPets({ you_pets: pets });
+  const kept = rowsOf("you"), render = window.renderBarEffects, touched = [];
+  window.renderBarEffects = (bars, values, phase) => {
+    touched.push(bars.hpContainer.closest(".pet-row"));
+    render(bars, values, phase);
+  };
+  try {
+    const changes = { hp: 0 };
+    renderPetCue({ side: "you", id: "b", op: "update", changes, event: { kind: "damage", by: "fire" } });
+    panelAgrees("you", [pets[0], { ...pets[1], ...changes }, pets[2]], "fallen Imp");
+    check(touched.length === 1 && touched[0] === kept[1], "a hit refreshed unrelated bars");
+    renderPetCue({ side: "you", id: "b", op: "remove" });
+    panelAgrees("you", [pets[0], pets[2]], "renumbered Imps");
+    check(rowsOf("you")[1] === kept[2] && !kept[1].isConnected, "wrong Imp removed");
+  } finally {
+    window.renderBarEffects = render;
+    renderPets({});
+  }
   for (const { list, label } of turns()) for (const [before, after] of list.slice(0, 1)) {
     await wait(0);
     const effects = window.renderBarEffects, played = [], mine = new Set();

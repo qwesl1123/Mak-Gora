@@ -1,6 +1,11 @@
 // One already-sequenced live turn. The socket cursor never waits for presentation.
-function createLogPlayback(mount, extend, applyCue) {
+function createLogPlayback(mount, extend, applyCue, flush) {
   let active = null;
+  // A page still using the previous template can load this script during deployment.
+  flush ??= (entries, partial) => {
+    if (partial) extend(partial.line, partial.parts);
+    for (const { line } of entries) mount(line);
+  };
 
   // The renderer has already escaped the text and stamped names, FX, hits and
   // tooltips. Move those nodes intact and split only their plain-text siblings.
@@ -45,7 +50,11 @@ function createLogPlayback(mount, extend, applyCue) {
 
   function* reveal(run) {
     for (const { line, cues = [] } of run.lines) {
-      if (run.skip || line.matches(".logLineSystem, .logLineOutcome") || line.querySelector(".log-summary")) {
+      if (run.skip) {
+        run.rest.push({ line });
+        continue;
+      }
+      if (line.matches(".logLineSystem, .logLineOutcome") || line.querySelector(".log-summary")) {
         mount(line);
         continue;
       }
@@ -62,8 +71,9 @@ function createLogPlayback(mount, extend, applyCue) {
       if (!units.length) mount(line);
       for (const [index, { space, unit, hit }] of units.entries()) {
         if (run.skip) {
-          // One scroll measurement for the entire unfinished part of this row.
-          extend(line, units.slice(index).flatMap(part => [part.space, part.unit]));
+          // Keep the mounted prefix and its live FX. Commit the suffix with
+          // all untouched lines before settling the authoritative snapshot.
+          run.partial = { line, parts: units.slice(index).flatMap(part => [part.space, part.unit]) };
           break;
         }
         if (index === 0) {
@@ -84,6 +94,7 @@ function createLogPlayback(mount, extend, applyCue) {
         hold = 0;
       }
     }
+    if (run.skip) flush(run.rest, run.partial);
     // Authoritative turn boundary, independent of the cosmetic cleanup delay.
     run.complete(run.skip);
   }
@@ -94,6 +105,7 @@ function createLogPlayback(mount, extend, applyCue) {
     active = null;
     clearTimeout(run.timer);
     run.skip = true;
+    run.rest = [];
     for (const { line } of run.lines) line.classList.remove("log-playing");
     run.steps.next(); // Commit the rest without scheduling or starting more effects.
   }
