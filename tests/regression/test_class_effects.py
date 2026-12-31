@@ -17,7 +17,8 @@ from harness import (
 
 PASS = "pass_turn"
 FILES = [f"duel-{name}.js" for name in (
-    "fx-stage", "mindgames", "apocalypse", "plagues", "ice-block", "cyclone", "wildfire", "poison", "stealth", "dragon-roar")]
+    "fx-stage", "mindgames", "apocalypse", "plagues", "ice-block", "cyclone", "wildfire", "poison", "stealth", "dragon-roar",
+    "turtle-shell", "divine-shield", "druid-forms")]
 
 
 def _duel(first: str, second: str, *turns, weapon: str | None = None):
@@ -39,6 +40,11 @@ def _line(snapshot, text: str) -> tuple[int, str]:
     return found[-1]
 
 
+def _names(snapshot) -> set[str]:
+    """Everything that either champion's effect panel names."""
+    return {effect["name"] for side in ("you", "enemy") for group in snapshot[f"{side}_effect_panel"].values() for effect in group}
+
+
 def scenario_class_effects_agree_with_the_log() -> bool:
     html = _detect_duel_html_path().read_text(encoding="utf-8")
     reader = html[html.index("function markClassEffects("):html.index("function isCurrentSnapshot(")]
@@ -52,13 +58,16 @@ def scenario_class_effects_agree_with_the_log() -> bool:
     immune = pattern(r"immune(?: due to [\w' :]+)?!", "gi")
     flask = pattern(r"hurls a flask of seething venom\.(?!.*(?:Miss|Immune))")
     infects = pattern(r"infects (?:the enemy|enemies) with (Frost Fever|Blood Plague|Virulent Plague)", "gi")
+    evades = pattern(r"evades the attack — Miss!", "g")
+    dispels = pattern(r"dispels \d+ [\w ]*effects?\.")
+    shifts = pattern(r" shifts into (Bear|Cat|Moonkin|Tree) Form\.")
     bleed = pattern(r"^Dragon Roar applies bleed on [A-Z][a-z]+(?: [A-Z][a-z]+)?(\(you\))?\.$")
 
     # "to cast ..." begins an effect, and the panel's names keep the ones that last.
     for name in re.findall(r'castOf\("([^"]+)"\)', reader):
         assert name in {ability["name"] for ability in ABILITIES.values()}, name
     assert ABILITIES["apocalypse"]["name"] == "Apocalypse" and '" to cast Apocalypse"' in reader
-    for effect_id in ("iceblock", "cyclone", "wildfire_burn"):
+    for effect_id in ("iceblock", "cyclone", "wildfire_burn", "aspect_of_turtle", "divine_shield"):
         assert f'["{effects.EFFECT_TEMPLATES[effect_id]["name"]}", ' in reader, effect_id
     for source in re.findall(r'event\??\.source (?:!==|===) "(\w+)"', reader):
         assert source in ABILITIES or source in effects.EFFECT_TEMPLATES, source
@@ -95,6 +104,26 @@ def scenario_class_effects_agree_with_the_log() -> bool:
         for snapshot in _duel("death_knight", "mage", (ability, PASS)):
             found = infects.search(_line(snapshot, f" to cast {ABILITIES[ability]['name']}")[1])
             assert found and found[1] == name, snapshot["log"]
+
+    # A blow glances off the shell of Aspect of the Turtle, and one that reaches everybody thuds on it.
+    for snapshot in _duel("hunter", "warrior", ("turtle", "overpower")):
+        assert "Aspect of the Turtle" in _names(snapshot) and evades.search(_line(snapshot, " to cast Overpower")[1]), snapshot["log"]
+    for snapshot in _duel("hunter", "warrior", ("turtle", "cleave")):
+        index, line = _line(snapshot, " to cast Cleave")
+        assert not evades.search(line) and any((cue.get("event") or {}).get("kind") == "damage" for cue in snapshot["log_resources"][index]), line
+
+    # Divine Shield burns off what is on the Paladin, rings at each blow, and is what the panel then names.
+    for snapshot in _duel("paladin", "warlock", (PASS, "corruption"), ("divine_shield", "drain_life")):
+        assert dispels.search(_line(snapshot, " to cast Divine Shield")[1]), snapshot["log"]
+        assert immune.search(_line(snapshot, " to cast Drain Life")[1]) and "Divine Shield" in _names(snapshot), snapshot["log"]
+
+    # A Druid's change begins at the name of the form.
+    for form in ("bear", "cat", "moonkin", "tree"):
+        for snapshot in _duel("druid", "mage", (form, PASS)):
+            name = ABILITIES[form]["name"]
+            line = _line(snapshot, f" to cast {name}")[1]
+            found = shifts.search(line)
+            assert found and f"{found[1]} Form" == name, line
 
     # Mindgames turns a hit into healing and a heal into damage. Each cue sits after the words that begin it.
     for snapshot in _duel("priest", "paladin", ("mindgames", "crusader_strike")):

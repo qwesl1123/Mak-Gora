@@ -101,6 +101,8 @@ if __name__ == "__main__":
             "Stealth": play("stealth", "rogue", "hunter", (PASS, "call_boar"), (PASS, "call_saber")),
             "Ice Block": play("ice", "mage", "hunter", ("iceblock", PASS), (PASS, "call_boar"), start=2),
             "Wildfire Burn": play("fire", "mage", "hunter", (PASS, "wildfire_bomb"), (PASS, "call_boar"), start=2),
+            "Aspect of the Turtle": play("turtle", "hunter", "mage", ("turtle", PASS), (PASS, PASS), start=2),
+            "Divine Shield": play("bubble", "paladin", "hunter", ("divine_shield", PASS), (PASS, "call_boar"), start=2),
             "Cyclone": play("cyclone", "hunter", "druid", (PASS, "moonkin"), (PASS, "cyclone"), (PASS, PASS), start=3),
         },
     }

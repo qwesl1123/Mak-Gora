@@ -26,7 +26,7 @@ Core files:
 * `static/js/duel-bar-effects.js`: the one table from a hit or heal to its HP bar effect. `duel-bar-fx.js` is the drawing engine and the other `duel-bar-fx-*.js` files hold the effects.
 * `static/js/duel-bar-looks.js` and `static/css/duel-bar-looks.css`: the animated contents of the HP, mana, rage, energy and Runic Power bars, for champions and pets.
 * `static/js/duel-spirit-link.js` and `static/css/duel-spirit-link.css`: the link that carries HP between a totem and its owner.
-* `static/js/duel-fx-stage.js` and `static/css/duel-special.css`: the one canvas over both champion boxes, for class effects that need more room than a bar. Each effect has its own file: `duel-mindgames.js`, `duel-apocalypse.js`, `duel-plagues.js` (the Death Knight's diseases), `duel-ice-block.js`, `duel-cyclone.js`, `duel-wildfire.js`, `duel-poison.js` (Venom Flask), `duel-stealth.js` and `duel-dragon-roar.js`.
+* `static/js/duel-fx-stage.js` and `static/css/duel-special.css`: the one canvas over both champion boxes, for class effects that need more room than a bar. Each effect has its own file: `duel-mindgames.js`, `duel-apocalypse.js`, `duel-plagues.js` (the Death Knight's diseases), `duel-ice-block.js`, `duel-cyclone.js`, `duel-wildfire.js`, `duel-poison.js` (Venom Flask), `duel-stealth.js`, `duel-dragon-roar.js`, `duel-turtle-shell.js` (Aspect of the Turtle), `duel-divine-shield.js` and `duel-druid-forms.js`.
 * `static/js/duel-mobile.js`: phone tap and tooltip interactions, panel expansion and viewport handling. Activate only at the same breakpoint and undo mobile bindings on exit.
 * `tests/regression/`: domain-organized deterministic regression scenarios.
 * `tests/regression/registry.py`: authoritative scenario registration and execution order (`SCENARIOS`, `run_all`, `validate_scenario_registry`).
@@ -921,7 +921,7 @@ Run subschool validation when changing school/subschool behavior.
 
 When adding or changing an item, ability, pet, effect, or command, update `duel.html` if the player-facing docs or UI should expose it.
 
-When players would notice a change, add one plain sentence about it to the newest entry in `static/js/whats-new-data.js`. A new version number or expansion name comes from the owner, never from you.
+The What's new page covers gameplay changes that affect what players decide in a duel: new classes, abilities, items and pets, buffs, nerfs and other balance changes, and changes or fixes to how something behaves in combat. Add one plain sentence for each to the newest entry in `static/js/whats-new-data.js`. Leave out everything else, such as animations, visual polish, loading screens, performance and technical work. A new version number or expansion name comes from the owner, never from you.
 
 Define class names, colors, descriptions and primary resource display in
 `classes.py` under `CLASSES`. Use canonical registry keys in snapshots and
@@ -1182,8 +1182,9 @@ Paint that stays until the end leaves a line at the old HP.
 The class effects over the champion boxes draw on `duel-fx-stage.js`, whose first
 comment explains its tools. `markClassEffects()` in `duel.html` reads a live log line,
 adds a cue with an `act()` where an effect begins, and lets the cue with the number land
-it. `renderLastingEffects()` keeps Ice Block, Cyclone, Wildfire Burn and a Rogue's
-Stealth on the box for as long as the panel or the snapshot names them. They depend on the log's
+it. `renderLastingEffects()` keeps Ice Block, Cyclone, Wildfire Burn, Aspect of the Turtle,
+Divine Shield and a Rogue's Stealth on the box for as long as the panel or the snapshot names
+them. A Druid's form plays once, at the change, and leaves nothing: the status word names it. They depend on the log's
 wording, so when you reword one of those lines, change the page with it.
 `tests/regression/test_class_effects.py` fails when the two no longer agree.
 
@@ -1200,7 +1201,8 @@ at phone and desktop widths.
 
 Every one of them is presentation only. Without WebGL or with a file missing, the page
 plays its usual effects. Numbers and the status word stay readable, and one blow or heal reads
-as one. The wind, the fire and the smoke go on while the card is flipped. The ice and the
+as one. The wind, the fire, the smoke, the shell, the bubble and the forms go on while the card is
+flipped. The ice and the
 turned bar are on its front. They always move, also with reduced motion. Only the totem,
 Mindgames and Apocalypse draw from one champion to the other. Never do that in a new class effect.
 Mindgames does so only for damage that the other champion dealt. The event of damage that
