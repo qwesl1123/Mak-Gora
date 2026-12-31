@@ -3586,6 +3586,9 @@
     <script src="{{ versioned_static('js/duel-poison.js') }}"></script>
     <script src="{{ versioned_static('js/duel-stealth.js') }}"></script>
     <script src="{{ versioned_static('js/duel-dragon-roar.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-turtle-shell.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-divine-shield.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-druid-forms.js') }}"></script>
     <script src="{{ versioned_static('js/duel-shadowmourne.js') }}"></script>
     <script src="{{ versioned_static('js/duel-dragonwrath.js') }}"></script>
     <script src="{{ versioned_static('js/duel-playback.js') }}"></script>
@@ -5741,6 +5744,10 @@
         const ice = castOf("Ice Block") && caught("Ice Block"), storm = castOf("Cyclone") && caught("Cyclone");
         if (ice && window.iceBlock) added.push({ end: castOf("Ice Block"), act() { iceBlock.wear({ card: cardOf(ice.side), now: false }); } });
         if (storm && window.cyclone) added.push({ end: castOf("Cyclone"), act() { cyclone.rise(cardOf(storm.side)); } });
+        for (const [name, effect] of [["Aspect of the Turtle", window.turtleShell], ["Divine Shield", window.divineShield]]) {
+          const cue = effect && castOf(name) && caught(name);
+          if (cue) added.push({ end: castOf(name), act() { effect.wear({ card: cardOf(cue.side), now: false }); } });
+        }
         for (const cue of champions) {
           const { side, event } = cue, card = cardOf(side);
           if (event?.source === "iceblock" && window.iceBlock) cue.act = () => { iceBlock.mend(card); show(cue); };
@@ -5755,7 +5762,13 @@
         for (const cue of petCues) if (cue.event?.source === "venom_flask") cue.event = { ...cue.event, by: "physical" };
         // "Warrior uses Steel Long Sword to cast Cleave. Immune due to Ice Block!" The ice cracks, the wind takes the blow.
         const struck = /^([A-Z][a-z]+ ?){1,2}\(you\)/.test(text) ? "enemy" : "you";
-        for (const { index, 0: word } of text.matchAll(/immune(?: due to [\w' :]+)?!/gi)) added.push({ end: index + word.length, act() { window.iceBlock?.hit(cardOf(struck)); window.cyclone?.hit(cardOf(struck)); } });
+        for (const { index, 0: word } of text.matchAll(/immune(?: due to [\w' :]+)?!/gi)) added.push({ end: index + word.length, act() { window.iceBlock?.hit(cardOf(struck)); window.cyclone?.hit(cardOf(struck)); window.divineShield?.hit(cardOf(struck)); } });
+        for (const { index, 0: word } of text.matchAll(/evades the attack — Miss!/g)) added.push({ end: index + word.length, act() { window.turtleShell?.glance(cardOf(struck)); } });
+        const through = window.turtleShell && text.includes(" to cast ") && champions.find(({ event }) => event?.kind === "damage" && !event.self_hit);
+        if (through) added.push({ end: through.end, act() { turtleShell.thud(cardOf(through.side)); } });
+        // "Paladin dispels 2 magical effects." after the cast of Divine Shield: the light burns them off the box.
+        const burnt = castOf("Divine Shield") && /dispels \d+ [\w ]*effects?\./.exec(text);
+        if (burnt) added.push({ end: burnt.index + burnt[0].length, act() { window.divineShield?.cleanse(cardOf(otherSide(struck))); } });
         // "Rogue uses Steel Daggers to cast Venom Flask. hurls a flask of seething venom." When it only reaches the pets, the
         // line goes on: "Target blinks away — Miss." or "Immune due to Ice Block!"
         const flask = castOf("Venom Flask") && /hurls a flask of seething venom\.(?!.*(?:Miss|Immune))/.exec(text);
@@ -5787,15 +5800,20 @@
           const side = torn[1] ? "you" : "enemy";
           added.push({ end: Array.from(text).length, act() { dragonRoar.rend({ card: cardOf(side), foe: cardOf(otherSide(side)) }); } });
         }
+        // "Druid uses Wand of Fire to cast Bear Form. shifts into Bear Form."
+        const shifted = window.druidForms && / shifts into (Bear|Cat|Moonkin|Tree) Form\./.exec(text);
+        if (shifted) added.push({ end: castOf(shifted[1] + " Form"), act() { druidForms.shift({ card: cardOf(otherSide(struck)), form: shifted[1].toLowerCase() }); } });
         cues.push(...added);
         cues.sort(inRevealOrder);
       }
       const onPanel = (panel, name) => Object.values(panel || {}).flat().find(effect => effect.name === name);
-      // Ice Block, Cyclone and the fire of Wildfire Bomb show on the champion's box for as long as the panel names them.
+      // Ice Block, Cyclone, the fire of Wildfire Bomb, the Turtle's shell and Divine Shield show on the champion's box for
+      // as long as the panel names them.
       // So does the smoke over a stealthed Rogue, for as long as the server says so.
       function renderLastingEffects(side, panel, now, stealthed) {
         const { iceBlock, cyclone, wildfire } = window, card = cardOf(side);
-        for (const [name, effect] of [["Ice Block", iceBlock], ["Cyclone", cyclone], ["Wildfire Burn", wildfire]]) {
+        for (const [name, effect] of [["Ice Block", iceBlock], ["Cyclone", cyclone], ["Wildfire Burn", wildfire],
+          ["Aspect of the Turtle", window.turtleShell], ["Divine Shield", window.divineShield]]) {
           const on = onPanel(panel, name);
           if (on) effect?.wear({ card, now }); else effect?.bare(card, now);
         }

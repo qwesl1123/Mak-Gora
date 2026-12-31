@@ -30,6 +30,7 @@ def render_duel():
         "duel-bar-fx-resources.js", "duel-bar-looks.js", "duel-bar-effects.js", "duel-spirit-link.js",
         "duel-fx-stage.js", "duel-mindgames.js", "duel-apocalypse.js", "duel-plagues.js", "duel-ice-block.js",
         "duel-cyclone.js", "duel-wildfire.js", "duel-poison.js", "duel-stealth.js", "duel-dragon-roar.js",
+        "duel-turtle-shell.js", "duel-divine-shield.js", "duel-druid-forms.js",
         "duel-shadowmourne.js", "duel-dragonwrath.js", "duel-playback.js"))
     return html.replace("</head>", f'<style>{css}</style><script type="text/javascript">{js}</script></head>')
 
