@@ -303,6 +303,19 @@ def scenario_ability_button_kinds() -> bool:
 
 
 def scenario_ability_button_availability() -> bool:
+    fury = "fury_of_azzinoth"
+    for class_id in CLASSES:
+        match = make_match(class_id, class_id, {"weapon": "twin_blades_azzinoth"})
+        equipped, bare = (match.state[sid] for sid in match.players)
+        def buttons(player):
+            return SOCKETS.snapshot_for(match, player.sid)["ability_buttons"]
+        assert fury not in buttons(bare) and resolver.action_submission_error(bare, equipped, fury)
+        assert buttons(equipped)[fury] == {"usable": True}
+        assert resolver.action_submission_error(equipped, bare, fury) is None
+        equipped.cooldowns[fury] = [2]
+        assert buttons(equipped)[fury] == {"usable": False}
+        assert "cooldown" in resolver.action_submission_error(equipped, bare, fury)
+
     for champion, ability, threshold in (("warrior", "execute", 20), ("priest", "death", 20), ("shaman", "astral_shift", 50)):
         match = make_match(champion, "mage")
         sid, other = match.players
@@ -979,6 +992,8 @@ def scenario_druid_form_cards_match_live_stats() -> bool:
         assert tip == SOCKETS.snapshot_for(match, other)["enemy_champion_mouseover"]
         stats = {**tip["stats"], **tip["mitigations"]}
         changes = {key: stat["value"] - stat["base"] for key, stat in stats.items() if stat["value"] != stat["base"]}
+        if command == "bear":
+            assert stats["eva"]["value"] == 0
         if command == "moonkin":
             assert changes["int"] == 6, "Moonkin grants +6 Intellect, even after a recast"
 
@@ -987,6 +1002,11 @@ def scenario_druid_form_cards_match_live_stats() -> bool:
         shown = re.findall(r'<span class="stat">([+-]\d+ [^<]+)</span>', card)
         expected = [f"{delta:+d} {labels[key]}" for key, delta in changes.items()]
         assert sorted(shown) == sorted(expected), (command, shown, expected)
+
+    geared = make_match("druid", "warrior", {"trinket": "unstable_arcanocrystal"})
+    submit_turn(geared, "bear", _DEF_PASS)
+    tip = SOCKETS.snapshot_for(geared, geared.players[0])["you_champion_mouseover"]
+    assert tip["stats"]["eva"]["value"] == 3, "Bear Form keeps the trinket's Evasion bonus"
     return True
 
 
@@ -1023,7 +1043,9 @@ def scenario_codex_ability_cards_match_the_data() -> bool:
                 assert damage_type[1].lower() == real_type, f"{ability_id}: the card shows {damage_type[1]}, combat uses {real_type}"
 
             multipliers = {float(value) for value in re.findall(r"\((\d+(?:\.\d+)?)x\)|x (\d+(?:\.\d+)?)", text) for value in value if value}
-            for formula in filter(None, (ability, ability.get("dot"))):
+            dot = ability.get("dot") or {}
+            retaliation = effects.effect_template(dot["id"]).get("dispel_damage") if dot else None
+            for formula in filter(None, (ability, dot, retaliation)):
                 dice = (formula.get("dice") or {}).get("type")
                 assert not dice or re.search(rf"\b{dice}\b", text), f"{ability_id}: combat rolls {dice}, which its card does not show"
                 for value in (formula.get("scaling") or {}).values():

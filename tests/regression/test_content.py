@@ -403,6 +403,9 @@ def _check_record(table, key, data):
             assert "duration" in data or effects.is_permanent(data), f"{path}.duration: required"
             _effect_fields(path, data)
             _flag(f"{path}.ignore_mitigation", data.get("ignore_mitigation", False))
+            if "dispel_damage" in data:
+                assert data.get("dispellable") and data.get("school"), f"{path}: invalid dispel damage source"
+                _formula(f"{path}.dispel_damage", data["dispel_damage"])
             _flag(f"{path}.persists_until_consumed", data.get("persists_until_consumed", False))
             if "entity_type" in data:
                 assert data["entity_type"].strip(), f"{path}.entity_type: required"

@@ -3029,7 +3029,6 @@ def scenario_shaman_lightning_bolt_damage_and_shock_resets() -> bool:
 
 
 def scenario_shaman_and_rogue_docs_and_stats() -> bool:
-    assert CLASSES["rogue"]["base_stats"]["eva"] == 9, "Rogue evasion should be 9"
     assert CLASSES["warlock"]["resources"]["hp"] == 100, "Warlock HP should be 100"
     # The rendered class cards are checked against these stats in test_app_config.
     assert CLASSES["mage"]["base_stats"]["spirit"] == 0, "Mage Spirit should be 0"

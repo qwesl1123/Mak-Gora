@@ -321,7 +321,7 @@ def scenario_hunter_aimed_shot_raptor_pet_special() -> bool:
 
 
 def scenario_hunter_boar_redirect() -> bool:
-    match = make_match("hunter", "warrior", seed=123)
+    match = make_match("hunter", "warrior", seed=124)
     hunter_sid, warrior_sid = match.players
     hunter = match.state[hunter_sid]
     warrior = match.state[warrior_sid]

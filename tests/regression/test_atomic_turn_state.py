@@ -272,6 +272,23 @@ def scenario_atomic_turn_acknowledgement_failure_does_not_block_resolution() -> 
         assert delivered_snapshots[0][1].get("to") == p2_sid
         assert state.duel_rooms.get(match.room_id) is match
         assert socketio.closed_rooms == []
+        assert socketio.emitted[-1] == (
+            "duel_turn_committed", {"match_id": match.room_id, "turn": 2}, {"to": match.room_id}
+        )
+        with _registered_action_handlers(socketio):
+            _call_action(socketio, p2_sid, "basic_attack", 2)
+            before = repr(match)
+            SOCKETS.request.sid = p1_sid
+            recover = socketio.handlers[state.SNAPSHOT_SYNC_EVENT]
+            for _ in range(2):
+                socketio.emitted.clear()
+                recover({"match_id": match.room_id, "turn": 1})
+                assert socketio.emitted == [("duel_snapshot", SOCKETS.snapshot_for(match, p1_sid), {"to": p1_sid})]
+                assert socketio.emitted[0][1]["your_action"] is None
+                assert repr(match) == before
+            _call_action(socketio, p1_sid, "pass_turn", 2)
+            assert match.turn == 3 and not match.submitted
+            assert list(match.log).count("Turn 3") == 1
     return True
 
 
@@ -671,6 +688,7 @@ def scenario_atomic_turn_private_selection_errors() -> bool:
 
     for actor_class, ability, resource, label in (
         ("warlock", "unstable_affliction", "mp", "Mana"),
+        ("priest", "vampiric_touch", "mp", "Mana"),
         ("warrior", "mortal_strike", "rage", "Rage"),
         ("rogue", "eviscerate", "energy", "Energy"),
     ):

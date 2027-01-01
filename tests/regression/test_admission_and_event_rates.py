@@ -665,6 +665,9 @@ def scenario_admission_two_tab_same_pc_flow() -> bool:
                 _call(socketio, sid, state.LOG_SYNC_EVENT, {"match_id": match.room_id, "after": 0})
                 assert socketio.emitted[-1][0] == "duel_log_sync_response"
                 assert socketio.emitted[-1][2] == {"to": sid}
+                _call(socketio, sid, state.SNAPSHOT_SYNC_EVENT, {"match_id": match.room_id, "turn": 0})
+                assert socketio.emitted[-1][0] == "duel_snapshot"
+                assert socketio.emitted[-1][2] == {"to": sid}
             assert set(state.limiter_records[tab_one].buckets) == state.PROTECTED_EVENTS
             assert set(state.limiter_records[tab_two].buckets) == state.PROTECTED_EVENTS
     return True

@@ -5,8 +5,8 @@ def clamp(x: int, lo: int, hi: int) -> int:
     return max(lo, min(hi, x))
 
 def hit_chance(acc: int, eva: int) -> int:
-    # simple, tunable
-    return clamp(75 + (acc - eva), 15, 95)
+    """Ordinary champion and pet attacks use effective stats in percentage points."""
+    return clamp(acc - eva, 15, 95)
 
 def mitigate(raw: int, defense: int) -> int:
     # diminishing-returns mitigation curve

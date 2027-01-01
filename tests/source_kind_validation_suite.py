@@ -35,6 +35,7 @@ _EXPECTED_SOURCE_KINDS = {
     "direct_ability_damage",
     "direct_dot_application",
     "dot_tick",
+    "dispel_damage",
     "on_hit_proc_damage",
     "strike_again_damage",
     "pet_damage",
@@ -89,6 +90,7 @@ def test_taxonomy_constants_are_canonical() -> None:
     assert damage_types.DAMAGE_SOURCE_DIRECT_ABILITY == "direct_ability_damage"
     assert damage_types.DAMAGE_SOURCE_DIRECT_DOT_APPLICATION == "direct_dot_application"
     assert damage_types.DAMAGE_SOURCE_DOT_TICK == "dot_tick"
+    assert damage_types.DAMAGE_SOURCE_DISPEL == "dispel_damage"
     assert damage_types.DAMAGE_SOURCE_ON_HIT_PROC == "on_hit_proc_damage"
     assert damage_types.DAMAGE_SOURCE_STRIKE_AGAIN == "strike_again_damage"
     assert damage_types.DAMAGE_SOURCE_PET == "pet_damage"

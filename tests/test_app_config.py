@@ -131,6 +131,8 @@ class AssetTests(unittest.TestCase):
 
     def test_class_presentation(self):
         html = self.client.get("/duel").get_data(as_text=True)
+        self.assertIn("Accuracy minus the defender's Evasion", html)
+        self.assertIn("between 15% and 95%", html)
         info = dict(json.loads(re.search(r"const classInfo = new Map\((.+)\);", html)[1]))
         self.assertEqual(list(info), list(CLASSES))
         self.assertCountEqual(re.findall(r'/class (\w+)</span>', html), list(CLASSES) * 2)
@@ -147,6 +149,7 @@ class AssetTests(unittest.TestCase):
             self.assertIn(f'<p>{data["description"]}</p>', card)
             self.assertIn(f'HP: {data["resources"]["hp"]}', card)
             self.assertIn(f'Spirit: {data["base_stats"]["spirit"]}', card)
+            self.assertIn(f'Accuracy: {data["base_stats"]["acc"]}%', card)
             self.assertIn(f'Evasion: {data["base_stats"]["eva"]}%', card)
 
     def test_live_replacements_and_revalidation(self):

@@ -411,7 +411,11 @@ def _ability_buttons(actor, target):
     cc_reason = get_cant_act_reason(actor)
     form = current_form_id(actor)
     for ability_id, ability in ABILITIES.items():
-        if ability_id != "basic_attack" and actor.build.class_id not in ability.get("classes", ()):
+        weapon = ability.get("requires_weapon")
+        if weapon:
+            if actor.build.items.get("weapon") != weapon:
+                continue
+        elif ability_id != "basic_attack" and actor.build.class_id not in ability.get("classes", ()):
             continue
         if "passive" in ability["tags"] or ability.get("requires_form", form) != form:
             continue
@@ -1235,6 +1239,14 @@ def register_duel_socket_handlers(socketio):
                                 match.room_id,
                                 player_sid,
                             )
+                    # Independent of either private delivery. No choices or
+                    # combat data go to the room, only the committed turn.
+                    try:
+                        socketio.emit("duel_turn_committed", {
+                            "match_id": match.room_id, "turn": match.turn,
+                        }, to=match.room_id)
+                    except Exception:
+                        logger.exception("Failed turn notice for room %s", match.room_id)
                     if match.phase == "ended":
                         # Keep the terminal sequence available even if a final snapshot failed.
                         socketio.emit("duel_system", ("Duel ended.", {
@@ -1253,6 +1265,26 @@ def register_duel_socket_handlers(socketio):
             return {**reply, "status": "closed"}
         # Resolution may already have advanced match.turn or cleared submitted.
         return {**reply, "status": "accepted", "ability_id": ability_id}
+
+    @socketio.on(state.SNAPSHOT_SYNC_EVENT)
+    def duel_snapshot_request(*payload_args):
+        sid = request.sid
+        if not _consume_protected_event(sid, state.SNAPSHOT_SYNC_EVENT):
+            return
+        payload = payload_args[0] if len(payload_args) == 1 else None
+        if not isinstance(payload, dict) or payload.keys() != {"match_id", "turn"}:
+            return
+        turn = payload["turn"]
+        if type(turn) is not int or turn < 0 or not isinstance(payload["match_id"], str):
+            return
+        match = state.get_match_by_sid(sid)
+        if not match or payload["match_id"] != match.room_id:
+            return
+        with match.turn_lock:
+            if not state.is_registered_match(match, sid=sid) or sid not in match.players:
+                return
+            if match.phase in ("combat", "ended") and turn < match.turn:
+                socketio.emit("duel_snapshot", snapshot_for(match, sid), to=sid)
 
     @socketio.on("duel_log_sync_request")
     def duel_log_sync_request(*payload_args):

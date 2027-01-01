@@ -1,2 +1,2 @@
-# The current runners use the standard library and the runtime stack only.
 -r requirements.txt
+playwright==1.57.0
