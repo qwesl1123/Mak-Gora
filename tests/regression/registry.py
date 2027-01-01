@@ -122,6 +122,7 @@ from .test_shaman_abilities import (
     scenario_cure_toxins_removes_poison_and_diseases,
     scenario_cure_toxins_resolves_after_the_opponent,
     scenario_flame_dance_stacks_and_spends_one,
+    scenario_flame_dance_playback_keeps_a_renewed_stack,
     scenario_stolen_shaman_casts_without_their_class,
 )
 from .test_spirit_link import (
@@ -1410,6 +1411,7 @@ SCENARIOS = [
     scenario_cure_toxins_removes_poison_and_diseases,
     scenario_cure_toxins_resolves_after_the_opponent,
     scenario_flame_dance_stacks_and_spends_one,
+    scenario_flame_dance_playback_keeps_a_renewed_stack,
     scenario_stolen_shaman_casts_without_their_class,
     scenario_class_effects_agree_with_the_log,
     scenario_class_effect_files_load_in_order,

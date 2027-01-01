@@ -4028,6 +4028,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 challenger_mode=target_challenger_mode,
             )
 
+        flame_dance_index = None
         for hit_index in range(1, hits + 1):
             prefix = f"Hit {hit_index}: " if hits > 1 else ""
             roll_power = 0
@@ -4048,10 +4049,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 continue
 
             # Spend the stack before the on-hit effects, so Flame Shock can grant a new one even at the maximum.
-            flame_dance_cue = ""
             if flame_dance_ready and not ability_hit_landed:
                 consume_effect_stack(actor, "flame_dance")
-                flame_dance_cue = status_cue(actor, "flame_dance")
             ability_hit_landed = True
 
             raw = 0
@@ -4082,7 +4081,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 raw = base_damage(modify_stat(actor, "int", actor.stats.get("int", 0)), local_scaling["int"], roll_power)
             if flame_dance_ready and raw > 0:
                 raw = int(raw * 1.5)
-                log_parts.append(f"{prefix}Empowered by Flame Dance!{flame_dance_cue}")
+                if flame_dance_index is None:
+                    flame_dance_index = len(log_parts)
+                log_parts.append(f"{prefix}Empowered by Flame Dance!")
 
             # Apply critical hit
             crit_chance = modify_stat(actor, "crit", actor.stats.get("crit", 0))
@@ -4401,6 +4402,11 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         if ability.get("consume_effect"):
             remove_effect(actor, ability["consume_effect"])
             log_parts[0] += status_cue(actor, ability["consume_effect"])
+
+        # The log shows a grant's reminder above this line, so capture the buff after the grant.
+        # Captured right after the stack was used, this cue would undo a renewed Flame Dance.
+        if flame_dance_index is not None:
+            log_parts[flame_dance_index] += status_cue(actor, "flame_dance")
 
         if consumes_onslaught and onslaught_stacks > 0:
             remove_effect(actor, "onslaught")

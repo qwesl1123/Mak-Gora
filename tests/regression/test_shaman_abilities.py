@@ -4,7 +4,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from unittest.mock import patch
 
-from harness import ABILITIES, PET_AI, _has_effect, _player_states, _turn_lines, effects, make_match, resolver, submit_turn
+from harness import ABILITIES, PET_AI, SOCKETS, _has_effect, _player_states, _turn_lines, effects, make_match, resolver, submit_turn
 from games.duel.engine.combat_log import participant_ref
 from .helpers import _add_pet, _guard_with_boar
 from .test_bounded_combat_log import _check_bars
@@ -28,10 +28,10 @@ def _fixed_rolls(*, chance: int = 100):
         yield
 
 
-def _procs(lava: float, flame: float):
+def _procs(lava: float, flame: float, *, ability_id: str = "elemental_blast"):
     chances = {"lava_surge": lava, "flame_dance": flame}
-    entries = [{**entry, "chance": chances[entry["id"]]} for entry in ABILITIES["elemental_blast"]["on_hit_effects"]]
-    return patch.dict(ABILITIES["elemental_blast"], on_hit_effects=entries)
+    entries = [{**entry, "chance": chances[entry["id"]]} for entry in ABILITIES[ability_id]["on_hit_effects"]]
+    return patch.dict(ABILITIES[ability_id], on_hit_effects=entries)
 
 
 def _duel(seat: int, opponent: str = "warrior", *, seed: int = 123):
@@ -337,6 +337,101 @@ def scenario_flame_dance_stacks_and_spends_one() -> None:
         assert stacks(shaman) == 2
     row = next(row for row in effects.build_effect_panel_payload(shaman)["buffs_magical"] if row["name"] == "Flame Dance")
     assert row["stacks"] == 2 and row["description"].endswith("Each spell uses 1 stack."), row
+
+
+def _check_shown_buff(match, player, name: str, before, changes: list, final) -> None:
+    """Replay the serialized ``log_status`` cues of the latest turn in log order, for both viewers.
+
+    A state is (stacks, turns) or None. ``changes`` lists (end of the text read so far, new state),
+    and ``final`` is the authoritative panel after the turn. A cue may repeat a state, never undo it.
+    """
+    def read(panel):
+        rows = [row for row in panel["buffs_magical"] if row["name"] == name]
+        return (rows[0]["stacks"], rows[0]["duration"]) if rows else None
+
+    for viewer in match.players:
+        side = "you" if viewer == player.sid else "enemy"
+        snap = SOCKETS.snapshot_for(match, viewer)
+        seen, last = [], before
+        for index, row in sorted(snap.get("log_status", {}).items()):
+            for cue in row:
+                if cue["side"] == side and read(cue["panel"]) != last:
+                    last = read(cue["panel"])
+                    seen.append((snap["log"][index][:cue["end"]], last))
+        assert len(seen) == len(changes), (viewer, seen, changes)
+        for (text, state), (suffix, wanted) in zip(seen, changes):
+            assert text.endswith(suffix) and state == wanted, (viewer, text, state, suffix, wanted)
+        assert read(snap[f"{side}_effect_panel"]) == final, (viewer, final)
+
+
+def scenario_flame_dance_playback_keeps_a_renewed_stack() -> None:
+    """Flame Shock uses a stack before it grants one, but the log tells the grant first. No later cue may undo it."""
+    granted, used = "has Flame Dance!", "Empowered by Flame Dance!"
+
+    def dance(seat, opponent="warrior", *, held, duration):
+        match, shaman, _, turn = _duel(seat, opponent)
+        if held:
+            effects.apply_effect_by_id(shaman, "flame_dance", overrides={"stacks": held, "duration": duration})
+        return match, shaman, turn, (held, duration) if held else None
+
+    for seat in SEATS:
+        with _fixed_rolls():
+            for lava in (0, 1.0):
+                with _procs(lava, 0, ability_id="flame_shock"):
+                    for held, after in ((0, 1), (1, 1), (2, 2), (3, 3)):
+                        for duration in (5, 2, 1):
+                            match, shaman, turn, before = dance(seat, held=held, duration=duration)
+                            lines = turn("flame_shock")
+                            me = participant_ref(shaman.sid)
+                            assert lines[:-1] == [f"{me} has Lava Surge!"] * bool(lava) + [f"{me} {granted}"], lines
+                            assert (used in lines[-1]) == bool(held), lines
+                            # A buff that was still fresh looks the same once it is renewed.
+                            changes = [(granted, (after, 5))] if before != (after, 5) else []
+                            _check_shown_buff(match, shaman, "Flame Dance", before, changes, (after, 4))
+                            surge = ([("has Lava Surge!", (1, 3))], (1, 2)) if lava else ([], None)
+                            _check_shown_buff(match, shaman, "Lava Surge", None, *surge)
+
+            # Lava Lash grants nothing. Its one stack goes with the words that say so, and the timer runs on.
+            for held in (1, 2, 3):
+                match, shaman, turn, before = dance(seat, held=held, duration=4)
+                effects.apply_effect_by_id(shaman, "lava_surge")
+                turn("lava_lash")
+                left = held - 1
+                _check_shown_buff(match, shaman, "Flame Dance", before, [(used, (left, 4) if left else None)],
+                                  (left, 3) if left else None)
+                _check_shown_buff(match, shaman, "Lava Surge", (1, 3), [("Empowered by Lava Surge!", None)], None)
+
+            # Elemental Blast uses none. It adds its stack at the reminder, and changes nothing without the proc.
+            for flame, held in ((1.0, 0), (1.0, 1), (1.0, 2), (0, 2)):
+                with _procs(0, flame):
+                    match, shaman, turn, before = dance(seat, held=held, duration=2)
+                    turn("elemental_blast")
+                _check_shown_buff(match, shaman, "Flame Dance", before, [(granted, (held + 1, 5))] if flame else [],
+                                  (held + 1, 4) if flame else (held, 1))
+
+        # A miss and a dodge keep the stack. An immune hit uses it and grants nothing.
+        for spell in ("flame_shock", "lava_lash"):
+            for opponent, defense, chance, spent in (
+                ("warrior", PASS, 0, 0), ("mage", "blink", 100, 0), ("hunter", "turtle", 100, 0),
+                ("paladin", "divine_shield", 100, 1), ("mage", "iceblock", 100, 1),
+            ):
+                for held in (1, 2, 3):
+                    with _fixed_rolls(chance=chance):
+                        match, shaman, turn, before = dance(seat, opponent, held=held, duration=4)
+                        text = " ".join(turn(spell, defense))
+                    left = held - spent
+                    assert granted not in text and text.count(used) == spent, text
+                    _check_shown_buff(match, shaman, "Flame Dance", before,
+                                      [(used, (left, 4) if left else None)] if spent else [], (left, 3) if left else None)
+
+    # A real duel: Elemental Blast grants Flame Dance, and Flame Shock renews it on the next turn.
+    match = make_match("shaman", "warrior", seed=3)
+    shaman, _ = _player_states(match)
+    submit_turn(match, "elemental_blast", PASS)
+    _check_shown_buff(match, shaman, "Flame Dance", None, [(granted, (1, 5))], (1, 4))
+    submit_turn(match, "flame_shock", PASS)
+    assert used in " ".join(_turn_lines(match, 2))
+    _check_shown_buff(match, shaman, "Flame Dance", (1, 4), [(granted, (1, 5))], (1, 4))
 
 
 def scenario_stolen_shaman_casts_without_their_class() -> None:
