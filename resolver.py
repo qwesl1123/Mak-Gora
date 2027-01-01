@@ -232,7 +232,7 @@ class ActionResult(TypedDict, total=False):
     # Action-start Challenger stance snapshot for deferred damage-based
     # resource gains (see snapshot-vs-live rules in AGENTS.md).
     resource_challenger_mode: Optional[str]
-    deferred: bool  # mass_dispel resolves after both direct hits land
+    deferred: bool  # a cast with resolves_last, held back until both direct hits land
 
 
 class DamageApplicationResult(TypedDict, total=False):
@@ -2523,9 +2523,6 @@ def _action_log_priority(ability: Mapping[str, Any], *, has_reaction: bool) -> i
         return 2
     # The defense tag alone also covers heals, summons and form changes.
     for entry in ability.get("self_effects") or ():
-        # A cure is over before any hit lands, so it never removes a disease cast this turn.
-        if entry.get("type") == "dispel":
-            return 2
         effect = build_effect(entry.get("id"), overrides=entry.get("overrides"))
         if effect_has_tag(effect, "blink_like") or (
             "defense" in (ability.get("tags") or ())
@@ -4008,7 +4005,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
         ability_hit_landed = False
         reported_immunity = None
-        had_flame_dance_at_cast_start = has_effect(actor, "flame_dance")
+        # One stack of Flame Dance empowers every hit of one Fire cast, however many stacks there are.
+        flame_dance_ready = str(ability_subschool or "").lower() == "fire" and has_effect(actor, "flame_dance")
         on_hit_base_damage = 0
         per_hit_damage_values: list[int] = []
         per_hit_secondary_proc_base_values: list[int] = []
@@ -4045,7 +4043,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 challenger_mode=target_challenger_mode,
             )
 
-        flame_dance_index = None
         for hit_index in range(1, hits + 1):
             prefix = f"Hit {hit_index}: " if hits > 1 else ""
             roll_power = 0
@@ -4065,6 +4062,11 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 log_parts.append(accuracy_resolution.miss_log or f"{prefix}Miss!")
                 continue
 
+            # Spend the stack before the on-hit effects, so Flame Shock can grant a new one even at the maximum.
+            flame_dance_cue = ""
+            if flame_dance_ready and not ability_hit_landed:
+                consume_effect_stack(actor, "flame_dance")
+                flame_dance_cue = status_cue(actor, "flame_dance")
             ability_hit_landed = True
 
             raw = 0
@@ -4087,21 +4089,15 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                         # combat log only shows the override die.
                         log_parts.pop()
                     log_parts.append(f"{prefix}Roll {dice_override['type']} = {roll_power}.")
-            is_empowered_flame_dance = bool(
-                has_effect(actor, "flame_dance")
-                and str(ability_subschool or "").lower() == "fire"
-            )
             if flat_damage is not None:
                 raw = int(flat_damage)
             elif "atk" in local_scaling:
                 raw = base_damage(modify_stat(actor, "atk", actor.stats.get("atk", 0)), local_scaling["atk"], roll_power)
             elif "int" in local_scaling:
                 raw = base_damage(modify_stat(actor, "int", actor.stats.get("int", 0)), local_scaling["int"], roll_power)
-            if is_empowered_flame_dance and raw > 0:
+            if flame_dance_ready and raw > 0:
                 raw = int(raw * 1.5)
-                if flame_dance_index is None:
-                    flame_dance_index = len(log_parts)
-                log_parts.append(f"{prefix}Empowered by Flame Dance!")
+                log_parts.append(f"{prefix}Empowered by Flame Dance!{flame_dance_cue}")
 
             # Apply critical hit
             crit_chance = modify_stat(actor, "crit", actor.stats.get("crit", 0))
@@ -4420,10 +4416,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         if ability.get("consume_effect"):
             remove_effect(actor, ability["consume_effect"])
             log_parts[0] += status_cue(actor, ability["consume_effect"])
-        if had_flame_dance_at_cast_start and has_effect(actor, "flame_dance") and str(ability_subschool or "").lower() == "fire" and ability_hit_landed:
-            remove_effect(actor, "flame_dance")
-            if flame_dance_index is not None:
-                log_parts[flame_dance_index] += status_cue(actor, "flame_dance")
 
         if consumes_onslaught and onslaught_stacks > 0:
             remove_effect(actor, "onslaught")
@@ -4517,7 +4509,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         immediate = (
             bool(ability.get("priority_control") or ability.get("steals_ability"))
             or is_defensive or (not has_damage and (has_self_effects or has_target_effects))
-        )
+        ) and not ability.get("resolves_last")
         # Predict the same target effects that will land. Only a cast that
         # clears the immediate denial check can spend the empowering effect.
         if immediate:
@@ -4994,12 +4986,12 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     def finalize_action(actor_sid: str, target_sid: str, action: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
         if ctx.get("resolved"):
             return ctx
-        if cast_ids[actor_sid] == "mass_dispel":
+        if ABILITIES.get(cast_ids[actor_sid], {}).get("resolves_last"):
             return {
                 "damage": 0,
                 "healing": 0,
                 "log": "",
-                "ability_id": "mass_dispel",
+                "ability_id": cast_ids[actor_sid],
                 "deferred": True,
             }
         if ctx.get("control_after_pet_action"):

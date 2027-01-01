@@ -434,7 +434,7 @@ Contract rules:
 * `resolver.py` must not add new `ability_id == ...` empowered formula branches; the generic `active_ability_empowerment()` / `consume_ability_empowerment()` path handles all `empowered_by` specs.
 * `scaling_override` and `dice_override` REPLACE the base values; they never merge or multiply.
 * `target_effects_override` replaces the whole target list for immediate effects. After denial checks, log and consume the empowerment once, even on a dodge or immunity. A self effect with `separate_log` puts its reminder in `pre_logs`.
-* Broad modifiers are separate systems and must not be folded into `empowered_by`: Flame Dance (next qualifying Fire ability, 1.5x raw), Avenging Wrath's global `outgoing_damage_mult` on its effect template, Onslaught stacks, and generic `empower_next_offense` effects.
+* Broad modifiers are separate systems and must not be folded into `empowered_by`: Flame Dance (next qualifying Fire ability, 1.5x raw, one stack per cast), Avenging Wrath's global `outgoing_damage_mult` on its effect template, Onslaught stacks, and generic `empower_next_offense` effects.
 * Consumption timing must be explicitly declared via `consume`. No `consume` entry means the empowering effect is never consumed by the ability (Avenging Wrath). Use `commit_ability_empowerment()` once per committed cast, before any dodge, stealth, immunity or accuracy check can end it. Rejected and denied actions keep the charge. Unknown consume modes raise instead of guessing.
 * Deterministic RNG order is part of current behavior and must be preserved unless intentionally changed: the base ability die is rolled first, then accuracy resolves, and the empowered override die is rolled only after the hit lands (replacing the displayed base-roll log line). Rolling the override die earlier would shift every later seeded roll.
 
@@ -802,8 +802,10 @@ A `self_effects` entry of type `dispel` with `random`, such as Cure Toxins'
 `{"poison": 1, "disease": 2}`, removes that many random effects per `dispel_kind`.
 `log` fills `{effects}` with their names and `nothing_log` replaces it when there
 were none. It uses no RNG unless there is more to choose from than it may remove.
-A cure is over before any hit lands and is shown there, so an effect cast on the
-same turn stays.
+
+An ability with `resolves_last`, such as Mass Dispel or Cure Toxins, resolves and
+is shown after both casts, before end-of-turn ticks and pets. It therefore also
+removes what the opponent's cast put there on the same turn.
 
 All cleanses and Mass Dispel use `dispel_matching()` to identify the exact
 instances removed. An effect can declare `dispel_damage` with scaling and dice.
@@ -1055,7 +1057,7 @@ before the next action is chosen.
    stopped only when the resolved block belongs to that champion and matches
    an effect applied by that cast. Prediction, an older immunity, a pet's
    protection and a denied defense cannot promote the new cast.
-2. Otherwise show crowd control, then protection, cures and immediate forced misses,
+2. Otherwise show crowd control, then protection and immediate forced misses,
    then ordinary actions including heals. Within ordinary actions, put casts
    with a recorded post-damage reaction (such as Shadow Word: Death backlash)
    after those without one. Casts with `heal_from_damage` or
@@ -1067,7 +1069,7 @@ before the next action is chosen.
    before the first word that hits it, its replacement or the champion it no
    longer guards. A hit that had landed before the pets changed keeps its place.
 3. Keep redirects, attached DoTs, weapon procs, duplicates and pet hits with
-   their cast. Show deferred dispels once after both groups, with no blank row.
+   their cast. Show `resolves_last` casts once after both groups, with no blank row.
 4. Append `_resolve_actor_post_damage_reactions_stage` messages in player
    order before end-of-turn processing, then each `backlash_from_damage` line in
    player order. This puts both hits before either heal in a Drain Life mirror

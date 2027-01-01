@@ -1224,6 +1224,7 @@ ABILITIES = {
         "tags": ["spell", "control"],
         "cooldown": 20,
         "classes": ["priest"],
+        "resolves_last": True,
     },
     "death": {
         "name": "Shadow Word: Death",
@@ -1560,7 +1561,7 @@ ABILITIES = {
         "school": "magical",
         "subschool": "nature",
         "tags": ["spell", "attack", "magic"],
-        "cooldown": 10,
+        "cooldown": 8,
         "classes": ["shaman"],
         "on_hit_effects": [
             {"id": "lava_surge", "chance": 0.3, "log": "{actor} has Lava Surge!", "separate_log": True},
@@ -1611,6 +1612,7 @@ ABILITIES = {
         "subschool": "nature",
         "cooldown": 6,
         "classes": ["shaman"],
+        "resolves_last": True,
         "self_effects": [
             {"type": "dispel", "random": {"poison": 1, "disease": 2},
              "log": "Cures {effects}.", "nothing_log": "There is nothing to cure."}

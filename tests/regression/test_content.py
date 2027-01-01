@@ -218,6 +218,7 @@ def _check_ability(path, data):
     if "heal_hp_pct" in data:
         _integer(f"{path}.heal_hp_pct", data["heal_hp_pct"], 1)
     _flag(f"{path}.reject_if_active", data.get("reject_if_active", False))
+    _flag(f"{path}.resolves_last", data.get("resolves_last", False))
     assert "dot" in data or not data.get("reject_if_active"), f"{path}.reject_if_active: requires a dot"
 
     for field in ("self_effects", "target_effects", "on_hit_effects", "stealth_on_hit_effects",

@@ -64,7 +64,7 @@ def _infect(shaman, *effect_ids: str, duration: int = 5, source_sid: str) -> Non
 def scenario_elemental_blast_damage_and_procs() -> None:
     """1.0 x Intellect + d6 Nature, with one roll each for Lava Surge and Flame Dance."""
     ability = ABILITIES["elemental_blast"]
-    assert (ability["cost"], ability["cooldown"], ability["subschool"]) == ({"mp": 8}, 10, "nature")
+    assert (ability["cost"], ability["cooldown"], ability["subschool"]) == ({"mp": 8}, 8, "nature")
     assert (ability["scaling"], ability["dice"]["type"]) == ({"int": 1.0}, "d6")
     assert {entry["id"]: entry["chance"] for entry in ability["on_hit_effects"]} == {"lava_surge": 0.3, "flame_dance": 0.3}
     for seat in SEATS:
@@ -250,29 +250,93 @@ def scenario_cure_toxins_removes_poison_and_diseases() -> None:
     assert len(effects.dispel_random(shaman, {"poison": 1, "disease": 2}, None)) == 1, "No RNG without a choice"
 
 
-def scenario_cure_toxins_goes_before_hits() -> None:
-    """A disease cast this turn stays, an older one is gone before Apocalypse can burst it. Both seats agree."""
+def scenario_cure_toxins_resolves_after_the_opponent() -> None:
+    """Like Mass Dispel, the cure waits for the opponent's cast and also removes what that cast brought. Both seats agree."""
+    casts = {
+        ("death_knight", "howling_blast"): "Frost Fever",
+        ("death_knight", "blood_boil"): "Blood Plague",
+        ("rogue", "venom_flask"): "Venom Flask",
+    }
     with _fixed_rolls():
         for seat in SEATS:
-            _, shaman, knight, turn = _duel(seat, "death_knight")
-            _infect(shaman, "frost_fever", duration=2, source_sid=knight.sid)
-            lines = turn("cure_toxins", "howling_blast")
-            assert _duration(shaman, "frost_fever") == ABILITIES["howling_blast"]["dot"]["duration"] - 1, lines
-            assert "Cures Frost Fever." in lines[0] and "cast Howling Blast." in lines[1], lines
+            for (opponent, spell), name in casts.items():
+                _, shaman, enemy, turn = _duel(seat, opponent)
+                lines = turn("cure_toxins", spell)
+                assert f"cast {ABILITIES[spell]['name']}." in lines[0] and lines[1].endswith(f"cast Cure Toxins. Cures {name}."), lines
+                assert not any(fx.get("type") == "dot" for fx in shaman.effects), lines
+                # It is gone before its first tick.
+                assert not any(f"from {name}." in line for line in lines), lines
 
+            # Apocalypse bursts the diseases first, so there is nothing left to cure.
             _, shaman, knight, turn = _duel(seat, "death_knight")
             _add_pet(knight, "ghoul", "ghoul")
             knight.pets["ghoul"].action_consumed = True
             _infect(shaman, "frost_fever", "blood_plague", source_sid=knight.sid)
             lines = turn("cure_toxins", "apocalypse")
-            assert "Cures Frost Fever, Blood Plague." in lines[0], lines
-            assert not any("burst" in line.lower() for line in lines), lines
+            assert "bursting the diseases" in lines[0] and lines[1].endswith("There is nothing to cure."), lines
 
-            # Hard control stops it like any other spell.
+            # Two cures in one turn both work.
+            _, first, second, turn = _duel(seat, "shaman")
+            for shaman in (first, second):
+                _infect(shaman, "frost_fever", source_sid=shaman.sid)
+            assert sum("Cures Frost Fever." in line for line in turn("cure_toxins", "cure_toxins")) == 2
+
+            # Hard control stops it like any other spell. A freeze that comes with a hit is too late.
             _, shaman, knight, turn = _duel(seat, "death_knight")
             _infect(shaman, "frost_fever", source_sid=knight.sid)
             turn("cure_toxins", "asphyxiate")
             assert _has_effect(shaman, "frost_fever") and not shaman.cooldowns.get("cure_toxins")
+            _, shaman, enemy, turn = _duel(seat, "shaman")
+            _infect(shaman, "frost_fever", source_sid=enemy.sid)
+            lines = turn("cure_toxins", "frost_shock")
+            assert not _has_effect(shaman, "frost_fever") and _has_effect(shaman, "frost_shock_freeze"), lines
+
+
+def scenario_flame_dance_stacks_and_spends_one() -> None:
+    """Up to 3 stacks. A Fire spell always gets 50%, never more, and uses one."""
+    def stacks(shaman):
+        effect = effects.get_effect(shaman, "flame_dance")
+        return effects.effect_stack_count(effect) if effect else 0
+
+    with _fixed_rolls(), _procs(0, 1.0):
+        for seat in SEATS:
+            for held in (1, 2, 3):
+                _, shaman, enemy, turn = _duel(seat)
+                effects.apply_effect_by_id(shaman, "flame_dance", overrides={"stacks": held})
+                for left in range(held - 1, -1, -1):
+                    before = enemy.res.hp
+                    lines = turn("lava_lash")
+                    assert before - enemy.res.hp == int((10 * 0.2 + 2) * 1.5) == 6, (held, left, lines)
+                    assert sum(line.count("Empowered by Flame Dance!") for line in lines) == 1, lines
+                    assert stacks(shaman) == left, (held, left)
+                before = enemy.res.hp
+                assert "Flame Dance" not in " ".join(turn("lava_lash")) and before - enemy.res.hp == 4
+
+            # Flame Shock uses a stack and grants one, also at the maximum, and the timer starts again.
+            for held, after in ((0, 1), (1, 1), (2, 2), (3, 3)):
+                _, shaman, enemy, turn = _duel(seat)
+                if held:
+                    effects.apply_effect_by_id(shaman, "flame_dance", overrides={"stacks": held, "duration": 2})
+                lines = turn("flame_shock")
+                assert 500 - enemy.res.hp == (15 if held else 10), (held, lines)
+                assert f"{participant_ref(shaman.sid)} has Flame Dance!" in lines, lines
+                assert (stacks(shaman), _duration(shaman, "flame_dance")) == (after, 4), (held, lines)
+
+            # Elemental Blast adds to a running stack. It is Nature, so it uses none.
+            for held, after in ((1, 2), (2, 3), (3, 3)):
+                _, shaman, enemy, turn = _duel(seat)
+                effects.apply_effect_by_id(shaman, "flame_dance", overrides={"stacks": held, "duration": 2})
+                turn("elemental_blast")
+                assert 500 - enemy.res.hp == 12 and (stacks(shaman), _duration(shaman, "flame_dance")) == (after, 4)
+
+    # A Fire spell that misses keeps its stack.
+    with _fixed_rolls(chance=0):
+        _, shaman, _, turn = _duel(1)
+        effects.apply_effect_by_id(shaman, "flame_dance", overrides={"stacks": 2})
+        turn("lava_lash")
+        assert stacks(shaman) == 2
+    row = next(row for row in effects.build_effect_panel_payload(shaman)["buffs_magical"] if row["name"] == "Flame Dance")
+    assert row["stacks"] == 2 and row["description"].endswith("Each spell uses 1 stack."), row
 
 
 def scenario_stolen_shaman_casts_without_their_class() -> None:
