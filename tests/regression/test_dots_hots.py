@@ -1565,7 +1565,8 @@ def scenario_dispel_damage_uses_original_caster():
             if triggered:
                 assert rolls == ["d4", "d6"]
                 assert "Unstable Affliction removed by Mass Dispel!" in lines[-2], lines
-                assert "Unstable Affliction" in lines[-1] and "Shadow damage" in lines[-1]
+                assert lines[-1].startswith(f"{participant_ref(priest.sid)} suffers "), lines
+                assert "Shadow damage from the dispelled Unstable Affliction." in lines[-1], lines
                 damage = {"normal": 12, "shield": 7, "mindgames": 0}[case]
                 assert priest.res.hp == (62 if case == "mindgames" else 50 - damage), lines
                 assert match.combat_totals[caster.sid]["damage"] == damage
@@ -1594,15 +1595,31 @@ def scenario_dispel_damage_uses_original_caster():
         assert priest.res.hp_max - priest.res.hp == 15 + 20 + 3
         assert [fx["dispellable"] for fx in priest.effects if fx["id"] == "unstable_affliction"] == [False]
 
+        # The damage follows the effect, not the dispel. Mass Dispel strips this copy
+        # from the enemy, so the enemy is hit and the Priest who cast it is not.
+        match = make_match(*("warlock", "priest")[::seat])
+        bearer, priest = _player_states(match)[::seat]
+        bearer.stats["def"] = 0
+        priest.stats["int"] = 20
+        effects.apply_effect_by_id(bearer, "unstable_affliction", overrides={
+            "source_sid": priest.sid, "category": "buff", "tick_damage": 3,
+        })
+        with patch.object(resolver, "roll", return_value=6):
+            submit_turn(match, *(_DEF_PASS, "mass_dispel")[::seat])
+        lines = _turn_lines(match, 1)
+        assert priest.res.hp == priest.res.hp_max, lines
+        assert bearer.res.hp_max - bearer.res.hp == 20, lines
+        assert lines[-1] == f"{participant_ref(bearer.sid)} suffers 20 Shadow damage from the dispelled Unstable Affliction.", lines
+
         for defender, ability in (("mage", "iceblock"), ("paladin", "divine_shield"), ("rogue", "cloak")):
             match = make_match(*("warlock", defender)[::seat])
-            caster, dispeller = _player_states(match)[::seat]
-            effects.apply_ability_dot(dispeller, ABILITIES["unstable_affliction"], tick_damage=4, source_sid=caster.sid)
+            caster, bearer = _player_states(match)[::seat]
+            effects.apply_ability_dot(bearer, ABILITIES["unstable_affliction"], tick_damage=4, source_sid=caster.sid)
             with patch.object(resolver, "roll", return_value=3) as roll:
                 submit_turn(match, *(_DEF_PASS, ability)[::seat])
             assert [call.args[0] for call in roll.call_args_list] == ["d6"], ability
-            assert not _has_effect(dispeller, "unstable_affliction")
-            assert dispeller.res.hp == dispeller.res.hp_max
+            assert not _has_effect(bearer, "unstable_affliction")
+            assert bearer.res.hp == bearer.res.hp_max
 
 
 def scenario_dot_balance_per_turn_values_and_durations() -> bool:

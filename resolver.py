@@ -1477,6 +1477,7 @@ class TurnResolutionContext:
     immediate_contexts: dict[str, dict[str, Any]] = field(default_factory=dict)
     start_of_turn_cant_act: dict[str, bool] = field(default_factory=dict)
     opening_pet_logs: list[str] = field(default_factory=list)
+    # Who lost the effect (not who dispelled it) and the removed instance.
     dispels: list[tuple[PlayerState, Dict[str, Any]]] = field(default_factory=list)
     deferred_pet_pre_action_logs: list[str] = field(default_factory=list)
     # What the log order needs to know, by the caster's SID: the own pets that a
@@ -1711,10 +1712,11 @@ def _handle_mass_dispel_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, 
     actor_to_remove = dispel_matching(ctx.actor, partial(qualifies, harmful=True))
     # Only the hostile half can miss. The self-cleanse cannot change that decision.
     enemy_to_remove = [] if ctx.hostile_miss_log else dispel_matching(ctx.target, partial(qualifies, harmful=False))
-    for effect in (*actor_to_remove, *enemy_to_remove):
-        removed_names.append(dispel_name(effect))
-        if effect.get("dispel_damage"):
-            ctx.turn_ctx.dispels.append((ctx.actor, effect))
+    for bearer, removed in ((ctx.actor, actor_to_remove), (ctx.target, enemy_to_remove)):
+        for effect in removed:
+            removed_names.append(dispel_name(effect))
+            if effect.get("dispel_damage"):
+                ctx.turn_ctx.dispels.append((bearer, effect))
 
     if removed_names:
         ctx.log_parts.append(
@@ -5809,20 +5811,20 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
     # Immunity cleanses and Mass Dispel have now committed their removals.
     # A dispel is a reaction, independent of the next scheduled DoT tick.
-    for dispeller, effect in turn_ctx.dispels:
+    for bearer, effect in turn_ctx.dispels:
         caster = match.state.get(effect.get("source_sid"))
         if caster is None:
             continue
         raw = dot_tick_damage(caster, effect["dispel_damage"], r, 1.0)
         packet = apply_damage(
-            caster, dispeller, raw, dispeller.sid, effect["name"],
+            caster, bearer, raw, bearer.sid, effect["name"],
             mindgames_flip_damage=has_effect(caster, "mindgames"),
             school=effect["school"], subschool=effect.get("subschool"),
             allow_redirect=False, resolve_player_mitigation=True,
             source_kind=DAMAGE_SOURCE_DISPEL, source_id=effect["id"],
         )
         combat_totals_entry(match.combat_totals, caster.sid)["damage"] += packet["hp_damage"]
-        line = f"{participant_ref(dispeller.sid)} suffers __DMG_0__ damage for dispelling {effect['name']}."
+        line = f"{participant_ref(bearer.sid)} suffers __DMG_0__ damage from the dispelled {effect['name']}."
         deferred_dispel_logs.append(format_damage_log(line, packet) + mindgames_flip_suffix(packet))
 
     for actor_sid, target_sid, result in ((sids[0], sids[1], result1), (sids[1], sids[0], result2)):

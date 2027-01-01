@@ -799,10 +799,11 @@ Disease and poison use `dispel_kind` for the panel and typed dispels. Damage and
 Both cleanses and Mass Dispel use `dispel_matching()` to identify the exact
 instances removed. An effect can declare `dispel_damage` with scaling and dice.
 After removals, roll once per removed instance using its original `source_sid`
-and that caster's current stat. Apply its school and subschool to the dispeller
-through `apply_damage()` with redirects off, normal mitigation, immunity,
-absorbs and the caster's Mindgames state. Credit only HP lost. Expiry, refresh
-and ordinary removal never trigger this reaction.
+and that caster's current stat. Apply its school and subschool to the champion
+who lost the effect, never to whoever dispelled it, through `apply_damage()`
+with redirects off, normal mitigation, immunity, absorbs and the caster's
+Mindgames state. Credit only HP lost. Expiry, refresh and ordinary removal
+never trigger this reaction.
 
 ## Damage-over-time data
 

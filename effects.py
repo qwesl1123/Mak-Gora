@@ -1324,7 +1324,7 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Agony": "Deals Shadow damage each turn.",
     "Corruption": "Deals Shadow damage each turn (can be dispelled).",
     "Unstable Affliction": (
-        "Deals Shadow damage each turn. Dispelling it hits the dispeller for "
+        "Deals Shadow damage each turn. When dispelled, it hits whoever had it for "
         "{dispel_damage.scaling.int:percent} of the caster's Intellect + {dispel_damage.dice.type} Shadow damage."
     ),
     "Dark Pact": "Absorb shield (can be dispelled).",

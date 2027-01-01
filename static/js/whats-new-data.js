@@ -172,7 +172,7 @@ window.WHATS_NEW = [
           "Damage bonuses now apply before each champion or pet reduces the damage.",
           "Shadow Word: Death hits back only if the champion or pet that took the hit survives after healing.",
           "Vampiric Touch costs 30 Mana and lasts 4 turns.",
-          "Dispelling Unstable Affliction hits the dispeller for 70% of the caster's Intellect plus d6 Shadow damage.",
+          "When Unstable Affliction is dispelled, it hits whoever had it for 70% of the caster's Intellect plus d6 Shadow damage.",
           "The log shows a defense before what it stops, and weapon and pet hits right under the attack that caused them.",
           "When an immunity stops an attack, the log names it.",
           "The War Council box keeps its size, and totems show what they are.",
