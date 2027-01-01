@@ -13,7 +13,7 @@ from .test_bounded_combat_log import _check_bars
 PASS = "pass_turn"
 SEATS = (1, -1)
 GUIDANCE = "ancestral_guidance"
-LONGER = "Ancestral Guidance lasts 1 turn longer."
+LONGER = "Extends Ancestral Guidance by 1 turn."
 DISEASES = ("frost_fever", "blood_plague", "virulent_plague")
 
 
@@ -179,12 +179,12 @@ def scenario_thunderstorm_spoils_hostile_casts() -> None:
                         # Hard control cast on the same turn stops the Shaman first, as it does a Druid's Typhoon.
                         assert not _has_effect(enemy, "thunderstorm") and not shaman.cooldowns.get("thunderstorm"), first
                         continue
-                    assert enemy.res.hp == 500 and "Thunder hurls the enemy back." in " ".join(first), first
+                    assert enemy.res.hp == 500 and "Knocks the enemy away." in " ".join(first), first
                     lines = first
                     for number in range(wait):
                         lines = turn(PASS, spell if number == wait - 1 else PASS)
                     spoiled = wait < 2
-                    assert any("Miss!" in line for line in lines) == spoiled, (spell, wait, lines)
+                    assert any(line.endswith("Miss because of Thunderstorm!") for line in lines) == spoiled, (spell, wait, lines)
                     harmed = shaman.res.hp < 500 or any(effects.is_harmful_effect(fx) for fx in shaman.effects)
                     assert harmed != spoiled, (spell, wait, lines)
                     assert _has_effect(enemy, "thunderstorm") == (wait == 0)
@@ -198,7 +198,7 @@ def scenario_thunderstorm_spoils_hostile_casts() -> None:
             # A dodge avoids it, and a guarding boar takes it.
             _, _, mage, turn = _duel(seat, "mage")
             lines = turn("thunderstorm", "blink")
-            assert not _has_effect(mage, "thunderstorm") and "Thunder hurls" not in " ".join(lines), lines
+            assert not _has_effect(mage, "thunderstorm") and "Knocks the enemy" not in " ".join(lines), lines
             _, _, hunter, turn = _duel(seat, "hunter")
             _guard_with_boar(hunter)
             turn("thunderstorm")
@@ -346,7 +346,7 @@ def scenario_stolen_shaman_casts_without_their_class() -> None:
             # Thunderstorm spoils the theft itself, as Typhoon does.
             _, _, knight, turn = _duel(seat, "death_knight")
             knight.res.runic_power = 50
-            assert "Miss!" in " ".join(turn("thunderstorm", "dark_simulacrum")) and not _has_effect(knight, "dark_simulacrum")
+            assert "Miss because of Thunderstorm!" in " ".join(turn("thunderstorm", "dark_simulacrum")) and not _has_effect(knight, "dark_simulacrum")
 
             for stolen in ("elemental_blast", "elemental_insight", "cure_toxins"):
                 _, shaman, knight, turn = _duel(seat, "death_knight")

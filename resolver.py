@@ -147,7 +147,7 @@ from .effects import (
     is_crowd_control_effect,
     is_harmful_effect,
     single_target_redirect_pet,
-    forced_single_target_miss_log,
+    forced_miss_reason,
     EffectBlock,
     block_from_flag,
     harmful_effect_block,
@@ -837,7 +837,11 @@ def _self_effect_cue(actor: PlayerState, effect_id: str) -> str:
 def _extend_running_effect(actor: PlayerState, entry: Mapping[str, Any], log_parts: list[str]) -> None:
     """Handle an ``extend_effect`` entry. Without a running effect it does and says nothing."""
     if extend_effect(actor, entry["effect_id"], entry["turns"]):
-        log_parts.append(entry["log"] + status_cue(actor, entry["effect_id"]))
+        turns = entry["turns"]
+        log_parts.append(
+            f"Extends {effect_name(entry['effect_id'])} by {turns} turn{'' if turns == 1 else 's'}."
+            + status_cue(actor, entry["effect_id"])
+        )
 
 
 def _apply_effect_entries_stage(
@@ -3231,20 +3235,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return
         turn_ctx.committed_action_protected_effect_ids.setdefault(target_sid, set()).add(effect_id)
 
-    def has_flag_ignoring_committed_on_hit_riders(target_sid: str, target: PlayerState | PetState, flag_name: str) -> bool:
-        if not has_flag(target, flag_name):
-            return False
-        protected_ids = turn_ctx.committed_action_protected_effect_ids.get(target_sid, set())
-        if not protected_ids:
-            return True
-        for effect in target.effects or []:
-            effect_id = effect.get("id")
-            if not effect_id or effect_id in protected_ids:
-                continue
-            if (effect.get("flags", {}) or {}).get(flag_name):
-                return True
-        return False
-
     def cant_act_reason_ignoring_committed_on_hit_riders(target_sid: str, target: PlayerState | PetState, *, ignore_reason: str | None = None) -> str | None:
         protected_ids = turn_ctx.committed_action_protected_effect_ids.get(target_sid, set())
         reason_priority = {"stunned": 0, "frozen": 1, "feared": 2, "terrified": 3}
@@ -3271,17 +3261,12 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return True
         return cant_act_reason_ignoring_committed_on_hit_riders(target_sid, target) is not None
 
-    def single_target_forced_miss_log(actor_sid: str, actor: PlayerState, ability: Dict[str, Any]) -> str | None:
-        """Why an effect on the actor, such as Earth Shock, makes this cast miss, or None."""
-        if not is_harmful_single_target_action(ability):
-            return None
-        if not has_flag_ignoring_committed_on_hit_riders(actor_sid, actor, "forced_miss_single_target"):
-            return None
-        return forced_single_target_miss_log(actor)
-
     def hostile_cast_miss_log(actor: PlayerState, ability: Dict[str, Any]) -> str | None:
-        return single_target_forced_miss_log(actor.sid, actor, ability) or (
-            "Miss!" if has_flag_ignoring_committed_on_hit_riders(actor.sid, actor, "forced_miss") else None
+        """Why an effect on the actor, such as Earth Shock or Typhoon, makes this cast miss, or None."""
+        return forced_miss_reason(
+            actor,
+            single_target=is_harmful_single_target_action(ability),
+            ignored_ids=turn_ctx.committed_action_protected_effect_ids.get(actor.sid, ()),
         )
 
     def _normalized_hunter_pet_memory_entry(memory_value: Any) -> dict[str, int]:

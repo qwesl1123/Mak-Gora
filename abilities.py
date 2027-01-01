@@ -1568,8 +1568,7 @@ ABILITIES = {
             {"id": "flame_dance", "chance": 0.3, "log": "{actor} has Flame Dance!", "separate_log": True},
         ],
         "self_effects_on_hit": [
-            {"type": "extend_effect", "effect_id": "ancestral_guidance", "turns": 1,
-             "log": "Ancestral Guidance lasts 1 turn longer."}
+            {"type": "extend_effect", "effect_id": "ancestral_guidance", "turns": 1}
         ],
     },
     "thunderstorm": {
@@ -1583,7 +1582,7 @@ ABILITIES = {
         "cooldown": 8,
         "classes": ["shaman"],
         "target_effects": [
-            {"id": "thunderstorm", "duration": 2, "log": "Thunder hurls the enemy back."}
+            {"id": "thunderstorm", "duration": 2, "log": "Knocks the enemy away."}
         ],
     },
     "elemental_insight": {
@@ -1598,8 +1597,7 @@ ABILITIES = {
         "classes": ["shaman"],
         "resource_gain": {"mp": 15},
         "self_effects": [
-            {"type": "extend_effect", "effect_id": "ancestral_guidance", "turns": 1,
-             "log": "Ancestral Guidance lasts 1 turn longer."}
+            {"type": "extend_effect", "effect_id": "ancestral_guidance", "turns": 1}
         ],
     },
     "cure_toxins": {

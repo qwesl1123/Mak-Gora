@@ -690,7 +690,7 @@ def scenario_own_pet_actions_go_before_the_enemy_attack() -> bool:
 
 def scenario_pets_obey_miss_debuffs() -> bool:
     for owner_class, template_id in (("hunter", "barrens_boar"), ("priest", "shadowfiend"), ("warlock", "imp")):
-        for debuff in ("earth_shock", "typhoon_disoriented"):
+        for debuff, name in (("earth_shock", "Earth Shock"), ("typhoon_disoriented", "Typhoon"), ("thunderstorm", "Thunderstorm")):
             match = make_match(owner_class, "warrior", seed=123)
             owner, warrior = _player_states(match)
             _add_pet(owner, "pet", template_id)
@@ -701,8 +701,7 @@ def scenario_pets_obey_miss_debuffs() -> bool:
                 hp_before = warrior.res.hp
                 submit_turn(match, _DEF_PASS, _DEF_PASS)
                 attack = next(line for line in _turn_lines(match, turn) if f"{pet.name} " in line)
-                reason = "Miss because of Earth Shock!" if debuff == "earth_shock" else "Miss!"
-                assert attack.endswith(reason) is misses, f"{template_id}/{debuff} turn {turn}: {attack}"
+                assert attack.endswith(f"Miss because of {name}!") is misses, f"{template_id}/{debuff} turn {turn}: {attack}"
                 assert (warrior.res.hp == hp_before) is misses, f"{template_id}/{debuff} turn {turn}: {attack}"
     return True
 

@@ -5,7 +5,7 @@ import re
 from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, TypedDict
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, TypedDict
 
 from .combat_log import participant_ref, status_changes
 from .models import PetState, PlayerState
@@ -2483,14 +2483,16 @@ def harmful_effect_block(
     return None
 
 
-def forced_single_target_miss_log(attacker) -> Optional[str]:
-    """Return why a hostile single-target cast or attack by ``attacker`` misses, or ``None``.
+def forced_miss_reason(attacker, *, single_target: bool, ignored_ids: Iterable[str] = ()) -> Optional[str]:
+    """Name the effect on ``attacker`` that makes this hostile cast or attack miss, or return ``None``.
 
-    The caller checks that it is one. Area attacks and everything else go through.
+    ``forced_miss_single_target`` lets area attacks through. ``ignored_ids`` are effects that
+    came too late to spoil an action that was already committed.
     """
-    for effect in attacker.effects:
-        if (effect.get("flags") or {}).get("forced_miss_single_target"):
-            return f"Miss because of {effect['name']}!"
+    for flag in ("forced_miss_single_target", "forced_miss") if single_target else ("forced_miss",):
+        for effect in attacker.effects:
+            if (effect.get("flags") or {}).get(flag) and effect.get("id") not in ignored_ids:
+                return f"Miss because of {effect['name']}!"
     return None
 
 

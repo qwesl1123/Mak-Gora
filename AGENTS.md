@@ -699,7 +699,7 @@ Current-turn application, expiry timing, cooldown ticking, and crowd-control dur
 
 Copies of a non-stacking effect run side by side, and each expires on its own. `on_reapply: "refresh"` on the template makes a new application replace the running copy instead, which absorbs always do. `persists_until_consumed` stops the duration from ticking.
 
-An entry of type `extend_effect` (`effect_id`, `turns`, `log`) makes a running effect on the caster last longer. In `self_effects` it happens on the cast, in `self_effects_on_hit` only when the hit lands. Without a running effect it does nothing and stays out of the log.
+An entry of type `extend_effect` (`effect_id`, `turns`) makes a running effect on the caster last longer. The engine words it the same for every ability, as in `Extends Ancestral Guidance by 1 turn.` In `self_effects` it happens on the cast, in `self_effects_on_hit` only when the hit lands. Without a running effect it does nothing and stays out of the log.
 
 When modifying effect duration behavior, add regression tests for:
 
@@ -890,7 +890,7 @@ An action on the caster's own pets (`summon_pet_id` or `pet_heal`) resolves befo
 
 Pets other than totems obey effects that stop or spoil an attack, such as crowd control, `forced_miss` and `forced_miss_single_target`, like champions do.
 
-The `forced_miss` flag spoils every new hostile cast by the affected combatant, including control, new DoTs, all targets of an area attack and enemy-facing utility. Self effects, existing ticks, independent pets and automatic effects continue. For immediate effects, a dodge avoids Typhoon and Thunderstorm, and hard control can prevent them. Opposing Typhoons both check the state before either lands. Predict control with the same miss check used for resolution.
+The `forced_miss` flag spoils every new hostile cast by the affected combatant, including control, new DoTs, all targets of an area attack and enemy-facing utility. Self effects, existing ticks, independent pets and automatic effects continue. For immediate effects, a dodge avoids Typhoon and Thunderstorm, and hard control can prevent them. Opposing Typhoons both check the state before either lands. Predict control with the same miss check used for resolution. `forced_miss_reason()` names the effect for champions and pets, as in `Miss because of Typhoon!`
 
 `forced_miss_single_target`, such as Earth Shock's, spoils every harmful single-target cast, crowd control and pure DoTs included, and lets area attacks through. It also counts in same-turn control prediction, and its miss names the effect.
 

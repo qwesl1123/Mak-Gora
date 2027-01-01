@@ -235,7 +235,7 @@ def _check_ability(path, data):
             if field in ("self_effects", "self_effects_on_hit") and entry.get("type") == "extend_effect":
                 _ref(f"{sub}.effect_id", entry.get("effect_id"), EFFECT_TEMPLATES)
                 _integer(f"{sub}.turns", entry.get("turns"), 1)
-                assert entry.get("log"), f"{sub}.log: missing"
+                assert "log" not in entry, f"{sub}.log: the engine words it"
                 continue
             if field == "self_effects" and "random" in entry:
                 assert entry.get("type") == "dispel" and entry.get("nothing_log"), f"{sub}: incomplete cure"

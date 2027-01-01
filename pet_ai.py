@@ -19,7 +19,7 @@ from .effects import (
     apply_effect_by_id,
     build_effect,
     effect_template,
-    forced_single_target_miss_log,
+    forced_miss_reason,
     has_effect,
     remove_effect,
     single_target_redirect_pet,
@@ -160,9 +160,9 @@ def _resolve_pet_targeting_and_hit(
         match.log.append(_pet_log(owner_sid, pet, action_text, "Target evades the attack — Miss!"))
         return False
     # Every pet attack is a hostile single-target one.
-    forced_miss_log = forced_single_target_miss_log(pet) or ("Miss!" if has_flag(pet, "forced_miss") else None)
-    if forced_miss_log:
-        match.log.append(_pet_log(owner_sid, pet, action_text, forced_miss_log))
+    forced_miss = forced_miss_reason(pet, single_target=True)
+    if forced_miss:
+        match.log.append(_pet_log(owner_sid, pet, action_text, forced_miss))
         return False
     accuracy = hit_chance(modify_stat(pet, "acc", _pet_stat(pet, "acc", 95)), modify_stat(enemy, "eva", enemy.stats.get("eva", 0)))
     if rng.randint(1, 100) > accuracy:
