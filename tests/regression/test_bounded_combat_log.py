@@ -463,7 +463,7 @@ def scenario_earth_shock_spoils_only_single_target_casts() -> bool:
     # The stun cast on the same turn as Earth Shock is already committed.
     for match, actions, knight, shaman in _both_player_orders(("death_knight", "runic_strike"), ("shaman", "earth_shock")):
         knight.stats["acc"] = shaman.stats["acc"] = 999
-        knight.res.runic_power = 20
+        knight.res.runic_power = 15
         submit_turn(match, *actions)
         assert shaman.res.hp < shaman.res.hp_max and effects.has_effect(knight, "earth_shock")
     return True

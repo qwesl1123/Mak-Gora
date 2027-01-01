@@ -72,7 +72,7 @@ window.WHATS_NEW = [
           {
             name: "Strikes",
             abilities: [
-              { name: "Runic Strike", cost: "20", wait: 0, text: "A heavy weapon strike, every turn if you can pay for it." },
+              { name: "Runic Strike", cost: "15", wait: 0, text: "A heavy weapon strike, every turn if you can pay for it." },
               { name: "Death Coil", cost: "10", wait: 0, text: "The same idea with Shadow magic, for enemies in heavy armor." },
               { name: "Death Strike", cost: "5", wait: 4, text: "Heals you for 60% of the HP you lost in the last 2 turns. The current turn doesn't count." },
             ],
@@ -82,7 +82,7 @@ window.WHATS_NEW = [
             abilities: [
               { name: "Raise Dead", cost: "Free", wait: 10, text: "A Ghoul that fights until it dies. It can infect with Virulent Plague." },
               { name: "Dark Transformation", cost: "10", wait: 15, text: "Your Ghoul becomes a Monstrosity for 4 turns." },
-              { name: "Empower Rune Weapon", cost: "Free", wait: 15, text: "20 Runic Power, and your pets use their special this turn." },
+              { name: "Empower Rune Weapon", cost: "Free", wait: 15, text: "30 Runic Power, and your pets use their special this turn." },
               { name: "Sacrificial Pact", cost: "Free", wait: 15, text: "Gives up your Ghoul or Monstrosity to hit every enemy, then heals you and gives Runic Power for the HP it had left." },
               { name: "Summon Gargoyle", cost: "60", wait: 40, text: "Nature damage from the sky for 4 turns." },
             ],
@@ -175,8 +175,9 @@ window.WHATS_NEW = [
           "When Unstable Affliction is dispelled, it hits whoever had it for 70% of the caster's Intellect plus d6 Shadow damage.",
           "Corruption now lasts 7 turns instead of 8.",
           "Unstable Affliction now lasts 8 turns instead of 10.",
-          "Runic Strike now costs 20 Runic Power instead of 15 and deals 1.3 x Attack plus d6, up from 0.8 x Attack.",
+          "Runic Strike now deals 1.3 x Attack plus d6, up from 0.8 x Attack.",
           "Death Coil now costs 10 Runic Power instead of 15 and deals 0.9 x Attack plus d4, up from 0.7 x Attack.",
+          "Empower Rune Weapon now gives 30 Runic Power instead of 20.",
           "The log shows a defense before what it stops, and weapon and pet hits right under the attack that caused them.",
           "When an immunity stops an attack, the log names it.",
           "The War Council box keeps its size, and totems show what they are.",

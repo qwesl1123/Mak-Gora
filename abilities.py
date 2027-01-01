@@ -1691,7 +1691,7 @@ ABILITIES = {
     "runic_strike": {
         "name": "Runic Strike",
         "display_color": "#C41E3A",
-        "cost": {"runic_power": 20},
+        "cost": {"runic_power": 15},
         "dice": {"type": "d6", "power_on": "roll"},
         "scaling": {"atk": 1.3},
         "damage_type": "physical",
@@ -1869,7 +1869,7 @@ ABILITIES = {
         "tags": ["buff"],
         "cooldown": 15,
         "classes": ["death_knight"],
-        "resource_gain": {"runic_power": 20},
+        "resource_gain": {"runic_power": 30},
         "pet_command": "special",
     },
 }

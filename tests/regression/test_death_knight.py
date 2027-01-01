@@ -33,7 +33,7 @@ DISEASES = ("frost_fever", "blood_plague")
 TABLE = {
     "howling_blast": (0, 3, "magical", "frost", 0.5, "d4"),
     "blood_boil": (0, 5, "magical", "shadow", 0.4, "d4"),
-    "runic_strike": (20, 0, "physical", None, 1.3, "d6"),
+    "runic_strike": (15, 0, "physical", None, 1.3, "d6"),
     "asphyxiate": (0, 10, "magical", "shadow", None, None),
     "icebound_fortitude": (0, 18, None, None, None, None),
     "raise_dead": (0, 10, None, None, None, None),
@@ -153,7 +153,7 @@ def scenario_death_knight_ability_table() -> None:
                     assert f"Deals {expected} {(subschool or school).title()} damage." in lines[0], lines
                     ticks = {"howling_blast": 3, "blood_boil": 4}.get(ability_id, 0)
                     assert hp - enemy.res.hp == expected + ticks, (ability_id, lines)
-                gain = {"howling_blast": 15, "blood_boil": 6, "apocalypse": 5, "empower_rune_weapon": 20}.get(ability_id, 0)
+                gain = {"howling_blast": 15, "blood_boil": 6, "apocalypse": 5, "empower_rune_weapon": 30}.get(ability_id, 0)
                 assert knight.res.runic_power == gain, (ability_id, knight.res.runic_power)
 
                 # The cooldown counts the way every other class's does.
@@ -690,8 +690,8 @@ def scenario_empower_rune_weapon_forces_every_pet() -> None:
                     _add_pet(knight, pet, pet)
                 assert resolver.action_submission_error(knight, enemy, empower) is None
                 lines = turn(empower)
-                assert lines[0] == f"{me} {cast} Generates 20 runic power." and knight.res.runic_power == 27, lines
-                assert [res["runic_power"] for _, res, _ in _bar_cues(match, knight.sid, "you")] == [27]
+                assert lines[0] == f"{me} {cast} Generates 30 runic power." and knight.res.runic_power == 37, lines
+                assert [res["runic_power"] for _, res, _ in _bar_cues(match, knight.sid, "you")] == [37]
                 assert ("uses " in "".join(lines[1:])) == bool(special), lines
                 assert special is None or sum(special in line for line in lines) == 1, lines
                 assert "gargoyle" not in pets or any("casts Gargoyle Strike" in line for line in lines), lines
@@ -700,7 +700,7 @@ def scenario_empower_rune_weapon_forces_every_pet() -> None:
                 assert not any("Virulent Slash" in line or "Monstrous Blow" in line for line in turn(PASS))
 
             # The gain stops at the maximum, and Challenger's Chestplate raises it.
-            for power, items, after in ((90, None, 100), (100, None, 100), (0, {"armor": "challengers_chestplate"}, 26)):
+            for power, items, after in ((90, None, 100), (100, None, 100), (0, {"armor": "challengers_chestplate"}, 39)):
                 _, knight, enemy, turn = _duel(seat, items=items, power=power)
                 line = turn(empower)[0]
                 gained = after - power
@@ -718,7 +718,7 @@ def scenario_empower_rune_weapon_forces_every_pet() -> None:
             _add_pet(knight, "ghoul", "ghoul")
             effects.apply_effect_by_id(knight.pets["ghoul"], "stunned", overrides={"duration": 1})
             assert any("Ghoul is stunned and cannot act." in line for line in turn(empower))
-            assert knight.res.runic_power == 20 and not enemy.effects
+            assert knight.res.runic_power == 30 and not enemy.effects
 
             # A companion stolen from a Hunter obeys as well, next to the Ghoul.
             for call, name, special in (
@@ -755,7 +755,7 @@ def scenario_empower_rune_weapon_forces_every_pet() -> None:
             _add_pet(knight, "ghoul", "ghoul")
             turn(steal, empower)
             assert knight.res.runic_power == 0
-            assert any("Ghoul uses Virulent Slash" in line for line in turn(steal)) and knight.res.runic_power == 20
+            assert any("Ghoul uses Virulent Slash" in line for line in turn(steal)) and knight.res.runic_power == 30
             assert not knight.cooldowns.get(empower)
 
 
@@ -1493,10 +1493,10 @@ def scenario_death_knight_items_and_double_ko() -> None:
             _, knight, enemy, turn = _duel(seat, items={"armor": "challengers_chestplate"}, power=60)
             assert effects.challenger_resource_stance_mode(knight) == "might"
             turn("runic_strike")
-            assert knight.res.runic_power == 60 - 24
+            assert knight.res.runic_power == 60 - 18
             assert effects.challenger_resource_stance_mode(knight) == "wrath"
             turn("howling_blast")
-            assert knight.res.runic_power == 36 + 19
+            assert knight.res.runic_power == 42 + 19
             # Rage Crystal adds no Runic Power, and there is no Rage to gain.
             _, knight, enemy, turn = _duel(seat, "warrior", items={"trinket": "rage_crystal"}, power=0)
             turn("howling_blast", "overpower")
