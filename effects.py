@@ -255,6 +255,7 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "unstable_affliction": {
         "type": "dot",
         "name": "Unstable Affliction",
+        "dispel_damage": {"scaling": {"int": 0.7}, "dice": {"type": "d6", "power_on": "roll"}},
         "duration": 10,
         "category": "dot",
         "school": "magical",
@@ -614,7 +615,7 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "vampiric_touch": {
         "type": "dot",
         "name": "Vampiric Touch",
-        "duration": 6,
+        "duration": 4,
         "category": "dot",
         "school": "magical",
         "subschool": "shadow",
@@ -1322,7 +1323,10 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Regrowth": "Healing over time (can be dispelled).",
     "Agony": "Deals Shadow damage each turn.",
     "Corruption": "Deals Shadow damage each turn (can be dispelled).",
-    "Unstable Affliction": "Deals Shadow damage each turn (can be dispelled).",
+    "Unstable Affliction": (
+        "Deals Shadow damage each turn. Dispelling it hits the dispeller for "
+        "{dispel_damage.scaling.int:percent} of the caster's Intellect + {dispel_damage.dice.type} Shadow damage."
+    ),
     "Dark Pact": "Absorb shield (can be dispelled).",
     "Unending Resolve": "Immune to all damage (can be dispelled).",
     "Fear": "Feared and cannot act. Breaks on damage.",
@@ -1342,7 +1346,7 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Ancestral Guidance Shield": "Absorb shield (can be dispelled).",
     "Astral Shield": "Absorb shield (can be dispelled).",
     "Capacitor Totem Discharge": "Stunned and cannot act.",
-    "Vampiric Touch": "Deals Shadow damage each turn.",
+    "Vampiric Touch": "Deals Shadow damage each turn and heals the caster for {lifesteal_pct:percent} of damage dealt.",
     "Devouring Plague": "Deals Shadow damage each turn.",
     "Shadowy Insight": "Able to cast Devouring Plague (if not on cooldown).",
     "Pain Suppression": "Reduces all incoming damage by 40%.",
@@ -1391,15 +1395,19 @@ _ITEM_PASSIVE_PANEL_ROWS: Dict[str, tuple[Dict[str, str], ...]] = {
 def _fill_panel_text(text: str, data: Mapping[str, Any]) -> str:
     """Fill each ``{field}`` from the item or effect data that combat reads.
 
-    A multiplier is shown as its distance from 1 in percent.
+    A multiplier shows its distance from 1. Use :percent for a direct share.
     """
     def shown(field: re.Match) -> str:
-        value = data[field[1]]
+        value = data
+        for key in field[1].split("."):
+            value = value[key]
+        if field[2]:
+            return f"{round(value * 100, 1):g}%"
         if isinstance(value, str):
             return {"mp": "mana", "runic_power": "runic power"}.get(value, value)
         return f"{round(abs(value - 1) * 100, 1):g}"
 
-    return re.sub(r"\{(\w+)\}", shown, text)
+    return re.sub(r"\{([\w.]+)(:percent)?\}", shown, text)
 
 
 def _item_passive_panel_rows(effect: Dict[str, Any], owner: PlayerState) -> list[Dict[str, Any]]:
@@ -1993,11 +2001,7 @@ def tick_player_effects(ps: PlayerState) -> None:
             effect["duration"] = next_duration
         elif effect.get("id"):
             expired.append(effect)
-    for effect in expired:
-        ps.effects = [other for other in ps.effects if other is not effect]
-        if not has_effect(ps, effect["id"]):
-            # The last copy takes its absorb layer with it.
-            remove_effect(ps, effect["id"])
+    _remove_instances(ps, expired)
 
 
 def build_effect(effect_id: str, overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -2269,6 +2273,14 @@ def remove_effect(target, effect_id: str) -> None:
     target_res = getattr(target, "res", None)
     if target_res and effect_id in target_res.absorbs:
         del target.res.absorbs[effect_id]
+
+
+def _remove_instances(target, instances: list[Dict[str, Any]]) -> None:
+    """Only the last copy takes its absorb layer with it."""
+    for effect in instances:
+        target.effects = [other for other in target.effects if other is not effect]
+        if not has_effect(target, effect["id"]):
+            remove_effect(target, effect["id"])
 
 
 def remove_stealth(target) -> None:
@@ -2619,23 +2631,25 @@ def apply_burn(
     )
 
 
+def dispel_matching(target, matches: Callable[[Dict[str, Any]], bool]) -> list[Dict[str, Any]]:
+    """Return the actual removed instances, including their original casters."""
+    removed = [fx for fx in target.effects if fx.get("id") and matches(fx)]
+    _remove_instances(target, removed)
+    return removed
+
+
 def dispel_effects(ps: PlayerState, *, category: Optional[str] = None, school: Optional[str] = None,
-                  also_dispel_kind: Optional[str] = None) -> int:
-    to_remove: List[str] = []
-    for effect in ps.effects:
-        effect_category = effect.get("category")
-        effect_school = effect.get("school")
-        matches_category = category is None or effect_category == category
-        matches_school = school is None or effect_school == school
-        is_dispellable = bool(effect.get("dispellable", False))
+                  also_dispel_kind: Optional[str] = None, removed: list | None = None) -> int:
+    def matches(effect):
+        matches_category = category is None or effect.get("category") == category
+        matches_school = school is None or effect.get("school") == school
         matches_kind = also_dispel_kind is not None and effect.get("dispel_kind") == also_dispel_kind
-        if (matches_category or matches_kind) and matches_school and is_dispellable:
-            effect_id = effect.get("id")
-            if effect_id:
-                to_remove.append(effect_id)
-    for effect_id in to_remove:
-        remove_effect(ps, effect_id)
-    return len(to_remove)
+        return (matches_category or matches_kind) and matches_school and effect.get("dispellable", False)
+
+    cleared = dispel_matching(ps, matches)
+    if removed is not None:
+        removed.extend(cleared)
+    return len(cleared)
 
 
 def remove_crowd_control(target, reason: Optional[str] = None) -> List[Dict[str, Any]]:

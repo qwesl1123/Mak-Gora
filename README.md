@@ -60,12 +60,13 @@ python -m pip check
 ```
 
 For development and testing, install the development manifest in a fresh
-environment. It includes the runtime manifest. The current tests need only
-those packages and the Python standard library.
+environment. It includes the runtime manifest and Playwright. The frontend
+check also needs Node on PATH and Playwright's Chromium browser.
 
 ```sh
 python -m pip install -r requirements-dev.txt
 python -m pip check
+python -m playwright install chromium
 ```
 
 You can [run validation](#validating-changes) directly in the flat checkout.
@@ -262,9 +263,11 @@ High-frequency client events use per-SID token buckets:
 | `duel_action` | 10 events / 10 seconds | 8 |
 | `duel_chat` | 8 events / 10 seconds | 5 |
 | `duel_log_sync_request` | 3 events / 10 seconds | 2 |
+| `duel_snapshot_request` | 3 events / 10 seconds | 2 |
 
-The recovery burst allows a second request if another turn arrives during
-recovery. Its lower sustained rate limits repeated full-history responses.
+Snapshot and log recovery have separate buckets using the same `LOG_SYNC`
+settings. A connected player who misses a turn update can request a private
+snapshot without repeating their action.
 Use `MAKGORA_<QUEUE|PREP|LOCK|ACTION|CHAT|LOG_SYNC>_RATE_EVENTS`,
 `MAKGORA_<QUEUE|PREP|LOCK|ACTION|CHAT|LOG_SYNC>_RATE_WINDOW_SECONDS`, and
 `MAKGORA_<QUEUE|PREP|LOCK|ACTION|CHAT|LOG_SYNC>_RATE_BURST` to override a category.
@@ -290,13 +293,19 @@ supported.
 
 ### Validating Changes
 
-With the development environment active, run both commands from the checkout
-root, even if the first fails.
+With the development environment active, run all three commands from the checkout
+root, even if one fails.
 
 ```bash
 python tests/run_all_tests.py
 python tests/test_app_config.py
+python tests/run_duel_smoke.py
 ```
+
+The frontend check validates shipped JavaScript and plays two turns on a
+temporary loopback server. It downloads the Socket.IO client used by the page
+and verifies its SHA-256 digest. For offline runs set `MAKGORA_TEST_SOCKET_CLIENT`
+to a local copy of [the same client](https://cdn.socket.io/4.6.1/socket.io.min.js).
 
 The aggregate runner executes each standard suite once in its own subprocess,
 continues after failures and exits successfully only if all five pass. The
@@ -322,15 +331,16 @@ listening server or database are needed.
 once the workflow is on the default branch. Inspect the logs there or in the
 pull request's **Checks** tab.
 
-Require both status checks in the branch protection rule or ruleset for `main`.
+Require all three status checks in the branch protection rule or ruleset for `main`.
 
 | Check | Command |
 | --- | --- |
 | Engine and validation suites | `python tests/run_all_tests.py` |
 | Application configuration | `python tests/test_app_config.py` |
+| Frontend syntax and duel smoke | `python tests/run_duel_smoke.py` |
 
 Each job installs the development manifest and runs `python -m pip check`.
-A failure in one job leaves the other running and fails the workflow.
+A failure in one job leaves the others running and fails the workflow.
 
 ### Maintaining dependencies
 
@@ -340,7 +350,7 @@ and Eventlet's DNS and greenlet dependencies reproducible. Add any future
 test-only pins to `requirements-dev.txt`. For a targeted update, resolve the
 affected packages in a clean environment, review the version changes with
 `python -m pip freeze`, then reinstall from the updated manifests in a fresh
-environment. Run `python -m pip check` and both validation commands before
+environment. Run `python -m pip check` and all three validation commands before
 merging. Avoid unrelated upgrades.
 
 ## Have Fun

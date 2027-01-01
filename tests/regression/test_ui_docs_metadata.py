@@ -303,6 +303,19 @@ def scenario_ability_button_kinds() -> bool:
 
 
 def scenario_ability_button_availability() -> bool:
+    fury = "fury_of_azzinoth"
+    for class_id in CLASSES:
+        match = make_match(class_id, class_id, {"weapon": "twin_blades_azzinoth"})
+        equipped, bare = (match.state[sid] for sid in match.players)
+        def buttons(player):
+            return SOCKETS.snapshot_for(match, player.sid)["ability_buttons"]
+        assert fury not in buttons(bare) and resolver.action_submission_error(bare, equipped, fury)
+        assert buttons(equipped)[fury] == {"usable": True}
+        assert resolver.action_submission_error(equipped, bare, fury) is None
+        equipped.cooldowns[fury] = [2]
+        assert buttons(equipped)[fury] == {"usable": False}
+        assert "cooldown" in resolver.action_submission_error(equipped, bare, fury)
+
     for champion, ability, threshold in (("warrior", "execute", 20), ("priest", "death", 20), ("shaman", "astral_shift", 50)):
         match = make_match(champion, "mage")
         sid, other = match.players
@@ -1023,7 +1036,9 @@ def scenario_codex_ability_cards_match_the_data() -> bool:
                 assert damage_type[1].lower() == real_type, f"{ability_id}: the card shows {damage_type[1]}, combat uses {real_type}"
 
             multipliers = {float(value) for value in re.findall(r"\((\d+(?:\.\d+)?)x\)|x (\d+(?:\.\d+)?)", text) for value in value if value}
-            for formula in filter(None, (ability, ability.get("dot"))):
+            dot = ability.get("dot") or {}
+            retaliation = effects.effect_template(dot["id"]).get("dispel_damage") if dot else None
+            for formula in filter(None, (ability, dot, retaliation)):
                 dice = (formula.get("dice") or {}).get("type")
                 assert not dice or re.search(rf"\b{dice}\b", text), f"{ability_id}: combat rolls {dice}, which its card does not show"
                 for value in (formula.get("scaling") or {}).values():

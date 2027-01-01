@@ -1503,12 +1503,114 @@ def scenario_agony_immune_ticks_have_no_damage_reactions() -> bool:
     return True
 
 
+def scenario_vampiric_touch_cost_and_expiry():
+    for seat in (1, -1):
+        match = make_match(*("priest", "warrior")[::seat])
+        priest, target = _player_states(match)[::seat]
+        priest.res.hp = 40
+        priest.res.mp = 29
+        assert "Not enough Mana" in resolver.action_submission_error(priest, target, "vampiric_touch")
+        priest.res.mp = 30
+        assert resolver.action_submission_error(priest, target, "vampiric_touch") is None
+        target.stats["def"] = 0
+        for turn in range(1, 6):
+            cast = "vampiric_touch" if turn == 1 else _DEF_PASS
+            with patch.object(resolver, "roll", return_value=2):
+                submit_turn(match, *(cast, _DEF_PASS)[::seat])
+            if turn == 1:
+                # The cue shows the exact spend before ordinary end-of-turn regen.
+                snap = SOCKETS.snapshot_for(match, priest.sid)
+                row, = snap["enemy_effect_panel"]["debuffs_magical"]
+                assert row["duration"] == 3 and "40%" in row["description"]
+                assert any(cue["side"] == "you" and cue["res"]["mp"] == 0
+                           for row in snap["log_resources"].values() for cue in row)
+            assert _has_effect(target, "vampiric_touch") == (turn < 4)
+            assert target.res.hp_max - target.res.hp == 5 * min(turn, 4)
+            assert priest.res.hp == 40 + 2 * min(turn, 4)
+
+
+def scenario_dispel_damage_uses_original_caster():
+    for seat in (1, -1):
+        for case in ("normal", "shield", "mindgames", "denied", "unrelated", "expiry"):
+            match = make_match(*("warlock", "priest")[::seat])
+            caster, priest = _player_states(match)[::seat]
+            caster.stats["int"], priest.stats["int"] = 17, 60
+            # 17 * 0.7 + 5 -> 16, then 12 after 10 Shadow resistance.
+            priest.stats.update({"def": 0, "shadow_resist": 10})
+            priest.res.hp = 50
+            if case == "shield":
+                effects.add_absorb(priest, 5, source_name="Test shield")
+            if case == "mindgames":
+                effects.apply_effect_by_id(caster, "mindgames", overrides={"source_sid": priest.sid})
+            if case == "denied":
+                effects.apply_effect_by_id(priest, "stunned")
+            if case == "expiry":
+                effects.apply_ability_dot(priest, ABILITIES["unstable_affliction"], tick_damage=5, source_sid=caster.sid)
+                effects.get_effect(priest, "unstable_affliction")["duration"] = 1
+                actions = (_DEF_PASS, _DEF_PASS)
+            else:
+                actions = ("corruption" if case == "unrelated" else "unstable_affliction", "mass_dispel")
+            rolls = []
+
+            def roll(die, _rng):
+                rolls.append(die)
+                return 5 if die == "d6" else 2
+
+            with patch.object(resolver, "roll", roll):
+                submit_turn(match, *actions[::seat])
+            lines = _turn_lines(match, 1)
+            triggered = case in ("normal", "shield", "mindgames")
+            assert rolls.count("d6") == int(triggered), (case, rolls, lines)
+            assert _has_effect(priest, "unstable_affliction") == (case == "denied")
+            if triggered:
+                assert rolls == ["d4", "d6"]
+                assert "Unstable Affliction removed by Mass Dispel!" in lines[-2], lines
+                assert "Unstable Affliction" in lines[-1] and "Shadow damage" in lines[-1]
+                damage = {"normal": 12, "shield": 7, "mindgames": 0}[case]
+                assert priest.res.hp == (62 if case == "mindgames" else 50 - damage), lines
+                assert match.combat_totals[caster.sid]["damage"] == damage
+                assert effects.absorb_total(priest) == 0
+            elif case == "expiry":
+                assert priest.res.hp == 46, lines
+            elif case == "unrelated":
+                assert priest.res.hp == 50 and not _has_effect(priest, "corruption")
+            elif case == "denied":
+                row, = effects.build_effect_panel_payload(priest)["debuffs_magical"]
+                assert "70% of the caster's Intellect + d6" in row["description"]
+
+        # Multiple instances are distinct even when their IDs match. An
+        # ineligible copy stays and ticks, and no dispel ever rolls for it.
+        match = make_match(*("warlock", "priest")[::seat])
+        caster, priest = _player_states(match)[::seat]
+        priest.stats["def"] = 0
+        for allowed in (True, False, True):
+            effects.apply_effect_by_id(priest, "unstable_affliction", overrides={
+                "source_sid": caster.sid, "dispellable": allowed, "tick_damage": 3,
+            })
+        caster.stats["int"] = 20
+        with patch.object(resolver, "roll", side_effect=[1, 6]) as roll:
+            submit_turn(match, *(_DEF_PASS, "mass_dispel")[::seat])
+        assert [call.args[0] for call in roll.call_args_list] == ["d6", "d6"]
+        assert priest.res.hp_max - priest.res.hp == 15 + 20 + 3
+        assert [fx["dispellable"] for fx in priest.effects if fx["id"] == "unstable_affliction"] == [False]
+
+        for defender, ability in (("mage", "iceblock"), ("paladin", "divine_shield"), ("rogue", "cloak")):
+            match = make_match(*("warlock", defender)[::seat])
+            caster, dispeller = _player_states(match)[::seat]
+            effects.apply_ability_dot(dispeller, ABILITIES["unstable_affliction"], tick_damage=4, source_sid=caster.sid)
+            with patch.object(resolver, "roll", return_value=3) as roll:
+                submit_turn(match, *(_DEF_PASS, ability)[::seat])
+            assert [call.args[0] for call in roll.call_args_list] == ["d6"], ability
+            assert not _has_effect(dispeller, "unstable_affliction")
+            assert dispeller.res.hp == dispeller.res.hp_max
+
+
 def scenario_dot_balance_per_turn_values_and_durations() -> bool:
     checks = [
-        ("priest", "vampiric_touch", "vampiric_touch", 0.3, 6, 6),
+        ("priest", "vampiric_touch", "vampiric_touch", 0.3, 6, 4),
         ("priest", "devouring_plague", "devouring_plague", 0.4, 4, 7),
         ("warlock", "corruption", "corruption", 0.2, 4, 8),
-        ("warlock", "unstable_affliction", "unstable_affliction", 0.3, 6, 10),
+        ("warlock", "unstable_affliction", "unstable_affliction", 0.3, 4, 10),
     ]
     for caster_class, ability_id, effect_id, scale, die_max, expected_duration in checks:
         match = make_match(caster_class, "warrior", seed=6101)

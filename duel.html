@@ -1307,7 +1307,7 @@
       }
 
       .log-ability-azzinoth {
-        color: #1EFF00;
+        color: var(--item-green);
         font-weight: 700;
       }
 
@@ -2522,7 +2522,7 @@
             <p><span class="stat">Command: <span class="kbd">/item weapon twin_blades_azzinoth</span></span></p>
             <p><span class="stat">+7 Physical Attack</span></p>
             <p><span class="stat">Passive: Each landed single-target Physical hit has a 30% chance to strike again for 40% of the hit as Physical damage, even if a shield absorbs the entire hit.</span></p>
-            <p><span class="stat">Active: <span class="kbd">fury_of_azzinoth</span> — 4 strikes (Attack x0.2 + d6 Physical damage each), heal for total damage dealt.</span></p>
+            <p><span class="stat">Active: <span class="kbd">fury_of_azzinoth</span> — Fury of Azzinoth is free with a 25-turn cooldown. Strike 4 times (Attack x0.2 + d6 Physical damage each) and heal for total damage dealt.</span></p>
           </div>
 
           <div class="doc-item">
@@ -3044,7 +3044,7 @@
             <h4>Unstable Affliction</h4>
             <p><span class="stat">Cost: 20 Mana</span> | <span class="stat">Cooldown: 10</span></p>
             <p><span class="stat">Command: <span class="kbd">unstable_affliction</span></span></p>
-            <p>Magical DoT over 10 turns. Deals [Intellect (0.3x) + d4] Shadow damage per turn and refreshes (no stacking).</p>
+            <p>Deals [Intellect (0.3x) + d4] Shadow damage each turn for 10 turns. Recasting refreshes the effect. Dispelling it hits the dispeller for [Intellect (0.7x) + d6] Shadow damage using the original caster's Intellect. Expiration causes no extra damage.</p>
           </div>
           <div class="doc-item">
             <h4>Drain Life</h4>
@@ -3189,9 +3189,9 @@
           </div>
           <div class="doc-item">
             <h4>Vampiric Touch</h4>
-            <p><span class="stat">Cost: 12 Mana</span> | <span class="stat">Cooldown: 8</span></p>
+            <p><span class="stat">Cost: 30 Mana</span> | <span class="stat">Cooldown: 8</span></p>
             <p><span class="stat">Command: <span class="kbd">vampiric_touch</span></span></p>
-            <p>Applies a 6-turn magical DoT for [Intellect (0.3x) + d6] Shadow damage per turn. Priest heals for 40% of tick damage dealt.</p>
+            <p>Deals [Intellect (0.3x) + d6] Shadow damage each turn for 4 turns. You heal for 40% of the damage each tick deals.</p>
           </div>
           <div class="doc-item">
             <h4>Devouring Plague</h4>
@@ -3239,7 +3239,7 @@
             <h4>Shadow Word: Death</h4>
             <p><span class="stat">Cost: 5 Mana</span> | <span class="stat">Cooldown: 5</span></p>
             <p><span class="stat">Command: <span class="kbd">death</span></span></p>
-            <p>Deals [Intellect (0.4x) + d6] Shadow damage. If target HP is below 20%, damage is doubled. If the target survives, you take the HP damage dealt as Shadow backlash damage.</p>
+            <p>Deals [Intellect (0.4x) + d6] Shadow damage, doubled if the enemy champion started the turn below 20% HP. You take the HP damage dealt as Shadow backlash only if the champion or pet that took the hit survives. A fatal hit on a guarding Boar causes no backlash.</p>
           </div>
           <div class="doc-item">
             <h4>Shadowfiend</h4>
@@ -3530,11 +3530,11 @@
 
         <h3>Combat Mechanics</h3>
         <div class="doc-content">
-          <p><strong>Damage Types:</strong> Physical damage is reduced by DEF + Armor. Magical damage (Holy, Fire, Nature, Frost, Shadow or Arcane) is normally reduced by DEF + Magic Resist + the matching school resistance.</p>
+          <p><strong>Damage Types:</strong> Damage bonuses apply before the defenses of each champion or pet hit. Physical damage is reduced by DEF + Armor. Magical damage (Holy, Fire, Nature, Frost, Shadow or Arcane) is normally reduced by DEF + Magic Resist + the matching school resistance.</p>
           
           <p><strong>Critical Hits:</strong> Each class has a crit chance. Critical hits deal 150% damage, and critical heals restore 150% HP using the healer's own crit chance. Heals over time, heals to full or for a share of max HP, and heals based on damage dealt can't crit.</p>
           
-          <p><strong>Accuracy & Evasion:</strong> Attacks can miss based on attacker's Accuracy vs defender's Evasion. The <span class="stat">Evasion</span> cooldown specifically forces misses only against single-target physical damage abilities.</p>
+          <p><strong>Accuracy & Evasion:</strong> For champions and pets, the chance to hit is the attacker's Accuracy minus the defender's Evasion, limited to between 15% and 95%. For example, a Warrior with 90% Accuracy has an 86% chance to hit a Rogue with 4% Evasion. The <span class="stat">Evasion</span> cooldown dodges single-target physical attacks. Area attacks skip the accuracy roll. Earth Shock spoils only single-target casts, Typhoon can spoil the whole area attack, and Blink protects the champion while pets can still be hit.</p>
           
           <p><strong>Damage over Time (DoT):</strong> DoTs are typed by school. Every tick deals at least 1 damage, unless the target is immune. Burn is a magical, dispellable DoT that deals Fire damage at the end of each turn and refreshes instead of stacking. Physical bleeds are not removed by magical dispels. Diseases and poisons deal magical damage but are types of their own: Ice Block, Cloak of Shadows and Divine Shield remove them, Mass Dispel does not.</p>
           
@@ -4890,12 +4890,34 @@
         lockBtn.disabled = true;
         duelInput?.reset();
         clearTimeout(logSync?.timer);
+        clearTimeout(logSync?.snapshotTimer);
         lastLogLength = 0;
         logSync = matchId ? {
           matchId, latest: 0, after: null, timer: null, attempts: 0,
-          ended: false, bannerShown: false,
+          ended: false, bannerShown: false, committed: 0,
         } : null;
       }
+
+      // A slow opponent needs no polling. Only a committed turn ahead of our
+      // snapshot starts recovery, through the normal viewer and playback path.
+      socket.on("duel_turn_committed", notice => {
+        const sync = logSync;
+        if (!sync || notice?.match_id !== sync.matchId || sync.phase !== "combat" ||
+            !Number.isSafeInteger(notice.turn) || notice.turn <= Math.max(sync.committed, currentTurn)) return;
+        sync.committed = notice.turn;
+        clearTimeout(sync.snapshotTimer);
+        let attempts = 0;
+        function requestSnapshot() {
+          if (sync !== logSync || sync.committed !== notice.turn || currentTurn >= notice.turn) return;
+          if (++attempts > LOG_SYNC_ATTEMPTS) {
+            appendLine("Could not restore the latest turn.", "logLineSystem");
+            return;
+          }
+          sync.snapshotTimer = setTimeout(requestSnapshot, LOG_SYNC_TIMEOUT_MS);
+          socket.emit("duel_snapshot_request", { match_id: sync.matchId, turn: currentTurn });
+        }
+        requestSnapshot();
+      });
 
       function continueLogSync(batch = null) {
         const sync = logSync;
@@ -5015,7 +5037,6 @@
           if (logSync && end.match_id === logSync.matchId) {
             logSync.latest = Math.max(logSync.latest, end.log_length);
             logSync.ended = true;
-            currentTurn = null;
             duelInput?.reset();
             continueLogSync();
           }
@@ -5832,6 +5853,7 @@
         const liveTurn = logSync.phase === "combat" && data.turn === currentTurn + 1 &&
           (data.phase === "combat" || data.phase === "ended");
         logSync.phase = data.phase;
+        if (data.turn >= logSync.committed) clearTimeout(logSync.snapshotTimer);
         currentTurn = data.turn;
         duelInput?.snapshot(data);
         // Update class names
@@ -6334,7 +6356,7 @@
         // A totem and the ability that summons it share a name and a card.
         for (const totem of ["Mana Tide Totem", "Capacitor Totem", "Spirit Link Totem"]) abilityTipData[totem] = petTipData[totem];
         const fury = itemTooltips["Twin Blades of Azzinoth"].lines.find(line => line.type === "active");
-        abilityTipData["Fury of Azzinoth"] = { meta: "", desc: fury.text.replace("Fury of Azzinoth — ", "") };
+        abilityTipData["Fury of Azzinoth"] = { meta: "Cost: Free  |  Cooldown: 25", desc: fury.text.replace("Fury of Azzinoth — ", "") };
       })();
 
 
@@ -6388,7 +6410,7 @@
         // Name colored by class
         tipName.textContent = abilityName;
         const id = abilityClass?.replace(/^log-ability-/, "");
-        const col = id === "azzinoth" ? "var(--item-orange)"
+        const col = id === "azzinoth" ? "var(--item-green)"
           : classInfo.has(id) ? `var(--${id}-color)` : "#f0d078";
         tipName.style.color = col;
         tipName.style.textShadow = `0 0 14px color-mix(in srgb, ${col} 40%, transparent), 0 1px 3px rgba(0,0,0,0.9)`;

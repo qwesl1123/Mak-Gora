@@ -13,6 +13,7 @@ from .damage_types import (
     DAMAGE_SOURCE_ABSORB_EXPLOSION,
     DAMAGE_SOURCE_DIRECT_ABILITY,
     DAMAGE_SOURCE_DOT_TICK,
+    DAMAGE_SOURCE_DISPEL,
     DAMAGE_SOURCE_PET,
     DAMAGE_SOURCE_ON_HIT_PROC,
     DAMAGE_SOURCE_SELF,
@@ -135,7 +136,6 @@ from .effects import (
     remove_effect,
     remove_stealth,
     modify_stat,
-    mitigate_damage,
     is_stunned,
     cannot_act,
     get_cant_act_reason,
@@ -161,6 +161,7 @@ from .effects import (
     absorb_total,
     build_effect,
     dispel_effects,
+    dispel_matching,
     remove_crowd_control,
     apply_ability_dot,
     remaining_dot_damage,
@@ -833,6 +834,7 @@ def _self_effect_cue(actor: PlayerState, effect_id: str) -> str:
 
 def _apply_effect_entries_stage(
     *,
+    dispels: list[tuple[PlayerState, Dict[str, Any]]],
     actor: PlayerState,
     target: PlayerState | PetState,
     ability: Dict[str, Any],
@@ -864,9 +866,9 @@ def _apply_effect_entries_stage(
 
     for entry in ability.get("self_effects", []) or []:
         if entry.get("type") == "dispel":
-            before = {fx.get("id") for fx in actor.effects}
+            cleared = []
             removed = dispel_effects(
-                actor,
+                actor, removed=cleared,
                 category=entry.get("category"),
                 also_dispel_kind=entry.get("also_dispel_kind"),
                 school=entry.get("school"),
@@ -874,9 +876,9 @@ def _apply_effect_entries_stage(
             if removed > 0:
                 school = entry.get("school")
                 school_text = f" {school}" if school else ""
-                cleared = before.difference(fx.get("id") for fx in actor.effects)
+                dispels.extend((actor, fx) for fx in cleared if fx.get("dispel_damage"))
                 log_parts.append(f"{participant_ref(actor.sid)} dispels {removed}{school_text} effects."
-                                 + status_cue(actor, *cleared))
+                                 + status_cue(actor, *(fx["id"] for fx in cleared)))
             continue
         if entry.get("type") == "remove_crowd_control":
             ended = remove_crowd_control(actor, reason=entry.get("reason"))
@@ -1003,6 +1005,7 @@ def _apply_effect_entries_stage(
 
 def _resolve_effect_application_stage(
     *,
+    dispels: list[tuple[PlayerState, Dict[str, Any]]],
     actor_sid: str,
     actor: PlayerState,
     target: PlayerState | PetState,
@@ -1044,6 +1047,7 @@ def _resolve_effect_application_stage(
         has_self_effects = bool(ability.get("self_effects"))
         if apply_entries and (has_self_effects or has_target_effects):
             _apply_effect_entries_stage(
+                dispels=dispels,
                 actor=actor,
                 target=target,
                 ability=ability,
@@ -1473,6 +1477,7 @@ class TurnResolutionContext:
     immediate_contexts: dict[str, dict[str, Any]] = field(default_factory=dict)
     start_of_turn_cant_act: dict[str, bool] = field(default_factory=dict)
     opening_pet_logs: list[str] = field(default_factory=list)
+    dispels: list[tuple[PlayerState, Dict[str, Any]]] = field(default_factory=list)
     deferred_pet_pre_action_logs: list[str] = field(default_factory=list)
     # What the log order needs to know, by the caster's SID: the own pets that a
     # cast really called, changed, healed or used up, whether that moved a guard,
@@ -1691,55 +1696,25 @@ def _handle_lay_on_hands_special(ctx: SpecialAbilityHandlerContext) -> Dict[str,
 
 def _handle_mass_dispel_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, Any]:
     removed_names = []
-    self_removed = 0
-    enemy_removed = 0
 
     def dispel_name(effect: Dict[str, Any]) -> str:
         effect_id = effect.get("id")
         template_name = effect_template(effect_id).get("name") if effect_id else None
         return str(effect.get("name") or template_name or "Effect")
 
-    actor_to_remove = []
-    for effect in list(ctx.actor.effects):
-        effect_id = effect.get("id")
-        if not effect_id:
-            continue
+    def qualifies(effect, *, harmful):
         if not is_dispellable_by(effect, dispel_type="mass_dispel", kind="magical"):
-            continue
-        effect_category = str(effect.get("category") or effect_template(effect_id).get("category") or "").lower()
-        if effect_category not in {"dot", "debuff"}:
-            continue
-        actor_to_remove.append(effect)
+            return False
+        category = effect.get("category") or effect_template(effect["id"]).get("category") or ""
+        return (str(category).lower() in {"dot", "debuff"}) == harmful
 
-    for effect in actor_to_remove:
-        effect_id = effect.get("id")
-        if not effect_id:
-            continue
-        removed_names.append(dispel_name(effect))
-        remove_effect(ctx.actor, effect_id)
-        self_removed += 1
-
-    enemy_to_remove = []
+    actor_to_remove = dispel_matching(ctx.actor, partial(qualifies, harmful=True))
     # Only the hostile half can miss. The self-cleanse cannot change that decision.
-    enemy_effects = () if ctx.hostile_miss_log else ctx.target.effects
-    for effect in enemy_effects:
-        effect_id = effect.get("id")
-        if not effect_id:
-            continue
-        if not is_dispellable_by(effect, dispel_type="mass_dispel", kind="magical"):
-            continue
-        effect_category = str(effect.get("category") or effect_template(effect_id).get("category") or "").lower()
-        if effect_category in {"dot", "debuff"}:
-            continue
-        enemy_to_remove.append(effect)
-
-    for effect in enemy_to_remove:
-        effect_id = effect.get("id")
-        if not effect_id:
-            continue
+    enemy_to_remove = [] if ctx.hostile_miss_log else dispel_matching(ctx.target, partial(qualifies, harmful=False))
+    for effect in (*actor_to_remove, *enemy_to_remove):
         removed_names.append(dispel_name(effect))
-        remove_effect(ctx.target, effect_id)
-        enemy_removed += 1
+        if effect.get("dispel_damage"):
+            ctx.turn_ctx.dispels.append((ctx.actor, effect))
 
     if removed_names:
         ctx.log_parts.append(
@@ -1749,7 +1724,7 @@ def _handle_mass_dispel_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, 
         )
     if ctx.hostile_miss_log:
         ctx.log_parts.append(ctx.hostile_miss_log)
-    ctx.log_parts.append(f"Dispels {self_removed} effects on self and {enemy_removed} effects on enemy")
+    ctx.log_parts.append(f"Dispels {len(actor_to_remove)} effects on self and {len(enemy_to_remove)} effects on enemy")
     ctx.set_cooldown(ctx.actor, ctx.ability_id, ctx.ability)
     return {"damage": 0, "healing": 0, "log": " ".join(ctx.log_parts), "ability_id": ctx.ability_id}
 
@@ -2475,29 +2450,13 @@ def resolve_end_of_turn_stage(
 def resolve_damage_modification_stage(
     *,
     raw_damage: int,
-    target: PlayerState | PetState | None,
-    ability_school: str,
-    ignore_armor: bool,
-    ignore_magic_resist: bool,
     passive_damage_multiplier: float,
     empower_multiplier: float,
     outgoing_multiplier: float,
     death_doubled: bool,
-    ability_subschool: str | None = None,
-    include_target_mitigation: bool = True,
-    target_challenger_mode: str | None = None,
 ) -> int:
+    """Apply cast modifiers before any recipient-specific rounding."""
     modified_damage = raw_damage
-    if include_target_mitigation and target is not None:
-        modified_damage = mitigate_damage(
-            raw_damage,
-            target,
-            ability_school,
-            subschool=ability_subschool,
-            ignore_armor=ignore_armor,
-            ignore_magic_resist=ignore_magic_resist,
-            challenger_mode=target_challenger_mode,
-        )
     if passive_damage_multiplier != 1.0:
         modified_damage = int(modified_damage * passive_damage_multiplier)
     if empower_multiplier != 1.0:
@@ -3089,6 +3048,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return blocked_log
 
         return _resolve_effect_application_stage(
+            dispels=turn_ctx.dispels,
             actor_sid=actor_sid,
             actor=actor,
             target=target,
@@ -4034,6 +3994,25 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         # Keep the boundary so later consumption cues stay with their fragments.
         if aoe_champion_log_suffix:
             aoe_prefix_length = len(log_parts)
+        is_aoe_enemy = ability_target_mode(ability) == "aoe_enemy"
+
+        def outgoing(amount: int, multiplier: float) -> int:
+            return resolve_damage_modification_stage(
+                raw_damage=amount,
+                passive_damage_multiplier=action_passive_damage_multiplier,
+                empower_multiplier=multiplier,
+                outgoing_multiplier=outgoing_mult,
+                death_doubled=death_doubled,
+            )
+
+        def incoming(amount: int) -> int:
+            return resolve_incoming_damage(
+                amount, target, ability_school, subschool=ability_subschool,
+                ignore_armor=bool(ability.get("ignore_armor") or ability.get("ignore_physical_reduction")),
+                ignore_magic_resist=bool(ability.get("ignore_magic_resist")),
+                challenger_mode=target_challenger_mode,
+            )
+
         flame_dance_index = None
         for hit_index in range(1, hits + 1):
             prefix = f"Hit {hit_index}: " if hits > 1 else ""
@@ -4047,7 +4026,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 prefix=prefix,
                 forced_miss_log=forced_miss_log,
                 weapon_miss_chance=miss_chance,
-                cannot_miss=bool(ability.get("cannot_miss")),
+                cannot_miss=is_aoe or bool(ability.get("cannot_miss")),
                 accuracy=int(accuracy),
             )
             if not accuracy_resolution.landed:
@@ -4100,94 +4079,28 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 log_parts.append(f"{prefix}Critical hit!")
 
             # Resolution layer: damage_modification
-            is_aoe_enemy = ability_target_mode(ability) == "aoe_enemy"
-            raw_for_hit = resolve_damage_modification_stage(
-                raw_damage=raw,
-                target=None,
-                ability_school=ability_school,
-                ability_subschool=ability_subschool,
-                ignore_armor=bool(ability.get("ignore_armor") or ability.get("ignore_physical_reduction")),
-                ignore_magic_resist=bool(ability.get("ignore_magic_resist")),
-                passive_damage_multiplier=action_passive_damage_multiplier,
-                empower_multiplier=empower_multiplier,
-                outgoing_multiplier=outgoing_mult,
-                death_doubled=death_doubled,
-                include_target_mitigation=False,
-            )
-            raw_for_secondary_proc = resolve_damage_modification_stage(
-                raw_damage=raw,
-                target=None,
-                ability_school=ability_school,
-                ability_subschool=ability_subschool,
-                ignore_armor=bool(ability.get("ignore_armor") or ability.get("ignore_physical_reduction")),
-                ignore_magic_resist=bool(ability.get("ignore_magic_resist")),
-                passive_damage_multiplier=action_passive_damage_multiplier,
-                empower_multiplier=1.0,
-                outgoing_multiplier=outgoing_mult,
-                death_doubled=death_doubled,
-                include_target_mitigation=False,
-            )
-            incoming_for_hit = raw_for_hit
-            secondary_proc_base_without_next_offense = raw_for_secondary_proc
+            raw_for_hit = outgoing(raw, empower_multiplier)
+            raw_for_secondary_proc = raw_for_hit if empower_multiplier == 1.0 else outgoing(raw, 1.0)
             if guarded:
-                # apply_damage() mitigates this packet once, for whoever takes it,
-                # so the bases stay raw. The pet's own armor only decides here
-                # whether the hit does anything.
-                if resolve_incoming_damage(raw_for_hit, hit_recipient, ability_school, subschool=ability_subschool) <= 0:
-                    incoming_for_hit = 0
-            elif not is_aoe_enemy:
-                incoming_for_hit = resolve_damage_modification_stage(
-                    raw_damage=raw,
-                    target=target,
-                    ability_school=ability_school,
-                    ability_subschool=ability_subschool,
-                    ignore_armor=bool(ability.get("ignore_armor") or ability.get("ignore_physical_reduction")),
-                    ignore_magic_resist=bool(ability.get("ignore_magic_resist")),
-                    passive_damage_multiplier=action_passive_damage_multiplier,
-                    empower_multiplier=empower_multiplier,
-                    outgoing_multiplier=outgoing_mult,
-                    death_doubled=death_doubled,
-                    target_challenger_mode=target_challenger_mode,
+                # Keep both bases raw until apply_damage resolves the final
+                # recipient. Preview the guard only to gate on-hit effects.
+                incoming_for_hit = raw_for_hit if resolve_incoming_damage(
+                    raw_for_hit, hit_recipient, ability_school, subschool=ability_subschool
+                ) else 0
+                secondary_proc_base_without_next_offense = raw_for_secondary_proc
+            else:
+                incoming_for_hit = incoming(raw_for_hit)
+                secondary_proc_base_without_next_offense = (
+                    incoming_for_hit if raw_for_secondary_proc == raw_for_hit else incoming(raw_for_secondary_proc)
                 )
-                secondary_proc_base_without_next_offense = resolve_damage_modification_stage(
-                    raw_damage=raw,
-                    target=target,
-                    ability_school=ability_school,
-                    ability_subschool=ability_subschool,
-                    ignore_armor=bool(ability.get("ignore_armor") or ability.get("ignore_physical_reduction")),
-                    ignore_magic_resist=bool(ability.get("ignore_magic_resist")),
-                    passive_damage_multiplier=action_passive_damage_multiplier,
-                    empower_multiplier=1.0,
-                    outgoing_multiplier=outgoing_mult,
-                    death_doubled=death_doubled,
-                    target_challenger_mode=target_challenger_mode,
-                )
-            elif raw_for_hit > 0:
-                aoe_raw_damage += raw_for_hit
-                aoe_raw_damage_instances.append(raw_for_hit)
-                # A single AoE roll is shared by the champion and each pet.
-                aoe_critical = hits == 1 and did_crit
-                incoming_for_hit = resolve_incoming_damage(
-                    raw_for_hit,
-                    target,
-                    ability_school,
-                    subschool=ability_subschool,
-                    ignore_armor=bool(ability.get("ignore_armor") or ability.get("ignore_physical_reduction")),
-                    ignore_magic_resist=bool(ability.get("ignore_magic_resist")),
-                    challenger_mode=turn_ctx.challenger_mode_by_sid.get(target_sid),
-                )
-                if incoming_for_hit > 0:
-                    aoe_incoming_damage += incoming_for_hit
-                    aoe_damage_instances.append(incoming_for_hit)
-                secondary_proc_base_without_next_offense = resolve_incoming_damage(
-                    raw_for_secondary_proc,
-                    target,
-                    ability_school,
-                    subschool=ability_subschool,
-                    ignore_armor=bool(ability.get("ignore_armor") or ability.get("ignore_physical_reduction")),
-                    ignore_magic_resist=bool(ability.get("ignore_magic_resist")),
-                    challenger_mode=turn_ctx.challenger_mode_by_sid.get(target_sid),
-                )
+                if is_aoe_enemy and raw_for_hit > 0:
+                    # Pets receive the same outgoing packet, never the champion's reduction.
+                    aoe_raw_damage += raw_for_hit
+                    aoe_raw_damage_instances.append(raw_for_hit)
+                    aoe_critical = hits == 1 and did_crit
+                    if incoming_for_hit > 0:
+                        aoe_incoming_damage += incoming_for_hit
+                        aoe_damage_instances.append(incoming_for_hit)
 
             immunity = damage_immunity_source(hit_recipient or target, "physical" if ability_school == "physical" else "magic")
             if immunity is not None:
@@ -5894,6 +5807,24 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         if result2.get("log"):
             deferred_dispel_logs.append(result2["log"])
 
+    # Immunity cleanses and Mass Dispel have now committed their removals.
+    # A dispel is a reaction, independent of the next scheduled DoT tick.
+    for dispeller, effect in turn_ctx.dispels:
+        caster = match.state.get(effect.get("source_sid"))
+        if caster is None:
+            continue
+        raw = dot_tick_damage(caster, effect["dispel_damage"], r, 1.0)
+        packet = apply_damage(
+            caster, dispeller, raw, dispeller.sid, effect["name"],
+            mindgames_flip_damage=has_effect(caster, "mindgames"),
+            school=effect["school"], subschool=effect.get("subschool"),
+            allow_redirect=False, resolve_player_mitigation=True,
+            source_kind=DAMAGE_SOURCE_DISPEL, source_id=effect["id"],
+        )
+        combat_totals_entry(match.combat_totals, caster.sid)["damage"] += packet["hp_damage"]
+        line = f"{participant_ref(dispeller.sid)} suffers __DMG_0__ damage for dispelling {effect['name']}."
+        deferred_dispel_logs.append(format_damage_log(line, packet) + mindgames_flip_suffix(packet))
+
     for actor_sid, target_sid, result in ((sids[0], sids[1], result1), (sids[1], sids[0], result2)):
         ability = ABILITIES.get(result.get("ability_id", ""), {})
         if ability_target_mode(ability) != "aoe_enemy":
@@ -5962,10 +5893,13 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     # Decide for both casters before either backlash lands, and after a drain may
     # have saved its target. Otherwise the result would depend on who is player 1.
     backlash_by_actor = {}
-    for actor_sid, target_sid, result in ((sids[0], sids[1], result1), (sids[1], sids[0], result2)):
+    for actor_sid, result, hit in ((sids[0], result1, dealt1_data), (sids[1], result2, dealt2_data)):
         ability = ABILITIES.get(str(result.get("ability_id") or ""), {})
         backlash = int(total_dealt_by_actor.get(actor_sid, 0) * ability.get("backlash_from_damage", 0))
-        if backlash > 0 and match.state[target_sid].res.hp > 0:
+        recipient = hit.get("recipient")
+        if recipient is None or backlash <= 0:
+            continue
+        if (recipient.hp if isinstance(recipient, PetState) else recipient.res.hp) > 0:
             backlash_by_actor[actor_sid] = (ability, backlash)
     backlash_logs = {
         sid: _resolve_backlash(match.state[sid], ability, backlash, apply_damage=apply_damage, absorb_suffix=absorb_suffix)

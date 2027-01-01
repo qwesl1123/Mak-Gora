@@ -271,6 +271,9 @@ body[data-mg-bar="on"] #sendBtn:enabled { color: var(--gold); border-color: var(
 }
 .mg-actionbar .mg-tile:disabled { opacity: 1; cursor: not-allowed; }
 .mg-tile.is-unavailable { filter: saturate(.25) brightness(.6); }
+.mg-tile.mg-azzinoth { --cls: var(--item-green); }
+.mg-azzinoth .mg-name { color: var(--cls); }
+.mg-azzinoth.is-unavailable { filter: brightness(.6); }
 
 .mg-tile[data-proc] {
   z-index: 1;

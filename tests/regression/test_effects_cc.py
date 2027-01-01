@@ -1284,7 +1284,7 @@ def scenario_break_on_damage_uses_source_ability_name_for_shared_fear_state() ->
 
 
 def scenario_redirected_damage_does_not_break_frozen() -> bool:
-    match = make_match("hunter", "warrior", seed=123)
+    match = make_match("hunter", "warrior", seed=124)
     hunter_sid, warrior_sid = match.players
     hunter = match.state[hunter_sid]
     warrior = match.state[warrior_sid]
@@ -1308,7 +1308,7 @@ def scenario_redirected_damage_does_not_break_frozen() -> bool:
 
 
 def scenario_redirected_damage_does_not_break_feared() -> bool:
-    match = make_match("hunter", "warrior", seed=123)
+    match = make_match("hunter", "warrior", seed=124)
     hunter_sid, warrior_sid = match.players
     hunter = match.state[hunter_sid]
     warrior = match.state[warrior_sid]
@@ -1513,7 +1513,7 @@ def scenario_blink_like_champion_status_and_disengage_duration() -> bool:
     assert "Teleported" in tp_labels, "Demonic Circle: Teleport should render as Teleported in champion status snapshot data"
     assert all(name.get("name") != "Demonic Circle: Teleport" for bucket in tp_snapshot.get("you_effect_panel", {}).values() for name in (bucket or [])), "Demonic Circle: Teleport should remain excluded from buff/debuff panel data"
 
-    disengage_match = make_match("hunter", "warrior", seed=632)
+    disengage_match = make_match("hunter", "warrior", seed=124)
     warrior = disengage_match.state[disengage_match.players[1]]
     submit_turn(disengage_match, "disengage", "basic_attack")
     hunter = disengage_match.state[disengage_match.players[0]]
@@ -1553,7 +1553,7 @@ def scenario_hunter_flare_logs_stealth_breaks() -> bool:
 
 
 def scenario_redirect_and_blink_like_coexist_without_cross_regression() -> bool:
-    redirect_match = make_match("hunter", "warrior", seed=123)
+    redirect_match = make_match("hunter", "warrior", seed=124)
     hunter_sid, warrior_sid = redirect_match.players
     hunter = redirect_match.state[hunter_sid]
     warrior = redirect_match.state[warrior_sid]

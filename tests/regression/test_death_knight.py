@@ -104,7 +104,7 @@ def _infect(knight, target, *, frost: int = 4, blood: int = 5) -> None:
 def scenario_death_knight_class_data_and_runic_power() -> None:
     data = CLASSES["death_knight"]
     assert data["name"] == "Death Knight" and data["color"] == "#C41E3A"
-    assert data["base_stats"] == {"atk": 11, "int": 4, "def": 8, "crit": 5, "acc": 92, "eva": 3, "spirit": 0}
+    assert data["base_stats"] == {"atk": 11, "int": 4, "def": 8, "crit": 5, "acc": 92, "eva": 0, "spirit": 0}
     assert max(CLASSES, key=lambda key: CLASSES[key]["doc_order"]) == "death_knight" == list(CLASSES)[-1]
     match = make_match("death_knight", "mage")
     knight, _ = _player_states(match)
@@ -195,6 +195,10 @@ def scenario_death_knight_critical_hits_and_misses() -> None:
                 _infect(knight, enemy, frost=4, blood=5)
                 knight.res.hp, knight.last_two_turns_damage = 100, (50, 50)
                 lines = turn(ability_id)
+                if ability_id == "blood_boil":
+                    assert "Infects enemies with Blood Plague." in lines[0], lines
+                    assert effects.get_effect(enemy, "blood_plague")["duration"] == 5
+                    continue
                 assert "Miss!" in lines[0], lines
                 assert knight.res.hp == 100 and knight.res.runic_power == 30 - TABLE[ability_id][0]
                 assert [effects.get_effect(enemy, key)["duration"] for key in DISEASES] == [3, 4], lines
@@ -906,13 +910,15 @@ def scenario_sacrificial_pact_trades_the_ghoul_for_hp() -> None:
                 assert resolver.action_submission_error(knight, enemy, "raise_dead") is None
 
             # The heal comes even when nothing is hit, and it goes before the enemy's attack.
-            for case in ("miss", "blink", "divine_shield", "stealth", "area"):
+            for case in ("typhoon", "blink", "divine_shield", "stealth", "area"):
                 match, knight, enemy, turn = _duel(seat, "warrior", power=0)
                 _add_pet(knight, "servant", "ghoul")
                 knight.res.hp = 100
                 if case in ("blink", "divine_shield"):
                     effects.apply_effect_by_id(enemy, case, overrides={"duration": 2})
-                with patch.object(resolver, "hit_chance", lambda *_: 0 if case == "miss" else 100):
+                if case == "typhoon":
+                    effects.apply_effect_by_id(knight, "typhoon_disoriented")
+                with patch.object(resolver, "hit_chance", return_value=0):
                     lines = turn("sacrificial_pact", "dragon_roar" if case == "area" else PASS)
                 assert "sacrificing their Ghoul! Heals 25 HP." in "\n".join(lines), (case, lines)
                 assert not knight.pets and knight.res.runic_power == 25, (case, lines)

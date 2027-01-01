@@ -514,7 +514,7 @@ Current load-bearing application behavior, pinned by regression tests; do not ch
 
 An effect with `heal_damage_dealt_pct` heals its bearer once per turn for that share of `damage_dealt_this_turn`, rounded down. `apply_damage()` counts it there: all HP damage by the champion to the enemy and their pets, items and DoTs included, but not the damage of their own pets. A pet that dies counts for the HP it had left. The heal comes after the last damage of the turn and before cleanup and the winner check.
 
-An ability with `backlash_from_damage`, such as Shadow Word: Death, hits its caster for that share of the HP damage it dealt, rounded down, when the target survives. It keeps the ability's school, can be absorbed, and Mindgames never turns it into healing.
+An ability with `backlash_from_damage`, such as Shadow Word: Death, hits its caster for that share of the HP damage it dealt, rounded down, if the actual recipient (champion or guarding pet) survives. Check the hit packet's `recipient` after damage-based heals and before either backlash. The champion's turn-start HP still controls Shadow Word: Death's doubling. Backlash keeps the ability's school, can be absorbed, and Mindgames never turns it into healing.
 
 A hit with `heal_recent_damage_pct` heals from the sum of the two most recently finished turns, rounded to the nearest HP. Record all champion HP damage at application, close the history after the last damage of the turn, and use the ordinary on-hit healing phase. This heal uses no critical roll.
 
@@ -625,6 +625,11 @@ If queued damage will be re-mitigated later, do not also count its pre-mitigated
 
 Preserve multihit damage instances when queuing damage so logs can render real per-hit values.
 
+For each direct hit, `resolve_damage_modification_stage()` returns the outgoing
+amount before mitigation. Use that same basis for a champion, a guard and each
+area recipient. Apply the recipient's defenses once. The secondary proc basis
+omits only next-offense empowerment.
+
 ## Damage source-kind rules
 
 When adding or modifying damage behavior, be explicit about the damage source kind.
@@ -634,6 +639,7 @@ Common source kinds:
 * direct ability damage
 * direct DoT application
 * DoT tick
+* dispel damage
 * on-hit proc damage
 * strike-again damage
 * pet damage
@@ -790,6 +796,14 @@ An effect with `entity_type`, such as Lichborne, changes what its bearer is whil
 
 Disease and poison use `dispel_kind` for the panel and typed dispels. Damage and immunity still use school and subschool. Ice Block, Cloak of Shadows and Divine Shield cleanse dispellable magical DoTs (including poison DoTs) and dispellable magical diseases of any category. Mass Dispel leaves diseases and poisons in place.
 
+Both cleanses and Mass Dispel use `dispel_matching()` to identify the exact
+instances removed. An effect can declare `dispel_damage` with scaling and dice.
+After removals, roll once per removed instance using its original `source_sid`
+and that caster's current stat. Apply its school and subschool to the dispeller
+through `apply_damage()` with redirects off, normal mitigation, immunity,
+absorbs and the caster's Mindgames state. Credit only HP lost. Expiry, refresh
+and ordinary removal never trigger this reaction.
+
 ## Damage-over-time data
 
 Attached DoTs can supply `dot.log` on application and refresh, such as `Infects {target} with Frost Fever.` It ends the cast line, once per cast. `{target}` is the actual recipient. For an area attack it reads "enemies", or names the pets it landed on when the champion got away. `{actor}` is the caster. A landed cast with `burst_dots` consumes the listed effects on that recipient, reducing each remaining scheduled tick before applying one packet per effect. `burst_log` beside it fills the same two names and replaces the full stop after the ability name, only when at least one listed effect bursts. One sentence at the end of the cast line then names every burst effect and its damage. Use the cast's Mindgames state and credit the packet to its damage and resource gains.
@@ -843,6 +857,16 @@ Pets act at the same time. `run_pet_phase()` checks once, before the first pet a
 Redirect behavior must be resolved before final target-specific mitigation whenever possible.
 
 AoE should not accidentally use single-target redirect logic.
+
+Champions and pets use `rules.hit_chance()` for ordinary accuracy rolls.
+Subtract effective Evasion from effective Accuracy in percentage points, then
+clamp the result to 15–95%. Keep signed gear and form modifiers until that
+final clamp. For example, Bear Form still subtracts 5 Evasion.
+
+Use `is_aoe_ability()` to skip the ordinary Accuracy/Evasion roll for an area
+cast and all its recipients. Keep explicit misses, weapon misfires, immunity,
+control and per-recipient dodge checks. Never adjust the global hit chance
+to implement a cast-specific guarantee.
 
 An `on_hit` passive may restrict its parent hit with `requires_hit_school` and `requires_single_target`. Check both before rolling. Twin Blades rolls once per landed, damaging single-target Physical hit, including a fully absorbed one. Each bonus packet respects immunity to its own school even if its damage was already mitigated.
 
@@ -939,9 +963,14 @@ For visual/frontend changes:
 
 Static docs should match backend behavior. If a mechanic has an intentional exception, document it clearly.
 
+Include weapon actives in `ability_buttons` only with the required weapon.
+Use the same admission checks as typed commands. The item card supplies the
+tooltip. Fury of Azzinoth keeps its green color even on cooldown or when stolen.
+
 In effect-panel text, write a multiplier as its data field in braces, such as
-`{damage_mult}`, instead of typing the percentage. `_fill_panel_text()` fills it
-in from the item or effect. Rows for equipped items are listed by passive type
+`{damage_mult}`, instead of typing the percentage. For a direct share use
+`{lifesteal_pct:percent}` or a nested value such as `{dispel_damage.scaling.int:percent}`.
+`_fill_panel_text()` fills it in from the item or effect. Rows for equipped items are listed by passive type
 in `_ITEM_PASSIVE_PANEL_ROWS`, so a new item with a known passive needs no
 engine change. A regression compares every Codex ability card with `ABILITIES`,
 so keep the cards' `Cost: 10 Mana`, `Cooldown: 6`, `Type: Fire` and
@@ -1267,6 +1296,14 @@ acceptance or duplicate, and `your_action` in snapshots is viewer-only. Never
 infer acceptance from system text. Selection is local until Execute, and
 Lock In is reserved for preparation.
 
+After the private snapshots, send `duel_turn_committed` with only `match_id`
+and `turn`. A connected browser behind that turn sends `duel_snapshot_request`
+with its match ID and last received turn, at most three times four seconds
+apart. Recheck SID, registration, phase and turn under `turn_lock`. Only send
+the requester their own newer `snapshot_for()`. Never resubmit, resolve or
+refresh activity. Use normal live playback for a contiguous next turn, and
+the existing log recovery for gaps. Cancel retries on progress or reset.
+
 Each authoritative player may have one accepted action per turn, and the first
 accepted submission wins. Resolver readiness requires one action from every
 SID in `match.players`; arbitrary extra submissions do not satisfy it. The
@@ -1375,8 +1412,8 @@ machine.
 Lifecycle state remains process-local. Multiple application workers are not
 supported.
 
-The six protected incoming events (`duel_queue`, `duel_prep_submit`,
-`duel_lock_in`, `duel_action`, `duel_chat` and `duel_log_sync_request`) use
+The protected incoming events (`duel_queue`, `duel_prep_submit`,
+`duel_lock_in`, `duel_action`, `duel_chat`, `duel_snapshot_request` and `duel_log_sync_request`) use
 independent per-SID, per-category token buckets. Recovery defaults to 3 events
 per 10 seconds with burst 2 (`MAKGORA_LOG_SYNC_RATE_*`). This allows a prompt
 follow-up while limiting repeated full-history formatting.
@@ -1390,7 +1427,7 @@ reverse-proxy or identity-based rate limits.
 
 * Keep runtime imports and transitive pins in `requirements.txt` accurate. Include it from `requirements-dev.txt` and add test-only dependencies there. Avoid unrelated upgrades.
 * Register each new regression exactly once in `tests/regression/registry.py`.
-* Before merging into `main`, require both **Engine and validation suites** and **Application configuration** to pass, including `python -m pip check` in each job.
+* Before merging into `main`, require **Engine and validation suites**, **Application configuration** and **Frontend syntax and duel smoke** to pass, including `python -m pip check` in each job.
 * Never bypass or weaken CI checks. Report any checks you could not run and why.
 
 ## Testing rules
@@ -1405,12 +1442,18 @@ For bug fixes, add a test that would have failed before the fix.
 
 For visual/static-doc changes, update existing string/static UI checks where practical.
 
-Run the five standard suites and the separate Flask configuration tests from the checkout root:
+Run the five standard suites, the separate Flask configuration tests and the frontend check from the checkout root.
 
 ```bash
 python tests/run_all_tests.py
 python tests/test_app_config.py
+python tests/run_duel_smoke.py
 ```
+
+The smoke test checks shipped files and inline scripts with Node, then runs two
+Chromium clients against the real duel route and socket handlers. Keep the
+production script and stylesheet tags in their original order. See README
+for browser setup and the offline Socket.IO client option.
 
 The five standard validation suites remain individually runnable for targeted development:
 

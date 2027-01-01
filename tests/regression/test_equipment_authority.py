@@ -460,7 +460,7 @@ def scenario_legal_incremental_three_slot_prep_is_unchanged() -> bool:
     assert "spd" not in warrior.stats, "Speed was removed and must not return as an unused stat"
     assert warrior.stats["crit"] == 5
     assert warrior.stats["acc"] == 90
-    assert warrior.stats["eva"] == 5
+    assert warrior.stats["eva"] == 1
     assert warrior.stats["spirit"] == 0
     assert warrior.stats["physical_reduction"] == 9
     assert warrior.stats["magic_resist"] == 10

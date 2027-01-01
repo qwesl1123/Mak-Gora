@@ -1102,7 +1102,7 @@ ABILITIES = {
     "vampiric_touch": {
         "name": "Vampiric Touch",
         "display_color": "#FFFFFF",
-        "cost": {"mp": 12},
+        "cost": {"mp": 30},
         "dice": {"type": "d6", "power_on": "roll"},
         "scaling": {"int": 0.3},
         "damage_type": "magic",
@@ -1111,7 +1111,7 @@ ABILITIES = {
         "tags": ["spell", "attack", "magic"],
         "cooldown": 8,
         "classes": ["priest"],
-        "dot": {"id": "vampiric_touch", "duration": 6},
+        "dot": {"id": "vampiric_touch", "duration": 4},
         "direct_damage": False,
     },
     "devouring_plague": {

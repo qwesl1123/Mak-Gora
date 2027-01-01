@@ -139,10 +139,11 @@
     if (tile.shown === name) return;
     tile.shown = name;
     tile.stolen = Boolean(casts);
-    tile.shownClass = casts ? casts.class_id || "azzinoth" : classKey;
+    tile.shownClass = casts?.class_id || logAbilities.find(([label]) => label === name)?.[1] || classKey;
+    tile.classList.toggle("mg-azzinoth", tile.shownClass === "azzinoth");
     tile.firstElementChild.textContent = name;
     tile.classList.toggle("mg-long", needsSmallName(name));
-    if (casts) tile.style.setProperty("--cls", casts.class_id ? `var(--${casts.class_id}-color)` : "var(--item-orange)");
+    if (casts?.class_id) tile.style.setProperty("--cls", `var(--${casts.class_id}-color)`);
     else tile.style.removeProperty("--cls");
   }
 
@@ -213,8 +214,13 @@
       classKey = key;
       catalogEntries = catalog(key);
     }
-    const visible = visibleAbilities(data.you_form);
-    if (changed || tiles.length !== visible.length || visible.some((a, i) => a !== tiles[i].a)) {
+    const visible = [...visibleAbilities(data.you_form)];
+    // Weapon actives live on equipment cards, outside the class and form grids.
+    for (const cmd of Object.keys(buttonStates)) {
+      const ability = options.abilities?.[cmd];
+      if (ability?.requires_weapon) visible.push({ cmd, name: ability.name });
+    }
+    if (changed || tiles.length !== visible.length || visible.some((a, i) => a.cmd !== tiles[i].a.cmd)) {
       build(visible);
       bar.scrollTop = 0;
     }

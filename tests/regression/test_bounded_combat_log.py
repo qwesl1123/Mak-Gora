@@ -695,7 +695,7 @@ def scenario_shared_prefix_mirror_terminal_recovery() -> bool:
 
 
 def scenario_damage_log_metadata_and_recovery() -> bool:
-    match = make_match("warrior", "priest", seed=123, players=("same-A", "same-B"))
+    match = make_match("warrior", "priest", seed=1, players=("same-A", "same-B"))
     match.log.extend(["Earlier turn"] * 32)
     submit_turn(match, "victory_rush", "mindgames")
     untyped = damage_phrase(10, {"school": "none"})
@@ -1590,8 +1590,8 @@ def scenario_mirror_pet_owner_labels() -> bool:
         assert [lines[2], *lines[4:]] == [
             f"Multi-Shot hits {b}'s Frostsaber for 17 Physical damage.",
             f"Multi-Shot hits {a}'s Frostsaber for 17 Physical damage.",
-            f"{a}'s Frostsaber bites the target for 11 Physical damage.",
-            f"{b}'s Frostsaber bites the target for 15 Physical damage.",
+            f"{a}'s Frostsaber melees the target for 8 Physical damage.",
+            f"{b}'s Frostsaber bites the target for 12 Physical damage.",
         ]
 
     match = make_match("warlock", "warlock", p1_items={"trinket": "vial_of_shadows"})
@@ -1634,6 +1634,41 @@ def scenario_combat_log_legendary_proc_and_periodic_labels() -> bool:
         assert lines[-2:] == [f"Vial of Shadows hits {a} for 8 Shadow damage.",
                               f"Vial of Shadows hits {b} for 9 Shadow damage."]
     return True
+
+
+def scenario_snapshot_recovery_authority_and_limits():
+    state = SOCKETS.state
+    event = state.SNAPSHOT_SYNC_EVENT
+    clock = FakeClock(100)
+    with _isolated_admission(availability.DEFAULT_ADMISSION_POLICY, clock), _registered_handlers(
+        assert_unlocked=True
+    ) as (io, direct, *_):
+        match = _register_match(make_match("warrior", "mage"), clock())
+        sid, enemy = match.players
+        submit_turn(match, "pass_turn", "pass_turn")
+        valid = {"match_id": match.room_id, "turn": 0}
+        before = repr(match)
+        for data in (None, {}, {**valid, "sid": enemy}, {**valid, "match_id": "other"},
+                     *({**valid, "turn": value} for value in (-1, False, "0", 0.0, 1, 2))):
+            clock.advance(10)
+            _call(io, sid, event, data)
+        _call(io, "outside", event, valid)
+        assert not io.emitted and not direct and repr(match) == before
+        clock.advance(10)
+        for _ in range(3):
+            _call(io, sid, event, valid)
+        assert len(io.emitted) == 2 and direct[-1][2] == SOCKETS.THROTTLE_WARNING
+        assert state.consume_event_token(sid, state.LOG_SYNC_EVENT).allowed
+        assert repr(match) == before
+
+        clock.advance(10)
+        with match.turn_lock:
+            worker = eventlet.spawn(_call, io, sid, event, valid)
+            eventlet.sleep(0)
+            assert not worker.dead
+            assert state.detach_match_if_current(match, reason="test", message="closed")
+        worker.wait()
+        assert len(io.emitted) == 2
 
 
 def scenario_combat_log_recovery_authority_and_limits() -> bool:

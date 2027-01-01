@@ -116,7 +116,9 @@ if __name__ == "__main__":
     ):
         # The low champion acts second, so its heal is logged after the hit.
         rescue = name == "rescue"
-        match = make_match(*((right, left) if rescue else (left, right)))
+        # These two turns need a landed Warrior hit to exercise healing and absorption.
+        seed = 1 if name in ("victory", "pact") else 123
+        match = make_match(*((right, left) if rescue else (left, right)), seed=seed)
         match.room_id = name
         viewer, other = reversed(match.players) if rescue else match.players
         if setup == "shield":

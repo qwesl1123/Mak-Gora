@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from harness import (
     ABILITIES,
+    CLASSES,
     EFFECT_TEMPLATES,
     PETS,
     PET_AI,
@@ -172,6 +173,95 @@ def scenario_absorb_layering() -> bool:
     return True
 
 
+def scenario_champion_and_pet_hit_chance():
+    evasion = {
+        "warrior": 1, "mage": 2, "rogue": 4, "druid": 2, "warlock": 1,
+        "paladin": 1, "priest": 1, "hunter": 2, "shaman": 1, "death_knight": 0,
+    }
+    for defender, eva in evasion.items():
+        assert CLASSES[defender]["base_stats"]["eva"] == eva, defender
+        for attacker in CLASSES.values():
+            acc = attacker["base_stats"]["acc"]
+            assert resolver.hit_chance(acc, eva) == max(15, min(95, acc - eva))
+    assert resolver.hit_chance(50, 40) == 15
+    assert resolver.hit_chance(100, 4) == 95
+
+    # A roll at the threshold lands. One above it misses, including after
+    # equipment or a shift changes the stats used by the real combatants.
+    crystal = {"trinket": "unstable_arcanocrystal"}
+    for seat in (1, -1):
+        for pet, gear, form, threshold in (
+            (False, None, None, 86),     # Warrior vs Rogue
+            (False, crystal, None, 89),
+            (True, None, None, 94),      # Imp vs Rogue
+            (False, None, "cat", 86),
+            (False, None, "bear", 93),
+            (True, None, "bear", 95),
+        ):
+            for value in (threshold, threshold + 1):
+                classes = ("warlock" if pet else "warrior", "druid" if form else "rogue")
+                match = make_match(*classes[::seat], *(gear, None)[::seat])
+                actor, defender = _player_states(match)[::seat]
+                if form:
+                    submit_turn(match, *(_DEF_PASS, form)[::seat])
+                else:
+                    effects.remove_stealth(defender)
+                if pet:
+                    _add_pet(actor, "imp")
+                with patch.object(random.Random, "randint", side_effect=lambda lo, hi: value if hi == 100 else hi):
+                    submit_turn(match, *(_DEF_PASS if pet else "basic_attack", _DEF_PASS)[::seat])
+                lines = _turn_lines(match, match.turn)
+                assert (defender.res.hp < defender.res.hp_max) == (value == threshold), lines
+                assert any("Miss!" in line for line in lines) == (value > threshold), lines
+
+
+def scenario_area_accuracy_and_forced_misses():
+    for seat in (1, -1):
+        for cast, spoiled, dodge, champion_hit, pet_hit in (
+            ("basic_attack", None, None, False, False),
+            ("multi_shot", None, None, True, True),
+            ("multi_shot", "earth_shock", None, True, True),
+            ("multi_shot", "typhoon_disoriented", None, False, False),
+            ("multi_shot", None, "blink", False, True),
+            ("multi_shot", None, "iceblock", False, True),
+        ):
+            match = make_match(*("hunter", "mage")[::seat])
+            hunter, mage = _player_states(match)[::seat]
+            _add_pet(mage, "pet", "barrens_boar")
+            pet = mage.pets["pet"]
+            if spoiled:
+                effects.apply_effect_by_id(hunter, spoiled, overrides={"duration": 1})
+            # Even a roll of 1 cannot pass this ordinary accuracy check.
+            with patch.object(resolver, "hit_chance", return_value=0):
+                submit_turn(match, *(cast, dodge or _DEF_PASS)[::seat])
+            lines = _turn_lines(match, 1)
+            assert (mage.res.hp < mage.res.hp_max) == champion_hit, lines
+            assert (pet.hp < pet.hp_max) == pet_hit, lines
+            if cast == "basic_attack":
+                assert any("Miss!" in line for line in lines), lines
+
+
+def scenario_outgoing_before_recipient_mitigation():
+    # Raw 20 becomes 24, then 20 against 8 DEF. Rounding before Wrath gives 19.
+    for seat in (1, -1):
+        for route in ("direct", "guard", "area"):
+            match = make_match(*("hunter", "hunter")[::seat])
+            caster, target = _player_states(match)[::seat]
+            caster.stats.update(crit=0, atk=13 if route == "area" else 80)
+            effects.apply_effect_by_id(caster, "avenging_wrath")
+            target.stats["def"] = 100 if route == "guard" else 8
+            if route != "direct":
+                guard = _guard_with_boar(target)
+                guard.stats["def"] = 8
+            cast = "multi_shot" if route == "area" else "basic_attack"
+            with patch.object(resolver, "roll", return_value=4), patch.object(resolver, "hit_chance", return_value=100):
+                submit_turn(match, *(cast, _DEF_PASS)[::seat])
+            assert target.res.hp_max - target.res.hp == (0 if route == "guard" else 20), route
+            if route != "direct":
+                assert guard.hp_max - guard.hp == 20, route
+            assert match.combat_totals[caster.sid]["damage"] == (40 if route == "area" else 20)
+
+
 def scenario_aoe_resolves_targets_independently() -> bool:
     # Champion mitigation should not pre-reduce the AoE packet used for pet resolution.
     mitigation = make_match("hunter", "warlock", seed=4242)
@@ -180,6 +270,9 @@ def scenario_aoe_resolves_targets_independently() -> bool:
     warlock.stats["def"] = 120
     _add_pet(warlock, "a_imp")
     _add_pet(warlock, "b_imp")
+    # Keep the HP cap above even a critical hit so we measure mitigation.
+    for pet in warlock.pets.values():
+        pet.hp = pet.hp_max = 50
     imp_ids = sorted(warlock.pets.keys())
     champion_hp_before = warlock.res.hp
     pet_hp_before = {pid: warlock.pets[pid].hp for pid in imp_ids}
@@ -568,7 +661,7 @@ def scenario_dragonwrath_multihit_duplicate_logs_as_single_line() -> bool:
 
 
 def scenario_passive_damage_event_preserves_multihit_instances_for_formatting_and_absorbs() -> bool:
-    match = make_match("warrior", "priest", seed=123)
+    match = make_match("warrior", "priest", seed=124)
     target = match.state[match.players[1]]
     effects.add_absorb(target, 25, source_name="Power Word: Shield", effect_id="power_word_shield")
 
@@ -1958,6 +2051,26 @@ def _cast_from_both_seats(caster_class, ability_id, target_class, reply, *, hp, 
 
 def scenario_death_backlash_ignores_seat_order() -> bool:
     backlash = "from the backlash of Shadow Word: Death"
+    for seat in (1, -1):
+        for guarded in (True, False):
+            for lethal in (True, False):
+                match = make_match(*("priest", "hunter")[::seat])
+                priest, hunter = _player_states(match)[::seat]
+                hp = 1 if lethal else hunter.res.hp_max
+                if guarded:
+                    boar = _guard_with_boar(hunter, hp=hp)
+                    boar.action_consumed = True
+                else:
+                    hunter.res.hp = hp
+                with patch.object(resolver, "hit_chance", return_value=100):
+                    submit_turn(match, *("death", _DEF_PASS)[::seat], allow_overkill=lethal)
+                if guarded:
+                    assert hunter.res.hp == hunter.res.hp_max and (boar.hp <= 0) == lethal
+                else:
+                    assert (hunter.res.hp <= 0) == lethal
+                dealt = match.combat_totals[priest.sid]["damage"]
+                assert dealt > 0 and priest.res.hp_max - priest.res.hp == (0 if lethal else dealt)
+                assert sum(backlash in line for line in match.log) == int(not lethal)
     blades = {"weapon": "twin_blades_azzinoth"}
 
     # Death deals 46 to a target below 20%. A heal from damage saves them, so the Priest pays.

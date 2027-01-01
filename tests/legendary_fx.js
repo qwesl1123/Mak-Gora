@@ -2,10 +2,12 @@
 (() => {
   const handlers = {};
   const requests = [];
+  const snapshotRequests = [];
   window.io = () => ({
     on(name, fn) { (handlers[name] ??= []).push(fn); },
     emit(name, data) {
       if (name === "duel_log_sync_request") requests.push(data);
+      if (name === "duel_snapshot_request") snapshotRequests.push(data);
     },
   });
   function receive(name, ...args) {
@@ -254,6 +256,34 @@
     reply(0, range("d", 1, 40));
     check(!lastLogLength && ![...delays.values()].some(job => job.ms === LOG_SYNC_TIMEOUT_MS),
       "Disconnect leaked recovery state");
+  }
+
+  function testSnapshotRecovery() {
+    const notice = turn => receive("duel_turn_committed", { match_id: "lost", turn });
+    const snapshot = turn => receive("duel_snapshot", { ...range("lost", 1, 0), phase: "combat", turn });
+    receive("duel_role", "P1", "lost");
+    snapshot(2);
+    notice(2);
+    receive("duel_turn_committed", { match_id: "other", turn: 3 });
+    check(!snapshotRequests.length, "Current or unrelated turn triggered recovery");
+    notice(3);
+    for (let i = 0; i < 3; i++) {
+      notice(3);
+      fire(delays, LOG_SYNC_TIMEOUT_MS);
+    }
+    notice(3);
+    check(snapshotRequests.length === 3 && snapshotRequests.every(r => r.match_id === "lost" && r.turn === 2),
+      "Snapshot retry limit failed");
+    snapshot(3);
+    notice(4);
+    const stale = [...delays.values()].find(job => job.ms === LOG_SYNC_TIMEOUT_MS);
+    snapshot(4);
+    snapshot(3);
+    stale.fn();
+    check(currentTurn === 4 && snapshotRequests.length === 4, "Old timer or snapshot rolled back recovery");
+    notice(5);
+    receive("disconnect");
+    check(![...delays.values()].some(job => job.ms === LOG_SYNC_TIMEOUT_MS), "Disconnect leaked turn retry");
   }
 
   function testLiveRecovery(hidePage) {
@@ -577,6 +607,7 @@
     testSharedDusk();
     testHistory();
     testLogSync();
+    testSnapshotRecovery();
     testLiveRecovery(hidePage);
   }
 
