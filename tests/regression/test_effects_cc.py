@@ -521,6 +521,38 @@ def scenario_typhoon_respects_protection_and_redirect() -> bool:
     return True
 
 
+def scenario_same_turn_denial_names_its_control() -> bool:
+    """Control cast on the same turn names itself in the denial, whoever is player 1 and whatever it stops."""
+    controls = (("warrior", "storm_bolt", "stunned"), ("warlock", "fear", "feared"),
+                ("mage", "ring_of_ice", "frozen"), ("druid", "cyclone", "cycloned"))
+    with patch("games.duel.engine.resolver.hit_chance", lambda *_: 100):
+        for order in (1, -1):
+            for caster_class, control, word in controls:
+                # Casts that resolve at once, a hit, one that resolves last, a dodge and a defense.
+                for victim_class, action in (
+                    ("shaman", "thunderstorm"), ("shaman", "elemental_insight"), ("shaman", "ancestral_guidance"),
+                    ("shaman", "elemental_blast"), ("shaman", "cure_toxins"), ("mage", "blink"), ("warrior", "die_by_sword"),
+                ):
+                    match = make_match(*(caster_class, victim_class)[::order], seed=123)
+                    caster, victim = _player_states(match)[::order]
+                    if "requires_form" in ABILITIES[control]:
+                        effects.apply_form(caster, ABILITIES[control]["requires_form"])
+                    submit_turn(match, *(control, action)[::order])
+                    denied = f"{participant_ref(victim.sid)} tries to use {ABILITIES[action]['name']} but is {word} and cannot act."
+                    assert denied in _turn_lines(match, 1), (order, control, action, _turn_lines(match, 1))
+                    assert not victim.cooldowns.get(action)
+
+                # A priority defense that control cannot stop still goes off.
+                match = make_match(*(caster_class, "rogue")[::order], seed=123)
+                caster, rogue = _player_states(match)[::order]
+                effects.remove_stealth(rogue)
+                if "requires_form" in ABILITIES[control]:
+                    effects.apply_form(caster, ABILITIES[control]["requires_form"])
+                submit_turn(match, *(control, "cloak")[::order])
+                assert _has_effect(rogue, "cloak_of_shadows"), (order, control, _turn_lines(match, 1))
+    return True
+
+
 def scenario_immunity_beats_crowd_control() -> bool:
     def defend(attacker_class: str, harmful: str, defender_class: str, defensive: str, held_by: str | None, order: int) -> tuple[Any, Any, list[str]]:
         match = make_match(*(attacker_class, defender_class)[::order], seed=123)

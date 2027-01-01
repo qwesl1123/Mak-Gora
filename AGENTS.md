@@ -792,7 +792,7 @@ unless the object type is explicit and constrained.
 * Immunity beats crowd control and debuffs cast on the same turn, whoever is player 1. That includes an immunity cast while already crowd controlled (`allow_while_crowd_control`), such as Ice Block.
 * An unfiltered `remove_crowd_control` self effect ends all crowd control its caster is in, Cyclone included. It goes by the `incapacitating_cc` tag, which every effect that stops an enemy from acting must have.
 
-An effect's `cant_act_reason` names its kind of crowd control. The `immune_stun` flag blocks `stunned` and `immune_fear` blocks `feared`. An ability with `cast_through` set to one reason ignores only those locks, including during same-turn control prediction. A `remove_crowd_control` entry with a `reason` ends only matching control.
+An effect's `cant_act_reason` names its kind of crowd control. A denied cast says it, as in `but is stunned and cannot act.`, also for control cast on the same turn. The `immune_stun` flag blocks `stunned` and `immune_fear` blocks `feared`. An ability with `cast_through` set to one reason ignores only those locks, including during same-turn control prediction. A `remove_crowd_control` entry with a `reason` ends only matching control.
 
 An effect with `entity_type`, such as Lichborne, changes what its bearer is while it runs. Read it with `current_entity_type()` and never from the champion's own field.
 

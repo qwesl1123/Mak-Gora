@@ -2559,7 +2559,7 @@ def can_cast_while_crowd_control(
         return True
     if not ability.get("priority_defensive"):
         return False
-    return incoming_cc and reason == "stunned"
+    return incoming_cc and reason in ("stunned", "cycloned")
 
 
 def resolve_action_denial_stage(
@@ -2574,14 +2574,10 @@ def resolve_action_denial_stage(
     actor_cannot_act = start_locked or (include_runtime_cant_act and cannot_act(actor))
     if not actor_cannot_act:
         return None
-    reason = get_cant_act_reason(actor, ignore_reason=ability.get("cast_through"))
-    if ability.get("cast_through") and incoming_cc_reason:
-        reason = reason or incoming_cc_reason
     # Crowd control cast this turn may not have landed yet, so the actor's own
     # effects cannot always tell a stun from a fear.
-    if can_cast_while_crowd_control(
-        ability, actor, reason=reason or incoming_cc_reason, incoming_cc=bool(incoming_cc_reason)
-    ):
+    reason = get_cant_act_reason(actor, ignore_reason=ability.get("cast_through")) or incoming_cc_reason
+    if can_cast_while_crowd_control(ability, actor, reason=reason, incoming_cc=bool(incoming_cc_reason)):
         return None
     if has_flag(actor, "cycloned"):
         reason_text = "is cycloned and cannot act"
@@ -4679,11 +4675,10 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             flags = effect.get("flags", {}) or {}
             if flags.get("stunned") or effect.get("cant_act_reason"):
                 through = turn_ctx.immediate_contexts[target_sid].get("ability", {}).get("cast_through")
-                if through:
-                    if effect.get("cant_act_reason") == through:
-                        continue
-                    if flags.get("cycloned"):
-                        return "cycloned"
+                if through and effect.get("cant_act_reason") == through:
+                    continue
+                if flags.get("cycloned"):
+                    return "cycloned"
                 return effect.get("cant_act_reason") or "stunned"
         return None
 
