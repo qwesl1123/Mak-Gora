@@ -243,7 +243,7 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "corruption": {
         "type": "dot",
         "name": "Corruption",
-        "duration": 8,
+        "duration": 7,
         "category": "dot",
         "school": "magical",
         "subschool": "shadow",
@@ -256,7 +256,7 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "type": "dot",
         "name": "Unstable Affliction",
         "dispel_damage": {"scaling": {"int": 0.7}, "dice": {"type": "d6", "power_on": "roll"}},
-        "duration": 10,
+        "duration": 8,
         "category": "dot",
         "school": "magical",
         "subschool": "shadow",
