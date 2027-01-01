@@ -33,13 +33,13 @@ DISEASES = ("frost_fever", "blood_plague")
 TABLE = {
     "howling_blast": (0, 3, "magical", "frost", 0.5, "d4"),
     "blood_boil": (0, 5, "magical", "shadow", 0.4, "d4"),
-    "runic_strike": (15, 0, "physical", None, 0.8, "d6"),
+    "runic_strike": (20, 0, "physical", None, 1.3, "d6"),
     "asphyxiate": (0, 10, "magical", "shadow", None, None),
     "icebound_fortitude": (0, 18, None, None, None, None),
     "raise_dead": (0, 10, None, None, None, None),
     "dark_transformation": (10, 15, None, None, None, None),
     "apocalypse": (0, 15, "magical", "shadow", 0.3, "d6"),
-    "death_coil": (15, 0, "magical", "shadow", 0.7, "d4"),
+    "death_coil": (10, 0, "magical", "shadow", 0.9, "d4"),
     "death_strike": (5, 4, "physical", None, 0.5, "d6"),
     "summon_gargoyle": (60, 40, None, None, None, None),
     "sacrificial_pact": (0, 15, "magical", "shadow", 0.7, "d4"),
@@ -49,7 +49,7 @@ TABLE = {
 }
 NEEDS_GHOUL = ("dark_transformation", "sacrificial_pact")
 # With 11 Attack, no Defense and every die showing 2.
-HIT = {"howling_blast": 7, "blood_boil": 6, "runic_strike": 10, "apocalypse": 5, "death_coil": 9, "death_strike": 7,
+HIT = {"howling_blast": 7, "blood_boil": 6, "runic_strike": 16, "apocalypse": 5, "death_coil": 11, "death_strike": 7,
        "sacrificial_pact": 9}
 TICK = {"frost_fever": 3, "blood_plague": 4}
 
@@ -450,10 +450,10 @@ def scenario_lichborne_heals_for_half_of_the_damage_dealt() -> None:
             lines = turn("lichborne")
             assert (enemy.res.hp, heal(knight, lines), knight.res.hp) == (493, 3, 103), lines
             assert match.combat_totals[knight.sid]["healing"] == 3
-            # Then a hit and both diseases: 10 + 3 + 4. The turn after that heals nothing.
+            # Then a hit and both diseases: 16 + 3 + 4. The turn after that heals nothing.
             lines = turn("runic_strike")
-            assert (enemy.res.hp, heal(knight, lines), knight.res.hp) == (476, 8, 111), lines
-            assert heal(knight, turn("runic_strike")) == 0 and knight.res.hp == 111
+            assert (enemy.res.hp, heal(knight, lines), knight.res.hp) == (470, 11, 114), lines
+            assert heal(knight, turn("runic_strike")) == 0 and knight.res.hp == 114
 
             # Pets of the enemy count, own pets and shields do not.
             _, knight, enemy, turn = _duel(seat, "hunter")
@@ -473,7 +473,7 @@ def scenario_lichborne_heals_for_half_of_the_damage_dealt() -> None:
             knight.res.hp = 100
             effects.apply_effect_by_id(knight, "lichborne")
             effects.add_absorb(enemy, 6, source_name="Ice Barrier", effect_id="ice_barrier")
-            assert heal(knight, turn("runic_strike")) == (500 - enemy.res.hp) // 2 == 2
+            assert heal(knight, turn("runic_strike")) == (500 - enemy.res.hp) // 2 == 5
 
             # It comes before the winner check. Cyclone stops it.
             match, knight, enemy, turn = _duel(seat)
@@ -481,7 +481,7 @@ def scenario_lichborne_heals_for_half_of_the_damage_dealt() -> None:
             effects.apply_effect_by_id(knight, "lichborne")
             effects.apply_effect_by_id(knight, "corruption", overrides={"duration": 3, "tick_damage": 4, "source_sid": enemy.sid})
             lines = turn("runic_strike")
-            assert knight.res.hp == 2 and match.phase == "combat", lines
+            assert knight.res.hp == 5 and match.phase == "combat", lines
             _, knight, enemy, turn = _duel(seat)
             knight.res.hp = 100
             _infect(knight, enemy)
@@ -494,7 +494,7 @@ def scenario_lichborne_heals_for_half_of_the_damage_dealt() -> None:
             enemy.res.hp, enemy.stats["int"] = 400, 0
             effects.apply_effect_by_id(knight, "lichborne")
             lines = turn("runic_strike", "mindgames")
-            assert (enemy.res.hp, heal(knight, lines), knight.res.hp) == (410, 0, 500), lines
+            assert (enemy.res.hp, heal(knight, lines), knight.res.hp) == (416, 0, 500), lines
 
             # Weapon effects at the end of the turn count too.
             _, knight, enemy, turn = _duel(seat, "mage", {"weapon": "shadowmourne"})
@@ -1039,12 +1039,12 @@ def scenario_dark_simulacrum_steals_one_cast() -> None:
                 assert "casts" not in button(match, knight) and knight.cooldowns[steal] and knight.res.runic_power == 90
 
             # In a mirror match the stolen Death Coil is free, next to the Death Knight's own.
-            _, knight, enemy, turn = _duel(seat, "death_knight", power=25)
-            enemy.res.runic_power = 15
+            _, knight, enemy, turn = _duel(seat, "death_knight", power=20)
+            enemy.res.runic_power = 10
             turn(steal, "death_coil")
             turn("death_coil")
             assert knight.res.runic_power == 0 and effects.has_effect(knight, steal)
-            assert "Deals 9 Shadow damage." in turn(steal)[0] and not effects.has_effect(knight, steal)
+            assert "Deals 11 Shadow damage." in turn(steal)[0] and not effects.has_effect(knight, steal)
 
             # Frenzied Regeneration heals by the Rage the Druid spent.
             _, knight, enemy, turn = _duel(seat, "druid")
@@ -1493,10 +1493,10 @@ def scenario_death_knight_items_and_double_ko() -> None:
             _, knight, enemy, turn = _duel(seat, items={"armor": "challengers_chestplate"}, power=60)
             assert effects.challenger_resource_stance_mode(knight) == "might"
             turn("runic_strike")
-            assert knight.res.runic_power == 60 - 18
+            assert knight.res.runic_power == 60 - 24
             assert effects.challenger_resource_stance_mode(knight) == "wrath"
             turn("howling_blast")
-            assert knight.res.runic_power == 42 + 19
+            assert knight.res.runic_power == 36 + 19
             # Rage Crystal adds no Runic Power, and there is no Rage to gain.
             _, knight, enemy, turn = _duel(seat, "warrior", items={"trinket": "rage_crystal"}, power=0)
             turn("howling_blast", "overpower")

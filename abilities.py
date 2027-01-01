@@ -810,7 +810,7 @@ ABILITIES = {
         "tags": ["spell", "attack", "magic"],
         "cooldown": 8,
         "classes": ["warlock"],
-        "dot": {"id": "corruption", "duration": 8},
+        "dot": {"id": "corruption", "duration": 7},
         "direct_damage": False,
     },
     "unstable_affliction": {
@@ -824,7 +824,7 @@ ABILITIES = {
         "tags": ["spell", "attack", "magic"],
         "cooldown": 10,
         "classes": ["warlock"],
-        "dot": {"id": "unstable_affliction", "duration": 10},
+        "dot": {"id": "unstable_affliction", "duration": 8},
         "direct_damage": False,
     },
     "agony": {
@@ -1691,9 +1691,9 @@ ABILITIES = {
     "runic_strike": {
         "name": "Runic Strike",
         "display_color": "#C41E3A",
-        "cost": {"runic_power": 15},
+        "cost": {"runic_power": 20},
         "dice": {"type": "d6", "power_on": "roll"},
-        "scaling": {"atk": 0.8},
+        "scaling": {"atk": 1.3},
         "damage_type": "physical",
         "tags": ["attack", "physical"],
         "cooldown": 0,
@@ -1780,9 +1780,9 @@ ABILITIES = {
     "death_coil": {
         "name": "Death Coil",
         "display_color": "#C41E3A",
-        "cost": {"runic_power": 15},
+        "cost": {"runic_power": 10},
         "dice": {"type": "d4", "power_on": "roll"},
-        "scaling": {"atk": 0.7},
+        "scaling": {"atk": 0.9},
         "damage_type": "magic",
         "school": "magical",
         "subschool": "shadow",

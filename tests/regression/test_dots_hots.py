@@ -1626,8 +1626,8 @@ def scenario_dot_balance_per_turn_values_and_durations() -> bool:
     checks = [
         ("priest", "vampiric_touch", "vampiric_touch", 0.3, 6, 4),
         ("priest", "devouring_plague", "devouring_plague", 0.4, 4, 7),
-        ("warlock", "corruption", "corruption", 0.2, 4, 8),
-        ("warlock", "unstable_affliction", "unstable_affliction", 0.3, 4, 10),
+        ("warlock", "corruption", "corruption", 0.2, 4, 7),
+        ("warlock", "unstable_affliction", "unstable_affliction", 0.3, 4, 8),
     ]
     for caster_class, ability_id, effect_id, scale, die_max, expected_duration in checks:
         match = make_match(caster_class, "warrior", seed=6101)

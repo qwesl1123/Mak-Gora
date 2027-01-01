@@ -72,8 +72,8 @@ window.WHATS_NEW = [
           {
             name: "Strikes",
             abilities: [
-              { name: "Runic Strike", cost: "15", wait: 0, text: "A heavy weapon strike, every turn if you can pay for it." },
-              { name: "Death Coil", cost: "15", wait: 0, text: "The same idea with Shadow magic, for enemies in heavy armor." },
+              { name: "Runic Strike", cost: "20", wait: 0, text: "A heavy weapon strike, every turn if you can pay for it." },
+              { name: "Death Coil", cost: "10", wait: 0, text: "The same idea with Shadow magic, for enemies in heavy armor." },
               { name: "Death Strike", cost: "5", wait: 4, text: "Heals you for 60% of the HP you lost in the last 2 turns. The current turn doesn't count." },
             ],
           },
@@ -173,6 +173,10 @@ window.WHATS_NEW = [
           "Shadow Word: Death hits back only if the champion or pet that took the hit survives after healing.",
           "Vampiric Touch costs 30 Mana and lasts 4 turns.",
           "When Unstable Affliction is dispelled, it hits whoever had it for 70% of the caster's Intellect plus d6 Shadow damage.",
+          "Corruption now lasts 7 turns instead of 8.",
+          "Unstable Affliction now lasts 8 turns instead of 10.",
+          "Runic Strike now costs 20 Runic Power instead of 15 and deals 1.3 x Attack plus d6, up from 0.8 x Attack.",
+          "Death Coil now costs 10 Runic Power instead of 15 and deals 0.9 x Attack plus d4, up from 0.7 x Attack.",
           "The log shows a defense before what it stops, and weapon and pet hits right under the attack that caused them.",
           "When an immunity stops an attack, the log names it.",
           "The War Council box keeps its size, and totems show what they are.",
