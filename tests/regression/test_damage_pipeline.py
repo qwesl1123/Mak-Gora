@@ -195,7 +195,7 @@ def scenario_champion_and_pet_hit_chance():
             (False, crystal, None, 89),
             (True, None, None, 94),      # Imp vs Rogue
             (False, None, "cat", 86),
-            (False, None, "bear", 93),
+            (False, None, "bear", 90),
             (True, None, "bear", 95),
         ):
             for value in (threshold, threshold + 1):

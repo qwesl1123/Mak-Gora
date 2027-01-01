@@ -167,6 +167,7 @@ window.WHATS_NEW = [
           "The log says that Astral Shift is ready on the turn it becomes usable, not one turn late.",
           "Champions and pets now hit based on Accuracy minus Evasion, with a minimum of 15% and a maximum of 95%.",
           "Base Evasion is now 4% for Rogues, 2% for Mages, Druids and Hunters, 0% for Death Knights and 1% for everyone else.",
+          "Bear Form reduces Evasion by 2 percentage points, leaving an unequipped Druid at 0%.",
           "Area attacks skip the accuracy roll, but Typhoon can still make them miss.",
           "Damage bonuses now apply before each champion or pet reduces the damage.",
           "Shadow Word: Death hits back only if the champion or pet that took the hit survives after healing.",

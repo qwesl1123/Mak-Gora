@@ -724,7 +724,7 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "type": "stat_mods",
         "name": "Bear Form",
         "duration": 999,
-        "mods": {"atk": 1, "def": 15, "eva": -5, "physical_reduction": 3},
+        "mods": {"atk": 1, "def": 15, "eva": -2, "physical_reduction": 3},
     },
     "cat_form": {
         "type": "form",

@@ -861,7 +861,7 @@ AoE should not accidentally use single-target redirect logic.
 Champions and pets use `rules.hit_chance()` for ordinary accuracy rolls.
 Subtract effective Evasion from effective Accuracy in percentage points, then
 clamp the result to 15–95%. Keep signed gear and form modifiers until that
-final clamp. For example, Bear Form still subtracts 5 Evasion.
+final clamp.
 
 Use `is_aoe_ability()` to skip the ordinary Accuracy/Evasion roll for an area
 cast and all its recipients. Keep explicit misses, weapon misfires, immunity,

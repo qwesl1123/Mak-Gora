@@ -992,6 +992,8 @@ def scenario_druid_form_cards_match_live_stats() -> bool:
         assert tip == SOCKETS.snapshot_for(match, other)["enemy_champion_mouseover"]
         stats = {**tip["stats"], **tip["mitigations"]}
         changes = {key: stat["value"] - stat["base"] for key, stat in stats.items() if stat["value"] != stat["base"]}
+        if command == "bear":
+            assert stats["eva"]["value"] == 0
         if command == "moonkin":
             assert changes["int"] == 6, "Moonkin grants +6 Intellect, even after a recast"
 
@@ -1000,6 +1002,11 @@ def scenario_druid_form_cards_match_live_stats() -> bool:
         shown = re.findall(r'<span class="stat">([+-]\d+ [^<]+)</span>', card)
         expected = [f"{delta:+d} {labels[key]}" for key, delta in changes.items()]
         assert sorted(shown) == sorted(expected), (command, shown, expected)
+
+    geared = make_match("druid", "warrior", {"trinket": "unstable_arcanocrystal"})
+    submit_turn(geared, "bear", _DEF_PASS)
+    tip = SOCKETS.snapshot_for(geared, geared.players[0])["you_champion_mouseover"]
+    assert tip["stats"]["eva"]["value"] == 3, "Bear Form keeps the trinket's Evasion bonus"
     return True
 
 
