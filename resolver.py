@@ -162,6 +162,8 @@ from .effects import (
     build_effect,
     dispel_effects,
     dispel_matching,
+    dispel_random,
+    extend_effect,
     remove_crowd_control,
     apply_ability_dot,
     remaining_dot_damage,
@@ -832,9 +834,16 @@ def _self_effect_cue(actor: PlayerState, effect_id: str) -> str:
     return status_cue(actor, effect_id)
 
 
+def _extend_running_effect(actor: PlayerState, entry: Mapping[str, Any], log_parts: list[str]) -> None:
+    """Handle an ``extend_effect`` entry. Without a running effect it does and says nothing."""
+    if extend_effect(actor, entry["effect_id"], entry["turns"]):
+        log_parts.append(entry["log"] + status_cue(actor, entry["effect_id"]))
+
+
 def _apply_effect_entries_stage(
     *,
     dispels: list[tuple[PlayerState, Dict[str, Any]]],
+    rng: Any,
     actor: PlayerState,
     target: PlayerState | PetState,
     ability: Dict[str, Any],
@@ -865,6 +874,16 @@ def _apply_effect_entries_stage(
         target_entries.extend(target.pets[pet_id] for pet_id in sorted((target.pets or {}).keys()))
 
     for entry in ability.get("self_effects", []) or []:
+        if entry.get("type") == "extend_effect":
+            _extend_running_effect(actor, entry, log_parts)
+            continue
+        if entry.get("type") == "dispel" and entry.get("random"):
+            cleared = dispel_random(actor, entry["random"], rng)
+            dispels.extend((actor, fx) for fx in cleared if fx.get("dispel_damage"))
+            names = ", ".join(str(fx.get("name") or effect_name(fx["id"])) for fx in cleared)
+            log_parts.append(entry["log"].replace("{effects}", names) + status_cue(actor, *(fx["id"] for fx in cleared))
+                             if cleared else entry["nothing_log"])
+            continue
         if entry.get("type") == "dispel":
             cleared = []
             removed = dispel_effects(
@@ -1048,6 +1067,7 @@ def _resolve_effect_application_stage(
         if apply_entries and (has_self_effects or has_target_effects):
             _apply_effect_entries_stage(
                 dispels=dispels,
+                rng=rng,
                 actor=actor,
                 target=target,
                 ability=ability,
@@ -2503,6 +2523,9 @@ def _action_log_priority(ability: Mapping[str, Any], *, has_reaction: bool) -> i
         return 2
     # The defense tag alone also covers heals, summons and form changes.
     for entry in ability.get("self_effects") or ():
+        # A cure is over before any hit lands, so it never removes a disease cast this turn.
+        if entry.get("type") == "dispel":
+            return 2
         effect = build_effect(entry.get("id"), overrides=entry.get("overrides"))
         if effect_has_tag(effect, "blink_like") or (
             "defense" in (ability.get("tags") or ())
@@ -3524,6 +3547,17 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         )
         return result.missed, result.miss_log, result.skip_aoe_champion, result.aoe_immune_log
 
+    def grant_flat_resource_gain(
+        actor: PlayerState, ability: Dict[str, Any], log_parts: list[str], challenger_mode: str | None
+    ) -> None:
+        """Grant the ``resource_gain`` of a cast without damage, in a sentence of its own."""
+        for resource, amount in ability.get("resource_gain", {}).items():
+            gained = grant_resource(actor, resource, amount, challenger_mode=challenger_mode)
+            if gained > 0:
+                verb = "Restores" if resource in ("mp", "energy") else "Generates"
+                log_parts.append(f"{verb} {gained} {resource_log_name(resource)}."
+                                 + resource_cue(actor, **{resource: gained}))
+
     def resolve_action(actor_sid: str, target_sid: str, action: Dict[str, Any]) -> ActionResult:
         selection = resolve_action_selection_modifiers(turn_ctx, actor_sid, target_sid, action)
         if selection.get("resolved"):
@@ -3944,11 +3978,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
 
         if not has_damage:
-            for resource, amount in ability.get("resource_gain", {}).items():
-                gained = grant_resource(actor, resource, amount, challenger_mode=action_challenger_mode)
-                if gained > 0:
-                    log_parts.append(f"Generates {gained} {resource_log_name(resource)}."
-                                     + resource_cue(actor, **{resource: gained}))
+            grant_flat_resource_gain(actor, ability, log_parts, action_challenger_mode)
             _apply_cooldown_resets_on_cast(actor, ability, log_parts, reset_cooldown)
             set_cooldown(actor, ability_id, ability)
             if offensive_action and turn_ctx.stealth_start_at_turn_begin.get(actor_sid, False):
@@ -4158,6 +4188,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                                 log_message=str(effect.get("log")).replace("{actor}", participant_ref(actor_sid)) if effect.get("log") else None,
                             )
                 for entry in ability.get("self_effects_on_hit", []) or []:
+                    if entry.get("type") == "extend_effect":
+                        _extend_running_effect(actor, entry, log_parts)
+                        continue
                     if not entry.get("id"):
                         continue
                     chance = float(entry.get("chance", 1.0) or 1.0)
@@ -4799,6 +4832,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 return
         if ability.get("steals_ability"):
             log_parts[0] = steal_ability(actor, target, ability_id, ability, log_parts[0])
+        grant_flat_resource_gain(actor, ability, log_parts, action_challenger_mode)
         resolve_effect_application(
             actor_sid,
             actor,

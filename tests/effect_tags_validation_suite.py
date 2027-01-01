@@ -78,6 +78,7 @@ PHASE_A_UNTAGGED = {
     "avenging_wrath",
     "ironfur",
     "typhoon_disoriented",
+    "thunderstorm",
     "item_passive_template",
     "bear_form_stats",
     "cat_form_stats",

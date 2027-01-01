@@ -1550,6 +1550,72 @@ ABILITIES = {
             {"ability_id": "frost_shock", "chance": 0.05},
         ],
     },
+    "elemental_blast": {
+        "name": "Elemental Blast",
+        "display_color": "#0070DD",
+        "cost": {"mp": 8},
+        "dice": {"type": "d6", "power_on": "roll"},
+        "scaling": {"int": 1.0},
+        "damage_type": "magic",
+        "school": "magical",
+        "subschool": "nature",
+        "tags": ["spell", "attack", "magic"],
+        "cooldown": 10,
+        "classes": ["shaman"],
+        "on_hit_effects": [
+            {"id": "lava_surge", "chance": 0.3, "log": "{actor} has Lava Surge!", "separate_log": True},
+            {"id": "flame_dance", "chance": 0.3, "log": "{actor} has Flame Dance!", "separate_log": True},
+        ],
+        "self_effects_on_hit": [
+            {"type": "extend_effect", "effect_id": "ancestral_guidance", "turns": 1,
+             "log": "Ancestral Guidance lasts 1 turn longer."}
+        ],
+    },
+    "thunderstorm": {
+        "name": "Thunderstorm",
+        "display_color": "#0070DD",
+        "cost": {"mp": 10},
+        "dice": None,
+        "tags": ["control", "spell"],
+        "school": "magical",
+        "subschool": "nature",
+        "cooldown": 8,
+        "classes": ["shaman"],
+        "target_effects": [
+            {"id": "thunderstorm", "duration": 2, "log": "Thunder hurls the enemy back."}
+        ],
+    },
+    "elemental_insight": {
+        "name": "Elemental Insight",
+        "display_color": "#0070DD",
+        "cost": {"mp": 0},
+        "dice": None,
+        "tags": ["spell", "utility"],
+        "school": "magical",
+        "subschool": "nature",
+        "cooldown": 6,
+        "classes": ["shaman"],
+        "resource_gain": {"mp": 15},
+        "self_effects": [
+            {"type": "extend_effect", "effect_id": "ancestral_guidance", "turns": 1,
+             "log": "Ancestral Guidance lasts 1 turn longer."}
+        ],
+    },
+    "cure_toxins": {
+        "name": "Cure Toxins",
+        "display_color": "#0070DD",
+        "cost": {"mp": 8},
+        "dice": None,
+        "tags": ["spell", "utility"],
+        "school": "magical",
+        "subschool": "nature",
+        "cooldown": 6,
+        "classes": ["shaman"],
+        "self_effects": [
+            {"type": "dispel", "random": {"poison": 1, "disease": 2},
+             "log": "Cures {effects}.", "nothing_log": "There is nothing to cure."}
+        ],
+    },
     "healing_stream": {
         "name": "Healing Stream",
         "display_color": "#0070DD",

@@ -477,7 +477,7 @@ When a resource gain is logged, the log must use the actual amount returned by `
 
 Every gain needs a cue in the log text, or its bar moves only after the whole turn has played:
 
-* A gain set in ability data (`resource_gain`, `resource_gain_on_dealt`, `on_hit_resource_gains`) has one already. It needs no words of its own, because its bar moves with the number of the hit. A flat `resource_gain` on an ability without damage gets its own sentence.
+* A gain set in ability data (`resource_gain`, `resource_gain_on_dealt`, `on_hit_resource_gains`) has one already. It needs no words of its own, because its bar moves with the number of the hit. A flat `resource_gain` on an ability without damage gets its own sentence, "Restores" for Mana and Energy and "Generates" for the others.
 * New code that grants a resource puts `resource_cue(player, rage=gained)` on the text of what caused it, with the returned amount.
 * A flat gain moves its bar once, with the first hit. A gain from damage is still one grant, but each hit shows its own part, extra strikes and pets hit by an area attack included. `reserve_gain_cues()` keeps a place at each number and `fill_gain_cues()` splits the granted amount over them. Log those lines only after the grant.
 * Only the small mana and energy refill at the end of a turn has no cue.
@@ -699,6 +699,8 @@ Current-turn application, expiry timing, cooldown ticking, and crowd-control dur
 
 Copies of a non-stacking effect run side by side, and each expires on its own. `on_reapply: "refresh"` on the template makes a new application replace the running copy instead, which absorbs always do. `persists_until_consumed` stops the duration from ticking.
 
+An entry of type `extend_effect` (`effect_id`, `turns`, `log`) makes a running effect on the caster last longer. In `self_effects` it happens on the cast, in `self_effects_on_hit` only when the hit lands. Without a running effect it does nothing and stays out of the log.
+
 When modifying effect duration behavior, add regression tests for:
 
 * same-turn application
@@ -796,7 +798,14 @@ An effect with `entity_type`, such as Lichborne, changes what its bearer is whil
 
 Disease and poison use `dispel_kind` for the panel and typed dispels. Damage and immunity still use school and subschool. Ice Block, Cloak of Shadows and Divine Shield cleanse dispellable magical DoTs (including poison DoTs) and dispellable magical diseases of any category. Mass Dispel leaves diseases and poisons in place.
 
-Both cleanses and Mass Dispel use `dispel_matching()` to identify the exact
+A `self_effects` entry of type `dispel` with `random`, such as Cure Toxins'
+`{"poison": 1, "disease": 2}`, removes that many random effects per `dispel_kind`.
+`log` fills `{effects}` with their names and `nothing_log` replaces it when there
+were none. It uses no RNG unless there is more to choose from than it may remove.
+A cure is over before any hit lands and is shown there, so an effect cast on the
+same turn stays.
+
+All cleanses and Mass Dispel use `dispel_matching()` to identify the exact
 instances removed. An effect can declare `dispel_damage` with scaling and dice.
 After removals, roll once per removed instance using its original `source_sid`
 and that caster's current stat. Apply its school and subschool to the champion
@@ -879,7 +888,7 @@ An action on the caster's own pets (`summon_pet_id` or `pet_heal`) resolves befo
 
 Pets other than totems obey effects that stop or spoil an attack, such as crowd control, `forced_miss` and `forced_miss_single_target`, like champions do.
 
-The `forced_miss` flag spoils every new hostile cast by the affected combatant, including control, new DoTs, all targets of an area attack and enemy-facing utility. Self effects, existing ticks, independent pets and automatic effects continue. For immediate effects, a dodge avoids Typhoon and hard control can prevent it. Opposing Typhoons both check the state before either lands. Predict control with the same miss check used for resolution.
+The `forced_miss` flag spoils every new hostile cast by the affected combatant, including control, new DoTs, all targets of an area attack and enemy-facing utility. Self effects, existing ticks, independent pets and automatic effects continue. For immediate effects, a dodge avoids Typhoon and Thunderstorm, and hard control can prevent them. Opposing Typhoons both check the state before either lands. Predict control with the same miss check used for resolution.
 
 `forced_miss_single_target`, such as Earth Shock's, spoils every harmful single-target cast, crowd control and pure DoTs included, and lets area attacks through. It also counts in same-turn control prediction, and its miss names the effect.
 
@@ -1046,7 +1055,7 @@ before the next action is chosen.
    stopped only when the resolved block belongs to that champion and matches
    an effect applied by that cast. Prediction, an older immunity, a pet's
    protection and a denied defense cannot promote the new cast.
-2. Otherwise show crowd control, then protection and immediate forced misses,
+2. Otherwise show crowd control, then protection, cures and immediate forced misses,
    then ordinary actions including heals. Within ordinary actions, put casts
    with a recorded post-damage reaction (such as Shadow Word: Death backlash)
    after those without one. Casts with `heal_from_damage` or
