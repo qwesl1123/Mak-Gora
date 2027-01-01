@@ -508,7 +508,7 @@ def scenario_typhoon_respects_protection_and_redirect() -> bool:
     match, warrior, _lines = cast("warrior", _DEF_PASS)
     assert _has_effect(warrior, "typhoon_disoriented")
     submit_turn(match, _DEF_PASS, "basic_attack")
-    assert any("cast Basic Attack." in line and line.endswith("Miss!") for line in _turn_lines(match, 3))
+    assert any("cast Basic Attack." in line and line.endswith("Miss because of Typhoon!") for line in _turn_lines(match, 3))
 
     # A guarding boar takes Typhoon like any other single-target control.
     match = make_match("druid", "hunter", seed=123)
@@ -518,6 +518,38 @@ def scenario_typhoon_respects_protection_and_redirect() -> bool:
     effects.apply_effect_by_id(hunter, "blocking_defence", overrides={"duration": 2, "redirect_to_pet_id": "guard"})
     submit_turn(match, "typhoon", _DEF_PASS)
     assert _has_effect(hunter.pets["guard"], "typhoon_disoriented") and not _has_effect(hunter, "typhoon_disoriented")
+    return True
+
+
+def scenario_same_turn_denial_names_its_control() -> bool:
+    """Control cast on the same turn names itself in the denial, whoever is player 1 and whatever it stops."""
+    controls = (("warrior", "storm_bolt", "stunned"), ("warlock", "fear", "feared"),
+                ("mage", "ring_of_ice", "frozen"), ("druid", "cyclone", "cycloned"))
+    with patch("games.duel.engine.resolver.hit_chance", lambda *_: 100):
+        for order in (1, -1):
+            for caster_class, control, word in controls:
+                # Casts that resolve at once, a hit, one that resolves last, a dodge and a defense.
+                for victim_class, action in (
+                    ("shaman", "thunderstorm"), ("shaman", "elemental_insight"), ("shaman", "ancestral_guidance"),
+                    ("shaman", "elemental_blast"), ("shaman", "cure_toxins"), ("mage", "blink"), ("warrior", "die_by_sword"),
+                ):
+                    match = make_match(*(caster_class, victim_class)[::order], seed=123)
+                    caster, victim = _player_states(match)[::order]
+                    if "requires_form" in ABILITIES[control]:
+                        effects.apply_form(caster, ABILITIES[control]["requires_form"])
+                    submit_turn(match, *(control, action)[::order])
+                    denied = f"{participant_ref(victim.sid)} tries to use {ABILITIES[action]['name']} but is {word} and cannot act."
+                    assert denied in _turn_lines(match, 1), (order, control, action, _turn_lines(match, 1))
+                    assert not victim.cooldowns.get(action)
+
+                # A priority defense that control cannot stop still goes off.
+                match = make_match(*(caster_class, "rogue")[::order], seed=123)
+                caster, rogue = _player_states(match)[::order]
+                effects.remove_stealth(rogue)
+                if "requires_form" in ABILITIES[control]:
+                    effects.apply_form(caster, ABILITIES[control]["requires_form"])
+                submit_turn(match, *(control, "cloak")[::order])
+                assert _has_effect(rogue, "cloak_of_shadows"), (order, control, _turn_lines(match, 1))
     return True
 
 
@@ -1992,7 +2024,7 @@ def scenario_typhoon_hostile_casts():
             if spell == "astral_explosion":
                 effects.add_absorb(enemy, 15, source_name="Shield")
             logs = turn(spell)
-            assert any("Miss!" in line for line in logs) and enemy.cooldowns.get(spell), logs
+            assert any("Miss because of Typhoon!" in line for line in logs) and enemy.cooldowns.get(spell), logs
             assert druid.res.hp == druid.res.hp_max and pet.hp == pet.hp_max, logs
             for target in (druid, pet):
                 assert not any(effect.get("type") == "dot" for effect in target.effects), logs
@@ -2007,17 +2039,17 @@ def scenario_typhoon_hostile_casts():
         assert not _has_effect(druid, "agony")
         assert any("Firebolt for" in line for line in logs) and any("from Corruption" in line for line in logs), logs
         logs = turn("unstable_affliction", _DEF_PASS)
-        assert not _has_effect(druid, "unstable_affliction") and any("Miss!" in line for line in logs), logs
+        assert not _has_effect(druid, "unstable_affliction") and any("Miss because of Typhoon!" in line for line in logs), logs
         assert not _has_effect(warlock, "typhoon_disoriented")
         logs = turn("fear", _DEF_PASS)
-        assert any("cast Fear." in line and "Miss!" not in line for line in logs), logs
+        assert any("cast Fear." in line and "Miss" not in line for line in logs), logs
 
         druid, warrior, turn = _typhoon_duel("warrior", order)
         warrior.build.items["trinket"] = "vial_of_shadows"
         for _ in range(4):
             turn(_DEF_PASS, _DEF_PASS)
         logs = turn("basic_attack")
-        assert any("cast Basic Attack." in line and "Miss!" in line for line in logs), logs
+        assert any("cast Basic Attack." in line and "Miss because of Typhoon!" in line for line in logs), logs
         assert sum("Vial of Shadows hits" in line for line in logs) == 2 and druid.res.hp < druid.res.hp_max, logs
 
 
@@ -2034,7 +2066,7 @@ def scenario_typhoon_immediate_control_and_utility():
             _add_pet(druid, "imp")
             logs = turn(spell, "wrath")
             assert any("cast Wrath." in line for line in logs), logs
-            assert any(f"cast {ABILITIES[spell]['name']}." in line and "Miss!" in line for line in logs), logs
+            assert any(f"cast {ABILITIES[spell]['name']}." in line and "Miss because of Typhoon!" in line for line in logs), logs
             assert not _has_effect(druid.pets["imp"], "feared")
 
         first, second, turn = _typhoon_duel("druid", order)
@@ -2047,7 +2079,7 @@ def scenario_typhoon_immediate_control_and_utility():
             if opponent == "death_knight":
                 enemy.res.runic_power = 10
             logs = turn(spell)
-            assert "cast Typhoon." in logs[0] and logs[1].endswith("Miss!"), logs
+            assert "cast Typhoon." in logs[0] and logs[1].endswith("Miss because of Typhoon!"), logs
             assert enemy.cooldowns.get(spell) and not _has_effect(enemy, "dark_simulacrum"), logs
 
         druid, priest, turn = _typhoon_duel("priest", order)
@@ -2055,7 +2087,7 @@ def scenario_typhoon_immediate_control_and_utility():
         effects.apply_effect_by_id(priest, "corruption", overrides={"duration": 4, "tick_damage": 6, "source_sid": druid.sid})
         logs = turn("mass_dispel")
         assert _has_effect(druid, "avenging_wrath") and not _has_effect(priest, "corruption"), logs
-        assert any("Miss!" in line for line in logs), logs
+        assert any("Miss because of Typhoon!" in line for line in logs), logs
         priest.res.hp = 30
         turn("flash_heal", _DEF_PASS)
         assert priest.res.hp > 30

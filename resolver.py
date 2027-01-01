@@ -147,7 +147,7 @@ from .effects import (
     is_crowd_control_effect,
     is_harmful_effect,
     single_target_redirect_pet,
-    forced_single_target_miss_log,
+    forced_miss_reason,
     EffectBlock,
     block_from_flag,
     harmful_effect_block,
@@ -162,6 +162,8 @@ from .effects import (
     build_effect,
     dispel_effects,
     dispel_matching,
+    dispel_random,
+    extend_effect,
     remove_crowd_control,
     apply_ability_dot,
     remaining_dot_damage,
@@ -230,7 +232,7 @@ class ActionResult(TypedDict, total=False):
     # Action-start Challenger stance snapshot for deferred damage-based
     # resource gains (see snapshot-vs-live rules in AGENTS.md).
     resource_challenger_mode: Optional[str]
-    deferred: bool  # mass_dispel resolves after both direct hits land
+    deferred: bool  # a cast with resolves_last, held back until both direct hits land
 
 
 class DamageApplicationResult(TypedDict, total=False):
@@ -832,9 +834,20 @@ def _self_effect_cue(actor: PlayerState, effect_id: str) -> str:
     return status_cue(actor, effect_id)
 
 
+def _extend_running_effect(actor: PlayerState, entry: Mapping[str, Any], log_parts: list[str]) -> None:
+    """Handle an ``extend_effect`` entry. Without a running effect it does and says nothing."""
+    if extend_effect(actor, entry["effect_id"], entry["turns"]):
+        turns = entry["turns"]
+        log_parts.append(
+            f"Extends {effect_name(entry['effect_id'])} by {turns} turn{'' if turns == 1 else 's'}."
+            + status_cue(actor, entry["effect_id"])
+        )
+
+
 def _apply_effect_entries_stage(
     *,
     dispels: list[tuple[PlayerState, Dict[str, Any]]],
+    rng: Any,
     actor: PlayerState,
     target: PlayerState | PetState,
     ability: Dict[str, Any],
@@ -865,6 +878,16 @@ def _apply_effect_entries_stage(
         target_entries.extend(target.pets[pet_id] for pet_id in sorted((target.pets or {}).keys()))
 
     for entry in ability.get("self_effects", []) or []:
+        if entry.get("type") == "extend_effect":
+            _extend_running_effect(actor, entry, log_parts)
+            continue
+        if entry.get("type") == "dispel" and entry.get("random"):
+            cleared = dispel_random(actor, entry["random"], rng)
+            dispels.extend((actor, fx) for fx in cleared if fx.get("dispel_damage"))
+            names = ", ".join(str(fx.get("name") or effect_name(fx["id"])) for fx in cleared)
+            log_parts.append(entry["log"].replace("{effects}", names) + status_cue(actor, *(fx["id"] for fx in cleared))
+                             if cleared else entry["nothing_log"])
+            continue
         if entry.get("type") == "dispel":
             cleared = []
             removed = dispel_effects(
@@ -1048,6 +1071,7 @@ def _resolve_effect_application_stage(
         if apply_entries and (has_self_effects or has_target_effects):
             _apply_effect_entries_stage(
                 dispels=dispels,
+                rng=rng,
                 actor=actor,
                 target=target,
                 ability=ability,
@@ -2535,7 +2559,7 @@ def can_cast_while_crowd_control(
         return True
     if not ability.get("priority_defensive"):
         return False
-    return incoming_cc and reason == "stunned"
+    return incoming_cc and reason in ("stunned", "cycloned")
 
 
 def resolve_action_denial_stage(
@@ -2550,14 +2574,10 @@ def resolve_action_denial_stage(
     actor_cannot_act = start_locked or (include_runtime_cant_act and cannot_act(actor))
     if not actor_cannot_act:
         return None
-    reason = get_cant_act_reason(actor, ignore_reason=ability.get("cast_through"))
-    if ability.get("cast_through") and incoming_cc_reason:
-        reason = reason or incoming_cc_reason
     # Crowd control cast this turn may not have landed yet, so the actor's own
     # effects cannot always tell a stun from a fear.
-    if can_cast_while_crowd_control(
-        ability, actor, reason=reason or incoming_cc_reason, incoming_cc=bool(incoming_cc_reason)
-    ):
+    reason = get_cant_act_reason(actor, ignore_reason=ability.get("cast_through")) or incoming_cc_reason
+    if can_cast_while_crowd_control(ability, actor, reason=reason, incoming_cc=bool(incoming_cc_reason)):
         return None
     if has_flag(actor, "cycloned"):
         reason_text = "is cycloned and cannot act"
@@ -3211,20 +3231,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return
         turn_ctx.committed_action_protected_effect_ids.setdefault(target_sid, set()).add(effect_id)
 
-    def has_flag_ignoring_committed_on_hit_riders(target_sid: str, target: PlayerState | PetState, flag_name: str) -> bool:
-        if not has_flag(target, flag_name):
-            return False
-        protected_ids = turn_ctx.committed_action_protected_effect_ids.get(target_sid, set())
-        if not protected_ids:
-            return True
-        for effect in target.effects or []:
-            effect_id = effect.get("id")
-            if not effect_id or effect_id in protected_ids:
-                continue
-            if (effect.get("flags", {}) or {}).get(flag_name):
-                return True
-        return False
-
     def cant_act_reason_ignoring_committed_on_hit_riders(target_sid: str, target: PlayerState | PetState, *, ignore_reason: str | None = None) -> str | None:
         protected_ids = turn_ctx.committed_action_protected_effect_ids.get(target_sid, set())
         reason_priority = {"stunned": 0, "frozen": 1, "feared": 2, "terrified": 3}
@@ -3251,17 +3257,12 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return True
         return cant_act_reason_ignoring_committed_on_hit_riders(target_sid, target) is not None
 
-    def single_target_forced_miss_log(actor_sid: str, actor: PlayerState, ability: Dict[str, Any]) -> str | None:
-        """Why an effect on the actor, such as Earth Shock, makes this cast miss, or None."""
-        if not is_harmful_single_target_action(ability):
-            return None
-        if not has_flag_ignoring_committed_on_hit_riders(actor_sid, actor, "forced_miss_single_target"):
-            return None
-        return forced_single_target_miss_log(actor)
-
     def hostile_cast_miss_log(actor: PlayerState, ability: Dict[str, Any]) -> str | None:
-        return single_target_forced_miss_log(actor.sid, actor, ability) or (
-            "Miss!" if has_flag_ignoring_committed_on_hit_riders(actor.sid, actor, "forced_miss") else None
+        """Why an effect on the actor, such as Earth Shock or Typhoon, makes this cast miss, or None."""
+        return forced_miss_reason(
+            actor,
+            single_target=is_harmful_single_target_action(ability),
+            ignored_ids=turn_ctx.committed_action_protected_effect_ids.get(actor.sid, ()),
         )
 
     def _normalized_hunter_pet_memory_entry(memory_value: Any) -> dict[str, int]:
@@ -3523,6 +3524,17 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             untargetable_miss_log=untargetable_miss_log(target),
         )
         return result.missed, result.miss_log, result.skip_aoe_champion, result.aoe_immune_log
+
+    def grant_flat_resource_gain(
+        actor: PlayerState, ability: Dict[str, Any], log_parts: list[str], challenger_mode: str | None
+    ) -> None:
+        """Grant the ``resource_gain`` of a cast without damage, in a sentence of its own."""
+        for resource, amount in ability.get("resource_gain", {}).items():
+            gained = grant_resource(actor, resource, amount, challenger_mode=challenger_mode)
+            if gained > 0:
+                verb = "Restores" if resource in ("mp", "energy") else "Generates"
+                log_parts.append(f"{verb} {gained} {resource_log_name(resource)}."
+                                 + resource_cue(actor, **{resource: gained}))
 
     def resolve_action(actor_sid: str, target_sid: str, action: Dict[str, Any]) -> ActionResult:
         selection = resolve_action_selection_modifiers(turn_ctx, actor_sid, target_sid, action)
@@ -3944,11 +3956,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
 
         if not has_damage:
-            for resource, amount in ability.get("resource_gain", {}).items():
-                gained = grant_resource(actor, resource, amount, challenger_mode=action_challenger_mode)
-                if gained > 0:
-                    log_parts.append(f"Generates {gained} {resource_log_name(resource)}."
-                                     + resource_cue(actor, **{resource: gained}))
+            grant_flat_resource_gain(actor, ability, log_parts, action_challenger_mode)
             _apply_cooldown_resets_on_cast(actor, ability, log_parts, reset_cooldown)
             set_cooldown(actor, ability_id, ability)
             if offensive_action and turn_ctx.stealth_start_at_turn_begin.get(actor_sid, False):
@@ -3978,7 +3986,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
         ability_hit_landed = False
         reported_immunity = None
-        had_flame_dance_at_cast_start = has_effect(actor, "flame_dance")
+        # One stack of Flame Dance empowers every hit of one Fire cast, however many stacks there are.
+        flame_dance_ready = str(ability_subschool or "").lower() == "fire" and has_effect(actor, "flame_dance")
         on_hit_base_damage = 0
         per_hit_damage_values: list[int] = []
         per_hit_secondary_proc_base_values: list[int] = []
@@ -4035,6 +4044,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 log_parts.append(accuracy_resolution.miss_log or f"{prefix}Miss!")
                 continue
 
+            # Spend the stack before the on-hit effects, so Flame Shock can grant a new one even at the maximum.
+            if flame_dance_ready and not ability_hit_landed:
+                consume_effect_stack(actor, "flame_dance")
             ability_hit_landed = True
 
             raw = 0
@@ -4057,17 +4069,13 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                         # combat log only shows the override die.
                         log_parts.pop()
                     log_parts.append(f"{prefix}Roll {dice_override['type']} = {roll_power}.")
-            is_empowered_flame_dance = bool(
-                has_effect(actor, "flame_dance")
-                and str(ability_subschool or "").lower() == "fire"
-            )
             if flat_damage is not None:
                 raw = int(flat_damage)
             elif "atk" in local_scaling:
                 raw = base_damage(modify_stat(actor, "atk", actor.stats.get("atk", 0)), local_scaling["atk"], roll_power)
             elif "int" in local_scaling:
                 raw = base_damage(modify_stat(actor, "int", actor.stats.get("int", 0)), local_scaling["int"], roll_power)
-            if is_empowered_flame_dance and raw > 0:
+            if flame_dance_ready and raw > 0:
                 raw = int(raw * 1.5)
                 if flame_dance_index is None:
                     flame_dance_index = len(log_parts)
@@ -4158,6 +4166,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                                 log_message=str(effect.get("log")).replace("{actor}", participant_ref(actor_sid)) if effect.get("log") else None,
                             )
                 for entry in ability.get("self_effects_on_hit", []) or []:
+                    if entry.get("type") == "extend_effect":
+                        _extend_running_effect(actor, entry, log_parts)
+                        continue
                     if not entry.get("id"):
                         continue
                     chance = float(entry.get("chance", 1.0) or 1.0)
@@ -4387,10 +4398,11 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         if ability.get("consume_effect"):
             remove_effect(actor, ability["consume_effect"])
             log_parts[0] += status_cue(actor, ability["consume_effect"])
-        if had_flame_dance_at_cast_start and has_effect(actor, "flame_dance") and str(ability_subschool or "").lower() == "fire" and ability_hit_landed:
-            remove_effect(actor, "flame_dance")
-            if flame_dance_index is not None:
-                log_parts[flame_dance_index] += status_cue(actor, "flame_dance")
+
+        # The log shows a grant's reminder above this line, so capture the buff after the grant.
+        # Captured right after the stack was used, this cue would undo a renewed Flame Dance.
+        if flame_dance_index is not None:
+            log_parts[flame_dance_index] += status_cue(actor, "flame_dance")
 
         if consumes_onslaught and onslaught_stacks > 0:
             remove_effect(actor, "onslaught")
@@ -4484,7 +4496,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         immediate = (
             bool(ability.get("priority_control") or ability.get("steals_ability"))
             or is_defensive or (not has_damage and (has_self_effects or has_target_effects))
-        )
+        ) and not ability.get("resolves_last")
         # Predict the same target effects that will land. Only a cast that
         # clears the immediate denial check can spend the empowering effect.
         if immediate:
@@ -4663,11 +4675,10 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             flags = effect.get("flags", {}) or {}
             if flags.get("stunned") or effect.get("cant_act_reason"):
                 through = turn_ctx.immediate_contexts[target_sid].get("ability", {}).get("cast_through")
-                if through:
-                    if effect.get("cant_act_reason") == through:
-                        continue
-                    if flags.get("cycloned"):
-                        return "cycloned"
+                if through and effect.get("cant_act_reason") == through:
+                    continue
+                if flags.get("cycloned"):
+                    return "cycloned"
                 return effect.get("cant_act_reason") or "stunned"
         return None
 
@@ -4799,6 +4810,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 return
         if ability.get("steals_ability"):
             log_parts[0] = steal_ability(actor, target, ability_id, ability, log_parts[0])
+        grant_flat_resource_gain(actor, ability, log_parts, action_challenger_mode)
         resolve_effect_application(
             actor_sid,
             actor,
@@ -4960,12 +4972,12 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
     def finalize_action(actor_sid: str, target_sid: str, action: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
         if ctx.get("resolved"):
             return ctx
-        if cast_ids[actor_sid] == "mass_dispel":
+        if ABILITIES.get(cast_ids[actor_sid], {}).get("resolves_last"):
             return {
                 "damage": 0,
                 "healing": 0,
                 "log": "",
-                "ability_id": "mass_dispel",
+                "ability_id": cast_ids[actor_sid],
                 "deferred": True,
             }
         if ctx.get("control_after_pet_action"):

@@ -434,7 +434,7 @@ Contract rules:
 * `resolver.py` must not add new `ability_id == ...` empowered formula branches; the generic `active_ability_empowerment()` / `consume_ability_empowerment()` path handles all `empowered_by` specs.
 * `scaling_override` and `dice_override` REPLACE the base values; they never merge or multiply.
 * `target_effects_override` replaces the whole target list for immediate effects. After denial checks, log and consume the empowerment once, even on a dodge or immunity. A self effect with `separate_log` puts its reminder in `pre_logs`.
-* Broad modifiers are separate systems and must not be folded into `empowered_by`: Flame Dance (next qualifying Fire ability, 1.5x raw), Avenging Wrath's global `outgoing_damage_mult` on its effect template, Onslaught stacks, and generic `empower_next_offense` effects.
+* Broad modifiers are separate systems and must not be folded into `empowered_by`: Flame Dance (next qualifying Fire ability, 1.5x raw, one stack per cast), Avenging Wrath's global `outgoing_damage_mult` on its effect template, Onslaught stacks, and generic `empower_next_offense` effects.
 * Consumption timing must be explicitly declared via `consume`. No `consume` entry means the empowering effect is never consumed by the ability (Avenging Wrath). Use `commit_ability_empowerment()` once per committed cast, before any dodge, stealth, immunity or accuracy check can end it. Rejected and denied actions keep the charge. Unknown consume modes raise instead of guessing.
 * Deterministic RNG order is part of current behavior and must be preserved unless intentionally changed: the base ability die is rolled first, then accuracy resolves, and the empowered override die is rolled only after the hit lands (replacing the displayed base-roll log line). Rolling the override die earlier would shift every later seeded roll.
 
@@ -477,7 +477,7 @@ When a resource gain is logged, the log must use the actual amount returned by `
 
 Every gain needs a cue in the log text, or its bar moves only after the whole turn has played:
 
-* A gain set in ability data (`resource_gain`, `resource_gain_on_dealt`, `on_hit_resource_gains`) has one already. It needs no words of its own, because its bar moves with the number of the hit. A flat `resource_gain` on an ability without damage gets its own sentence.
+* A gain set in ability data (`resource_gain`, `resource_gain_on_dealt`, `on_hit_resource_gains`) has one already. It needs no words of its own, because its bar moves with the number of the hit. A flat `resource_gain` on an ability without damage gets its own sentence, "Restores" for Mana and Energy and "Generates" for the others.
 * New code that grants a resource puts `resource_cue(player, rage=gained)` on the text of what caused it, with the returned amount.
 * A flat gain moves its bar once, with the first hit. A gain from damage is still one grant, but each hit shows its own part, extra strikes and pets hit by an area attack included. `reserve_gain_cues()` keeps a place at each number and `fill_gain_cues()` splits the granted amount over them. Log those lines only after the grant.
 * Only the small mana and energy refill at the end of a turn has no cue.
@@ -699,6 +699,8 @@ Current-turn application, expiry timing, cooldown ticking, and crowd-control dur
 
 Copies of a non-stacking effect run side by side, and each expires on its own. `on_reapply: "refresh"` on the template makes a new application replace the running copy instead, which absorbs always do. `persists_until_consumed` stops the duration from ticking.
 
+An entry of type `extend_effect` (`effect_id`, `turns`) makes a running effect on the caster last longer. The engine words it the same for every ability, as in `Extends Ancestral Guidance by 1 turn.` In `self_effects` it happens on the cast, in `self_effects_on_hit` only when the hit lands. Without a running effect it does nothing and stays out of the log.
+
 When modifying effect duration behavior, add regression tests for:
 
 * same-turn application
@@ -790,13 +792,22 @@ unless the object type is explicit and constrained.
 * Immunity beats crowd control and debuffs cast on the same turn, whoever is player 1. That includes an immunity cast while already crowd controlled (`allow_while_crowd_control`), such as Ice Block.
 * An unfiltered `remove_crowd_control` self effect ends all crowd control its caster is in, Cyclone included. It goes by the `incapacitating_cc` tag, which every effect that stops an enemy from acting must have.
 
-An effect's `cant_act_reason` names its kind of crowd control. The `immune_stun` flag blocks `stunned` and `immune_fear` blocks `feared`. An ability with `cast_through` set to one reason ignores only those locks, including during same-turn control prediction. A `remove_crowd_control` entry with a `reason` ends only matching control.
+An effect's `cant_act_reason` names its kind of crowd control. A denied cast says it, as in `but is stunned and cannot act.`, also for control cast on the same turn. The `immune_stun` flag blocks `stunned` and `immune_fear` blocks `feared`. An ability with `cast_through` set to one reason ignores only those locks, including during same-turn control prediction. A `remove_crowd_control` entry with a `reason` ends only matching control.
 
 An effect with `entity_type`, such as Lichborne, changes what its bearer is while it runs. Read it with `current_entity_type()` and never from the champion's own field.
 
 Disease and poison use `dispel_kind` for the panel and typed dispels. Damage and immunity still use school and subschool. Ice Block, Cloak of Shadows and Divine Shield cleanse dispellable magical DoTs (including poison DoTs) and dispellable magical diseases of any category. Mass Dispel leaves diseases and poisons in place.
 
-Both cleanses and Mass Dispel use `dispel_matching()` to identify the exact
+A `self_effects` entry of type `dispel` with `random`, such as Cure Toxins'
+`{"poison": 1, "disease": 2}`, removes that many random effects per `dispel_kind`.
+`log` fills `{effects}` with their names and `nothing_log` replaces it when there
+were none. It uses no RNG unless there is more to choose from than it may remove.
+
+An ability with `resolves_last`, such as Mass Dispel or Cure Toxins, resolves and
+is shown after both casts, before end-of-turn ticks and pets. It therefore also
+removes what the opponent's cast put there on the same turn.
+
+All cleanses and Mass Dispel use `dispel_matching()` to identify the exact
 instances removed. An effect can declare `dispel_damage` with scaling and dice.
 After removals, roll once per removed instance using its original `source_sid`
 and that caster's current stat. Apply its school and subschool to the champion
@@ -879,7 +890,7 @@ An action on the caster's own pets (`summon_pet_id` or `pet_heal`) resolves befo
 
 Pets other than totems obey effects that stop or spoil an attack, such as crowd control, `forced_miss` and `forced_miss_single_target`, like champions do.
 
-The `forced_miss` flag spoils every new hostile cast by the affected combatant, including control, new DoTs, all targets of an area attack and enemy-facing utility. Self effects, existing ticks, independent pets and automatic effects continue. For immediate effects, a dodge avoids Typhoon and hard control can prevent it. Opposing Typhoons both check the state before either lands. Predict control with the same miss check used for resolution.
+The `forced_miss` flag spoils every new hostile cast by the affected combatant, including control, new DoTs, all targets of an area attack and enemy-facing utility. Self effects, existing ticks, independent pets and automatic effects continue. For immediate effects, a dodge avoids Typhoon and Thunderstorm, and hard control can prevent them. Opposing Typhoons both check the state before either lands. Predict control with the same miss check used for resolution. `forced_miss_reason()` names the effect for champions and pets, as in `Miss because of Typhoon!`
 
 `forced_miss_single_target`, such as Earth Shock's, spoils every harmful single-target cast, crowd control and pure DoTs included, and lets area attacks through. It also counts in same-turn control prediction, and its miss names the effect.
 
@@ -1058,7 +1069,7 @@ before the next action is chosen.
    before the first word that hits it, its replacement or the champion it no
    longer guards. A hit that had landed before the pets changed keeps its place.
 3. Keep redirects, attached DoTs, weapon procs, duplicates and pet hits with
-   their cast. Show deferred dispels once after both groups, with no blank row.
+   their cast. Show `resolves_last` casts once after both groups, with no blank row.
 4. Append `_resolve_actor_post_damage_reactions_stage` messages in player
    order before end-of-turn processing, then each `backlash_from_damage` line in
    player order. This puts both hits before either heal in a Drain Life mirror

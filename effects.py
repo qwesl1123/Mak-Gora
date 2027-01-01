@@ -5,7 +5,7 @@ import re
 from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, TypedDict
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, TypedDict
 
 from .combat_log import participant_ref, status_changes
 from .models import PetState, PlayerState
@@ -973,10 +973,23 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "category": "debuff",
         "resolution_layer": "action_selection_modifiers",
     },
+    "thunderstorm": {
+        "type": "status",
+        "name": "Thunderstorm",
+        "duration": 2,
+        "school": "magical",
+        "subschool": "nature",
+        "harmful": True,
+        "flags": {"forced_miss": True},
+        "category": "debuff",
+        "resolution_layer": "action_selection_modifiers",
+    },
     "flame_dance": {
         "type": "status",
         "name": "Flame Dance",
         "duration": 5,
+        "stackable": True,
+        "max_stacks": 3,
         "school": "magical",
         "subschool": "fire",
         "flags": {"flame_dance": True},
@@ -1235,6 +1248,7 @@ _EFFECT_PANEL_MAGICAL_DEBUFF_NAMES = {
     "Burn",
     "Freezing Trap",
     "Earth Shock",
+    "Thunderstorm",
     "Frost Shock",
     "Capacitor Totem Discharge",
 }
@@ -1338,7 +1352,8 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Power Word: Shield": "Absorb shield (can be dispelled).",
     "Clarity of Mind": "Next Flash Heal or Penance increased by 40%.",
     "Earth Shock": "Single-target attacks, spells and crowd control on the enemy will miss.",
-    "Flame Dance": "Next Fire spell’s damage increased by 50%.",
+    "Thunderstorm": "Blasted by Thunderstorm. All new hostile casts miss, including area attacks, control and new damage-over-time effects.",
+    "Flame Dance": "Next Fire spell’s damage increased by 50%. Each spell uses 1 stack.",
     "Frost Shock": "Frozen and cannot act. Breaks on damage.",
     "Lava Surge": "Lava Lash empowered.",
     "Onslaught": "Next rage-spending damaging ability deals 4% more damage per stack.",
@@ -2468,14 +2483,16 @@ def harmful_effect_block(
     return None
 
 
-def forced_single_target_miss_log(attacker) -> Optional[str]:
-    """Return why a hostile single-target cast or attack by ``attacker`` misses, or ``None``.
+def forced_miss_reason(attacker, *, single_target: bool, ignored_ids: Iterable[str] = ()) -> Optional[str]:
+    """Name the effect on ``attacker`` that makes this hostile cast or attack miss, or return ``None``.
 
-    The caller checks that it is one. Area attacks and everything else go through.
+    ``forced_miss_single_target`` lets area attacks through. ``ignored_ids`` are effects that
+    came too late to spoil an action that was already committed.
     """
-    for effect in attacker.effects:
-        if (effect.get("flags") or {}).get("forced_miss_single_target"):
-            return f"Miss because of {effect['name']}!"
+    for flag in ("forced_miss_single_target", "forced_miss") if single_target else ("forced_miss",):
+        for effect in attacker.effects:
+            if (effect.get("flags") or {}).get(flag) and effect.get("id") not in ignored_ids:
+                return f"Miss because of {effect['name']}!"
     return None
 
 
@@ -2650,6 +2667,26 @@ def dispel_effects(ps: PlayerState, *, category: Optional[str] = None, school: O
     if removed is not None:
         removed.extend(cleared)
     return len(cleared)
+
+
+def dispel_random(target, limits: Mapping[str, int], rng) -> list[Dict[str, Any]]:
+    """Remove up to the given number of random effects per ``dispel_kind``, such as ``{"disease": 2}``.
+
+    The RNG is only used when there are more to choose from than the limit allows.
+    """
+    picked: list[Dict[str, Any]] = []
+    for kind, limit in limits.items():
+        found = [fx for fx in target.effects if fx.get("id") and is_dispellable_by(fx, dispel_type="cure", kind=kind)]
+        picked += found if len(found) <= limit else rng.sample(found, limit)
+    return dispel_matching(target, lambda fx: any(fx is each for each in picked))
+
+
+def extend_effect(target, effect_id: str, turns: int) -> bool:
+    """Make a running effect last longer. Returns False when there is none to extend."""
+    running = [fx for fx in target.effects if fx.get("id") == effect_id and fx.get("duration") is not None]
+    for effect in running:
+        effect["duration"] = int(effect["duration"]) + turns
+    return bool(running)
 
 
 def remove_crowd_control(target, reason: Optional[str] = None) -> List[Dict[str, Any]]:

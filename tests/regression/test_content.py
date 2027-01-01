@@ -218,6 +218,7 @@ def _check_ability(path, data):
     if "heal_hp_pct" in data:
         _integer(f"{path}.heal_hp_pct", data["heal_hp_pct"], 1)
     _flag(f"{path}.reject_if_active", data.get("reject_if_active", False))
+    _flag(f"{path}.resolves_last", data.get("resolves_last", False))
     assert "dot" in data or not data.get("reject_if_active"), f"{path}.reject_if_active: requires a dot"
 
     for field in ("self_effects", "target_effects", "on_hit_effects", "stealth_on_hit_effects",
@@ -231,6 +232,18 @@ def _check_ability(path, data):
         for index, entry in enumerate(entries):
             sub = f"{path}.{field}[{index}]"
             assert isinstance(entry, dict), f"{sub}: expected an object"
+            if field in ("self_effects", "self_effects_on_hit") and entry.get("type") == "extend_effect":
+                _ref(f"{sub}.effect_id", entry.get("effect_id"), EFFECT_TEMPLATES)
+                _integer(f"{sub}.turns", entry.get("turns"), 1)
+                assert "log" not in entry, f"{sub}.log: the engine words it"
+                continue
+            if field == "self_effects" and "random" in entry:
+                assert entry.get("type") == "dispel" and entry.get("nothing_log"), f"{sub}: incomplete cure"
+                assert "{effects}" in entry.get("log", ""), f"{sub}.log: must name the effects"
+                for kind, limit in entry["random"].items():
+                    _ref(f"{sub}.random", kind, ("poison", "disease"))
+                    _integer(f"{sub}.random.{kind}", limit, 1)
+                continue
             if field == "self_effects" and entry.get("type") in ("dispel", "remove_crowd_control"):
                 continue
             if field == "target_effects" and entry.get("type") == "remove_effect":

@@ -381,7 +381,7 @@ def scenario_forced_miss_log_priority() -> bool:
             cast, miss = _turn_lines(match, 1)
             assert cast == f"{participant_ref(druid.sid)} uses their bare hands to cast Typhoon. Blasts enemy away."
             assert miss.startswith(f"{participant_ref(attacker.sid)} uses their bare hands to cast {name}.")
-            assert miss.endswith("Miss!") and druid.res.hp == druid.res.hp_max
+            assert miss.endswith("Miss because of Typhoon!") and druid.res.hp == druid.res.hp_max
             assert effects.get_effect(attacker, "typhoon_disoriented")["duration"] == 1
 
     # Earth Shock is an on-hit rider. Both committed attacks land in player

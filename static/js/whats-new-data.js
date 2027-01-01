@@ -155,6 +155,12 @@ window.WHATS_NEW = [
         lines: [
           "Moonkin Form now grants +6 Intellect, and the Codex lists every stat change for all four Druid forms.",
           "Totems are immune to crowd control.",
+          "Shamans get Elemental Blast, a heavy Nature hit with a 30% chance each for Lava Surge and Flame Dance.",
+          "Shamans get Thunderstorm, which makes all new hostile casts of the enemy miss this turn and next, area attacks and crowd control included.",
+          "Shamans get Elemental Insight, a free cast that restores 15 Mana.",
+          "Shamans get Cure Toxins, which removes 1 random poison and 2 random diseases from the Shaman, including any the opponent casts on the same turn.",
+          "Flame Dance now stacks up to 3 times. Each Fire spell uses 1 stack and deals 50% more damage.",
+          "Elemental Blast and Elemental Insight each extend a running Ancestral Guidance by 1 turn. Elemental Blast has to hit for it.",
           "Typhoon now makes all new hostile casts miss, Twin Blades can strike again only on single-target Physical hits, and we fixed healing, damage credit against pets, empowered casts and Frenzied Regeneration at zero Rage.",
           "Mass Dispel no longer removes Stealth.",
           "Rogues get Venom Flask, a poison for every enemy in range, and Crimson Vial, which heals 30% of max HP over 4 turns.",

@@ -2849,7 +2849,7 @@ def scenario_shaman_chain_lightning_aoe_and_docs_and_effect_panel() -> bool:
     flame_dance_entry = next((entry for entry in panel.get("buffs_magical", []) if entry.get("name") == "Flame Dance"), None)
     assert "Lava Surge" in magical_names, "Lava Surge should appear in magical buffs effect panel"
     assert lava_surge_entry and lava_surge_entry.get("description") == "Lava Lash empowered.", "Lava Surge effect panel description should match"
-    assert flame_dance_entry and flame_dance_entry.get("description") == "Next Fire spell’s damage increased by 50%.", "Flame Dance effect panel entry/description should match"
+    assert flame_dance_entry and flame_dance_entry.get("description") == "Next Fire spell’s damage increased by 50%. Each spell uses 1 stack.", "Flame Dance effect panel entry/description should match"
 
     enemy_panel = effects.build_effect_panel_payload(hunter)
     frost_shock_entry = next((entry for entry in enemy_panel.get("debuffs_magical", []) if entry.get("name") == "Frost Shock"), None)

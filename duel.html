@@ -2699,7 +2699,7 @@
             <h4>Dragon Roar</h4>
             <p><span class="stat">Cost: 10 Rage</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 25</span></p>
             <p><span class="stat">Command: <span class="kbd">dragon_roar</span></span></p>
-            <p>Roar ferociously to hit all enemies for [Attack (0.8x) + d6] Physical damage. Dragon Roar skips the accuracy roll, but Typhoon can still force a miss. On hit, it always critically strikes, ignores Armor, and applies a 4-turn physical bleed, dealing [Attack (0.4x) + d2] Physical damage each turn. It still respects blink-like untargetability. As AoE, it can reveal stealth and destroys Imps when it deals damage.</p>
+            <p>Roar ferociously to hit all enemies for [Attack (0.8x) + d6] Physical damage. Dragon Roar skips the accuracy roll, but Typhoon and Thunderstorm can still force a miss. On hit, it always critically strikes, ignores Armor, and applies a 4-turn physical bleed, dealing [Attack (0.4x) + d2] Physical damage each turn. It still respects blink-like untargetability. As AoE, it can reveal stealth and destroys Imps when it deals damage.</p>
           </div>
 
 
@@ -3360,7 +3360,7 @@
             <h4>Flame Shock</h4>
             <p><span class="stat">Cost: 10 Mana</span> | <span class="stat">Type: Fire</span> | <span class="stat">Cooldown: 6</span></p>
             <p><span class="stat">Command: <span class="kbd">flame_shock</span></span></p>
-            <p>Deals [Intellect (0.8x) + d4] Fire damage. On hit, grants <span class="stat">Flame Dance</span> for 5 turns (next Fire spell’s damage increased by 50%) and has a 30% chance to grant <span class="stat">Lava Surge</span>.</p>
+            <p>Deals [Intellect (0.8x) + d4] Fire damage. On hit, grants <span class="stat">Flame Dance</span> for 5 turns (next Fire spell’s damage increased by 50%) and has a 30% chance to grant <span class="stat">Lava Surge</span>. Flame Dance stacks up to 3 times. Each Fire spell uses 1 stack, and more stacks do not raise the 50%.</p>
           </div>
           <div class="doc-item">
             <h4>Frost Shock</h4>
@@ -3379,6 +3379,30 @@
             <p><span class="stat">Cost: 10 Mana</span> | <span class="stat">Type: Nature</span> | <span class="stat">Cooldown: 8</span></p>
             <p><span class="stat">Command: <span class="kbd">chain_lightning</span></span></p>
             <p>Deals [Intellect (0.6x) + d6] Nature damage to all enemy targets.</p>
+          </div>
+          <div class="doc-item">
+            <h4>Elemental Blast</h4>
+            <p><span class="stat">Cost: 8 Mana</span> | <span class="stat">Type: Nature</span> | <span class="stat">Cooldown: 8</span></p>
+            <p><span class="stat">Command: <span class="kbd">elemental_blast</span></span></p>
+            <p>Deals [Intellect (1.0x) + d6] Nature damage. On hit, has a 30% chance to grant <span class="stat">Lava Surge</span>, a separate 30% chance to grant <span class="stat">Flame Dance</span>, and extends an active <span class="stat">Ancestral Guidance</span> by 1 turn.</p>
+          </div>
+          <div class="doc-item">
+            <h4>Thunderstorm</h4>
+            <p><span class="stat">Cost: 10 Mana</span> | <span class="stat">Cooldown: 8</span></p>
+            <p><span class="stat">Command: <span class="kbd">thunderstorm</span></span></p>
+            <p>Knocks the enemy away with Nature magic, without dealing damage. All their new hostile casts miss this turn and next, including area attacks, control, dispels against enemies and new damage-over-time effects. Self effects, existing ticks, pets and automatic effects continue. Blink and similar dodges avoid Thunderstorm.</p>
+          </div>
+          <div class="doc-item">
+            <h4>Elemental Insight</h4>
+            <p><span class="stat">Cost: 0 Mana</span> | <span class="stat">Cooldown: 6</span></p>
+            <p><span class="stat">Command: <span class="kbd">elemental_insight</span></span></p>
+            <p>Restores 15 Mana and extends an active <span class="stat">Ancestral Guidance</span> by 1 turn.</p>
+          </div>
+          <div class="doc-item">
+            <h4>Cure Toxins</h4>
+            <p><span class="stat">Cost: 8 Mana</span> | <span class="stat">Cooldown: 6</span></p>
+            <p><span class="stat">Command: <span class="kbd">cure_toxins</span></span></p>
+            <p>Removes 1 random poison and 2 random diseases from the Shaman. Resolves after the opponent’s action, so it can also remove a poison or disease cast on the same turn. Pets attack later in the turn.</p>
           </div>
           <div class="doc-item">
             <h4>Healing Stream</h4>
@@ -3534,7 +3558,7 @@
           
           <p><strong>Critical Hits:</strong> Each class has a crit chance. Critical hits deal 150% damage, and critical heals restore 150% HP using the healer's own crit chance. Heals over time, heals to full or for a share of max HP, and heals based on damage dealt can't crit.</p>
           
-          <p><strong>Accuracy & Evasion:</strong> For champions and pets, the chance to hit is the attacker's Accuracy minus the defender's Evasion, limited to between 15% and 95%. For example, a Warrior with 90% Accuracy has an 86% chance to hit a Rogue with 4% Evasion. The <span class="stat">Evasion</span> cooldown dodges single-target physical attacks. Area attacks skip the accuracy roll. Earth Shock spoils only single-target casts, Typhoon can spoil the whole area attack, and Blink protects the champion while pets can still be hit.</p>
+          <p><strong>Accuracy & Evasion:</strong> For champions and pets, the chance to hit is the attacker's Accuracy minus the defender's Evasion, limited to between 15% and 95%. For example, a Warrior with 90% Accuracy has an 86% chance to hit a Rogue with 4% Evasion. The <span class="stat">Evasion</span> cooldown dodges single-target physical attacks. Area attacks skip the accuracy roll. Earth Shock spoils only single-target casts, Typhoon and Thunderstorm can spoil the whole area attack, and Blink protects the champion while pets can still be hit.</p>
           
           <p><strong>Damage over Time (DoT):</strong> DoTs are typed by school. Every tick deals at least 1 damage, unless the target is immune. Burn is a magical, dispellable DoT that deals Fire damage at the end of each turn and refreshes instead of stacking. Physical bleeds are not removed by magical dispels. Diseases and poisons deal magical damage but are types of their own: Ice Block, Cloak of Shadows and Divine Shield remove them, Mass Dispel does not.</p>
           
@@ -3891,15 +3915,15 @@
 
       const abilityIconCategories = {
         "Physical": ["Storm Bolt", "Overpower", "Victory Rush", "Rampage", "Mortal Strike", "Execute", "Dragon Roar", "Cleave", "Eviscerate", "Shadowstrike", "Ambush", "Maul", "Swipe", "Claw", "Shred", "Rip", "Crusader Strike", "Final Verdict", "Aimed Shot", "Raptor Strike", "Multi-Shot", "Cheap Shot", "Kidney Shot", "Maim", "Runic Strike", "Death Strike"],
-        "Magical": ["Venom Flask", "Fireball", "Fire Blast", "Arcane Barrage", "Pyroblast", "Wrath", "Starfire", "Agony", "Corruption", "Unstable Affliction", "Drain Life", "Judgment", "Shield of Vengeance", "Mind Flay", "Mind Blast", "Vampiric Touch", "Devouring Plague", "Penance", "Mindgames", "Shadow Word: Death", "Wildfire Bomb", "Arcane Shot", "Earth Shock", "Flame Shock", "Frost Shock", "Lightning Bolt", "Lava Lash", "Chain Lightning", "Astral Explosion", "Divine Storm", "Ring of Ice", "Cyclone", "Typhoon", "Fear", "Hammer of Justice", "Psychic Scream", "Freezing Trap", "Capacitor Totem", "Howling Blast", "Blood Boil", "Asphyxiate", "Apocalypse", "Death Coil", "Sacrificial Pact"],
-        "Single Target": ["Storm Bolt", "Overpower", "Victory Rush", "Rampage", "Mortal Strike", "Execute", "Fireball", "Fire Blast", "Arcane Barrage", "Pyroblast", "Ring of Ice", "Eviscerate", "Shadowstrike", "Ambush", "Maul", "Claw", "Shred", "Rip", "Cheap Shot", "Kidney Shot", "Maim", "Wrath", "Starfire", "Cyclone", "Typhoon", "Agony", "Corruption", "Unstable Affliction", "Drain Life", "Fear", "Crusader Strike", "Judgment", "Final Verdict", "Hammer of Justice", "Mind Flay", "Mind Blast", "Vampiric Touch", "Devouring Plague", "Penance", "Shadow Word: Death", "Wildfire Bomb", "Arcane Shot", "Freezing Trap", "Aimed Shot", "Raptor Strike", "Earth Shock", "Flame Shock", "Frost Shock", "Lightning Bolt", "Lava Lash", "Howling Blast", "Runic Strike", "Asphyxiate", "Apocalypse", "Death Coil", "Death Strike"],
+        "Magical": ["Venom Flask", "Fireball", "Fire Blast", "Arcane Barrage", "Pyroblast", "Wrath", "Starfire", "Agony", "Corruption", "Unstable Affliction", "Drain Life", "Judgment", "Shield of Vengeance", "Mind Flay", "Mind Blast", "Vampiric Touch", "Devouring Plague", "Penance", "Mindgames", "Shadow Word: Death", "Wildfire Bomb", "Arcane Shot", "Earth Shock", "Flame Shock", "Frost Shock", "Lightning Bolt", "Lava Lash", "Chain Lightning", "Elemental Blast", "Thunderstorm", "Astral Explosion", "Divine Storm", "Ring of Ice", "Cyclone", "Typhoon", "Fear", "Hammer of Justice", "Psychic Scream", "Freezing Trap", "Capacitor Totem", "Howling Blast", "Blood Boil", "Asphyxiate", "Apocalypse", "Death Coil", "Sacrificial Pact"],
+        "Single Target": ["Storm Bolt", "Overpower", "Victory Rush", "Rampage", "Mortal Strike", "Execute", "Fireball", "Fire Blast", "Arcane Barrage", "Pyroblast", "Ring of Ice", "Eviscerate", "Shadowstrike", "Ambush", "Maul", "Claw", "Shred", "Rip", "Cheap Shot", "Kidney Shot", "Maim", "Wrath", "Starfire", "Cyclone", "Typhoon", "Agony", "Corruption", "Unstable Affliction", "Drain Life", "Fear", "Crusader Strike", "Judgment", "Final Verdict", "Hammer of Justice", "Mind Flay", "Mind Blast", "Vampiric Touch", "Devouring Plague", "Penance", "Shadow Word: Death", "Wildfire Bomb", "Arcane Shot", "Freezing Trap", "Aimed Shot", "Raptor Strike", "Earth Shock", "Flame Shock", "Frost Shock", "Lightning Bolt", "Lava Lash", "Elemental Blast", "Thunderstorm", "Howling Blast", "Runic Strike", "Asphyxiate", "Apocalypse", "Death Coil", "Death Strike"],
         "AoE": ["Venom Flask", "Dragon Roar", "Cleave", "Swipe", "Shield of Vengeance", "Psychic Scream", "Multi-Shot", "Chain Lightning", "Astral Explosion", "Divine Storm", "Blood Boil", "Sacrificial Pact"],
-        "Crowd Control": ["Storm Bolt", "Ring of Ice", "Cheap Shot", "Kidney Shot", "Maim", "Cyclone", "Typhoon", "Fear", "Hammer of Justice", "Psychic Scream", "Freezing Trap", "Capacitor Totem", "Asphyxiate"],
+        "Crowd Control": ["Storm Bolt", "Ring of Ice", "Cheap Shot", "Kidney Shot", "Maim", "Cyclone", "Typhoon", "Thunderstorm", "Fear", "Hammer of Justice", "Psychic Scream", "Freezing Trap", "Capacitor Totem", "Asphyxiate"],
         "Immunity": ["Ice Block", "Unending Resolve", "Divine Shield"],
         "Defensive": ["Die by the Sword", "Ignore Pain", "Ice Barrier", "Vanish", "Cloak of Shadows", "Evasion", "Prowl", "Frenzied Regeneration", "Barkskin", "Dark Pact", "Shield of Vengeance", "Power Word: Shield", "Pain Suppression", "Mindgames", "Aspect of the Turtle", "Ancestral Guidance", "Spirit Link Totem", "Icebound Fortitude", "Lichborne"],
         "Mobility": ["Blink", "Demonic Gateway", "Demonic Circle: Teleport", "Disengage"],
         "Healing": ["Crimson Vial", "Wild Growth", "Regrowth", "Victory Rush", "Healthstone", "Drain Life", "Holy Light", "Lay on Hands", "Vampiric Touch", "Devouring Plague", "Penance", "Flash Heal", "Healing Stream", "Spirit Link Totem", "Kill Command", "Death Strike", "Sacrificial Pact", "Lichborne"],
-        "Utility": ["Thistle Tea", "Innervate", "Demonic Circle", "Mass Dispel", "Flare", "Astral Shift", "Mana Tide Totem", "Kill Command", "Dark Simulacrum", "Empower Rune Weapon"],
+        "Utility": ["Thistle Tea", "Innervate", "Demonic Circle", "Mass Dispel", "Flare", "Astral Shift", "Mana Tide Totem", "Elemental Insight", "Cure Toxins", "Kill Command", "Dark Simulacrum", "Empower Rune Weapon"],
         "Summon": ["Summon Imp", "Shadowfiend", "Frostsaber", "Emerald Serpent", "Barrens Boar", "Mana Tide Totem", "Capacitor Totem", "Spirit Link Totem", "Raise Dead", "Dark Transformation", "Summon Gargoyle"],
         "Empowerment": ["Avenging Wrath"],
       };
