@@ -1046,13 +1046,16 @@ def scenario_dark_simulacrum_steals_one_cast() -> None:
             assert knight.res.runic_power == 0 and effects.has_effect(knight, steal)
             assert "Deals 11 Shadow damage." in turn(steal)[0] and not effects.has_effect(knight, steal)
 
-            # Frenzied Regeneration heals by the Rage the Druid spent.
-            _, knight, enemy, turn = _duel(seat, "druid")
-            effects.apply_form(enemy, "bear_form")
-            enemy.res.rage, knight.res.hp = 40, 100
-            turn(steal, "frenzied_regeneration")
-            turn(steal)
-            assert knight.res.hp == 100 + 500 * 40 // 100 // 4
+            # Frenzied Regeneration heals by the Rage the Druid spent, which is never more than 50.
+            for rage, spent in ((40, 40), (80, 50)):
+                _, knight, enemy, turn = _duel(seat, "druid")
+                effects.apply_form(enemy, "bear_form")
+                enemy.res.rage, knight.res.hp = rage, 100
+                turn(steal, "frenzied_regeneration")
+                turn(steal)
+                assert enemy.res.rage == rage - spent and knight.res.rage == 0
+                assert effects.get_effect(knight, "frenzied_regeneration")["regen"]["hp_pct"] == spent
+                assert knight.res.hp == 100 + round(500 * spent / 200 / 4)
 
 
 def scenario_stolen_kill_command_works_as_for_a_hunter() -> None:

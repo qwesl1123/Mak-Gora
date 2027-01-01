@@ -323,10 +323,10 @@ ALLOWED_RESOURCE_MUTATIONS: Tuple[Dict[str, str], ...] = (
     {
         "file": "resolver.py",
         "function": "_handle_frenzied_regeneration_special",
-        "snippet": "ctx.actor.res.rage = 0",
+        "snippet": "ctx.actor.res.rage -= spent_rage",
         "reason": (
-            "Frenzied Regeneration SPENDS all current rage as its cost (converting "
-            "it into a HoT). Zeroing rage here is explicit cost spending, not "
+            "Frenzied Regeneration SPENDS up to 50 rage as its cost (converting "
+            "it into a HoT). Subtracting it here is explicit cost spending, not "
             "resource generation, so it is exempt from grant_player_resource."
         ),
     },

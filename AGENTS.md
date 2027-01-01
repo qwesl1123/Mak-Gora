@@ -473,6 +473,16 @@ can_pay_costs()
 
 Do not subtract ability costs manually in unrelated branches.
 
+Start every cost check from `ability_costs(ps, ability_id, ability)`, never from `ability["cost"]`. It leaves out what an
+active effect waives, and the three helpers above then add item passives. Admission, payment, `ability_buttons` and the
+reminders all do this, so a cost is never worked out twice.
+
+* `free_cost` on an effect names one `resource` and what it waives: `abilities` by ID, or every spell of its `spell_schools`.
+* With `"consumed": True` the committed cast uses the effect up in `pay_for_cast()`, also on a miss, on an immune target, or
+  when another effect made the cast free already. A refused or denied cast keeps it. Its button glows.
+* `variable_cost()` is the price of a `spends_all` cast: everything, or at most `spends_up_to`. A stolen cast keeps the amount
+  that its first caster would have spent.
+
 When a resource gain is logged, the log must use the actual amount returned by `grant_player_resource()`, not the base amount from ability data.
 
 Every gain needs a cue in the log text, or its bar moves only after the whole turn has played:
@@ -524,11 +534,12 @@ Two small helpers in `effects.py`, next to `apply_player_healing()`, cover these
 
 * `roll_critical_heal()` rolls a heal that has `"heal_can_crit": True` on its ability or `heal_on_hit` passive. It uses the healer's own live crit stat, and `CRITICAL_MULTIPLIER` in `balance.py`, the same 150% as a critical hit. Without the flag a heal never crits and uses no RNG.
 * `percent_of_max_hp()` turns a whole-number percent into HP, rounded to the nearest HP. Call it when the heal lands, never when it is cast, so an active effect follows a change of max HP. Ancestral Knowledge keeps its own 3%, rounded down.
-* `spread_percent_heal_tick()` handles an effect whose `regen` also has `hp_pct_turns`, such as Frenzied Regeneration. There `hp_pct` is the total for all turns. The effect carries the fraction of an HP from one tick to the next, so never divide the percent by the turns beforehand.
+* `spread_percent_heal_tick()` handles an effect whose `regen` also has `hp_pct_turns`, such as Frenzied Regeneration. There `hp_pct` is the total for all turns. The effect carries the fraction of an HP from one tick to the next, so never divide the percent by the turns beforehand. `hp_pct_divisor` is for totals below a whole percent: Frenzied Regeneration stores the Rage it spent and a divisor of 2 for its 0.5% each.
 
 To add a heal, set one field:
 
 * `"heal_can_crit": True` for a heal with its own formula and die. A new handler calls `roll_critical_heal()` right after the die and passes `critical` to the resolver.
+* `"hot"` on an ability (`id`, `duration`, `scaling`, `dice`, `log`) for a heal over time on the caster that needs nothing else, such as Rejuvenation. It rolls once, at the cast.
 * `"regen": {"hp_pct": 11}` for an effect on a champion, `"hp_pct": 3` for a `periodic_self_heal` item, `"heal_hp_pct": 25` for an ability whose handler heals at once, such as Healthstone. `regen["hp"]` stays for heals over time with their own formula, such as Regrowth.
 
 Rules:
@@ -624,6 +635,19 @@ If queued damage is stored for later application, store raw damage and enough me
 If queued damage will be re-mitigated later, do not also count its pre-mitigated value as final damage.
 
 Preserve multihit damage instances when queuing damage so logs can render real per-hit values.
+
+`outgoing_damage_mult` on an effect raises every direct hit and no ticks. Add `outgoing_damage_schools`, such as
+`["physical"]`, and it raises only damage of those schools: direct hits, and every tick of a DoT or battlefield effect cast
+under it. Running ticks keep the strength of their cast. Pass the ability's `ability_damage_school()` to
+`outgoing_damage_multiplier()`. Equipment passes none and gets no limited buff.
+
+`conditional_damage` on a single-target ability lists bonuses to its hit, each with a whole `bonus_pct` and one condition.
+They add up, and the sum applies once in `resolve_damage_modification_stage()`, before defenses. Attached DoTs never get it.
+
+* `target_effect_tag` counts the different effects with a tag, such as `bleed`, and `target_effects` those with a listed ID, on
+  `hit_recipient`. `max_count` limits the count.
+* `from_stealth` reads the caster's Stealth before their own attack breaks it.
+* `target_hp_below` uses the turn-start HP of the champion who was aimed at, and is strict: 30% is not below 30%.
 
 For each direct hit, `resolve_damage_modification_stage()` returns the outgoing
 amount before mitigation. Use that same basis for a champion, a guard and each
@@ -748,6 +772,7 @@ Examples:
 * `absorb`
 * `damage_reduction`
 * `dot`
+* `bleed`
 * `hot`
 * `proc`
 * `form`
@@ -794,12 +819,16 @@ unless the object type is explicit and constrained.
 
 An effect's `cant_act_reason` names its kind of crowd control. A denied cast says it, as in `but is stunned and cannot act.`, also for control cast on the same turn. The `immune_stun` flag blocks `stunned` and `immune_fear` blocks `feared`. An ability with `cast_through` set to one reason ignores only those locks, including during same-turn control prediction. A `remove_crowd_control` entry with a `reason` ends only matching control.
 
+`FORM_CLEAR_EFFECT_IDS` lists what ends with every Druid form cast, a recast of the same form included. Everything else a
+Druid started keeps its duration and strength, so a new effect that belongs to one form must be added there.
+
 An effect with `entity_type`, such as Lichborne, changes what its bearer is while it runs. Read it with `current_entity_type()` and never from the champion's own field.
 
 Disease and poison use `dispel_kind` for the panel and typed dispels. Damage and immunity still use school and subschool. Ice Block, Cloak of Shadows and Divine Shield cleanse dispellable magical DoTs (including poison DoTs) and dispellable magical diseases of any category. Mass Dispel leaves diseases and poisons in place.
 
 A `self_effects` entry of type `dispel` with `random`, such as Cure Toxins'
-`{"poison": 1, "disease": 2}`, removes that many random effects per `dispel_kind`.
+`{"poison": 1, "disease": 2}`, removes that many random harmful effects per `dispel_kind`.
+`magical` stands for the school and never takes diseases or poisons.
 `log` fills `{effects}` with their names and `nothing_log` replaces it when there
 were none. It uses no RNG unless there is more to choose from than it may remove.
 
@@ -827,7 +856,22 @@ Attached DoTs can supply `dot.log` on application and refresh, such as `Infects 
 * A DoT attached to a hit applies whenever that hit lands, also when a shield absorbs all of it or Mindgames turns it into healing. A miss or an immune hit applies nothing. `from_dealt_damage` still needs damage past the shield.
 * `skip_first_tick` starts the ticks on the next turn without losing one, and `log` replaces the "applies" text. `reject_if_active` on the ability refuses a recast while the DoT runs.
 * On the effect template, `tick_ramp` (`step`, `max`) raises every tick, `ignore_mitigation` skips all mitigation and `lifesteal_pct` heals the caster.
+* A bleed is a physical DoT with the `bleed` tag. Mechanics that care about bleeds read the tag, never a list of IDs.
+* `tick_proc` on the template rolls once for every tick that can hurt the enemy champion, after all ticks of the turn, while the caster is in `requires_form`. Ticks on pets and totems never roll. It resets one cooldown and applies one effect, announced once per turn.
 * `mitigate_dot_tick()` reduces every tick, on champions, on pets and in a burst. A tick never drops below 1 there. Only immunity stops it completely.
+
+### Battlefield effects
+
+An ability with `battlefield` (`id`, `duration`, `log`), such as Starfall, puts an effect on the battlefield instead of on an
+enemy. It needs `direct_damage: False` and `target_mode: "aoe_enemy"`, and its own `scaling` and `dice` are the tick.
+
+* The effect is kept with its caster, so the match and its owner are never in doubt. It can't be dispelled, and a new cast
+  renews it. The cast stores the caster's offense, as for a DoT.
+* `resolve_battlefield_ticks()` runs once per turn, right after the DoT ticks of both champions and before any heal. Each
+  owner's effect hits the enemy champion and every living pet and totem that is there at that moment, later summons included.
+* Each recipient rolls its own die and uses its own defenses. Immune recipients and a blinked champion are left out and roll
+  nothing. Stealth doesn't help. The packets are DoT ticks for Mindgames, shields, totals and the log.
+* Both sides resolve before anyone's HP is checked, so two of them can cause a double KO.
 
 ## Stolen abilities
 

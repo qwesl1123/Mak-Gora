@@ -377,7 +377,7 @@ def scenario_ability_button_availability() -> bool:
     assert SOCKETS.snapshot_for(match, sid)["ability_buttons"]["frenzied_regeneration"] == {"usable": False}
     druid.res.rage = 75
     bear = SOCKETS.snapshot_for(match, sid)["ability_buttons"]
-    assert bear["frenzied_regeneration"] == {"usable": True, "cost": {"rage": 75}}
+    assert bear["frenzied_regeneration"] == {"usable": True, "cost": {"rage": 50}}
     assert "cost" not in bear["swipe"] and "wild_growth" not in bear
     return True
 
@@ -658,7 +658,7 @@ def scenario_demonic_circle_teleport_uses_exact_log_tooltip() -> bool:
     assert {"Penance", "Penance (Self)", "Call Frostsaber", "Call Emerald Serpent", "Call Barrens Boar"} <= {
         a["name"] for a in ABILITIES.values() if a.get("classes")
     }
-    assert r"pattern = /(?<!Avenging\s)\bWrath\b/g;" in duel_html_text
+    assert r"pattern = /(?<!(?:Avenging|Primal)\s)\bWrath\b/g;" in duel_html_text
     return True
 
 
@@ -887,15 +887,32 @@ def scenario_ability_doc_type_labels_and_druid_stat_rows() -> bool:
         "Claw": ["Cost: 10 Energy", "Type: Physical", "Cooldown: 0"],
         "Shred": ["Cost: 15 Energy", "Type: Physical", "Cooldown: 2"],
         "Rip": ["Cost: 0 Energy", "Type: Physical", "Cooldown: 0"],
-        "Wrath": ["Cost: 15 Mana", "Type: Nature", "Cooldown: 0"],
+        "Wrath": ["Cost: 15 Mana", "Type: Nature", "Cooldown: 3"],
         "Starfire": ["Cost: 20 Mana", "Type: Arcane", "Cooldown: 0"],
+        "Mangle": ["Cost: 0 Rage", "Type: Physical", "Cooldown: 6"],
+        "Thrash": ["Cost: 15 Rage", "Type: Physical", "Cooldown: 5"],
+        "Pulverize": ["Cost: 25 Rage", "Type: Physical", "Cooldown: 12"],
+        "Rake": ["Cost: 15 Energy", "Type: Physical", "Cooldown: 6"],
+        "Ferocious Bite": ["Cost: 25 Energy", "Type: Physical", "Cooldown: 10"],
+        "Primal Wrath": ["Cost: 20 Energy", "Type: Physical", "Cooldown: 6"],
+        "Moonfire": ["Cost: 5 Mana", "Type: Arcane", "Cooldown: 0"],
+        "Sunfire": ["Cost: 5 Mana", "Type: Nature", "Cooldown: 6"],
+        "Starsurge": ["Cost: 15 Mana", "Type: Arcane", "Cooldown: 10"],
+        "Starfall": ["Cost: 25 Mana", "Type: Arcane", "Cooldown: 12"],
     }
     for ability_name, expected in druid_damaging_rows.items():
         assert stat_labels(ability_name) == expected, \
             f"Damaging Druid row {ability_name} should read Cost | Type | Cooldown"
 
     druid_non_damaging_rows = {
-        "Frenzied Regeneration": ["Cost: all current Rage", "Cooldown: 30"],
+        "Frenzied Regeneration": ["Cost: up to 50 Rage", "Cooldown: 30"],
+        "Ironfur": ["Cost: 25 Rage", "Cooldown: 0"],
+        "Tiger's Fury": ["Cost: 0 Energy", "Cooldown: 15"],
+        "Celestial Alignment": ["Cost: 0 Mana", "Cooldown: 25"],
+        "Rejuvenation": ["Cost: 10 Mana", "Cooldown: 5"],
+        "Nature's Cure": ["Cost: 5 Mana", "Cooldown: 8"],
+        "Ironbark": ["Cost: 15 Mana", "Cooldown: 20"],
+        "Nature's Swiftness": ["Cost: 0 Mana", "Cooldown: 20"],
         "Barkskin": ["Cost: 0 Rage", "Cooldown: 15"],
         "Maim": ["Cost: 10 Energy", "Cooldown: 15"],
         "Prowl": ["Cost: 0 Energy", "Cooldown: 15"],
@@ -909,12 +926,12 @@ def scenario_ability_doc_type_labels_and_druid_stat_rows() -> bool:
         assert stat_labels(ability_name) == expected, \
             f"Non-damaging Druid row {ability_name} should read Cost | Cooldown"
 
-    rage_within = doc_card("The Rage Within")
-    assert stat_labels("The Rage Within") == ["Passive"], \
-        "The Rage Within should keep a concise passive-only label"
-    for absent in ("Type:", "Cost:", "Cooldown:", "kbd"):
-        assert absent not in rage_within, \
-            f"The Rage Within is passive-only and must not document {absent!r}"
+    for passive in ("The Rage Within", "Shooting Stars"):
+        assert stat_labels(passive) == ["Passive"], \
+            f"{passive} should keep a concise passive-only label"
+        for absent in ("Type:", "Cost:", "Cooldown:", "kbd"):
+            assert absent not in doc_card(passive), \
+                f"{passive} is passive-only and must not document {absent!r}"
 
     # 8/9. Icon coverage for the two rows whose properties are only visible
     # through the top-right icon cluster.
@@ -1045,7 +1062,7 @@ def scenario_codex_ability_cards_match_the_data() -> bool:
             multipliers = {float(value) for value in re.findall(r"\((\d+(?:\.\d+)?)x\)|x (\d+(?:\.\d+)?)", text) for value in value if value}
             dot = ability.get("dot") or {}
             retaliation = effects.effect_template(dot["id"]).get("dispel_damage") if dot else None
-            for formula in filter(None, (ability, dot, retaliation)):
+            for formula in filter(None, (ability, dot, ability.get("hot"), retaliation)):
                 dice = (formula.get("dice") or {}).get("type")
                 assert not dice or re.search(rf"\b{dice}\b", text), f"{ability_id}: combat rolls {dice}, which its card does not show"
                 for value in (formula.get("scaling") or {}).values():

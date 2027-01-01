@@ -5,7 +5,7 @@ import re
 from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, TypedDict
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple, TypedDict
 
 from .combat_log import participant_ref, status_changes
 from .models import PetState, PlayerState
@@ -141,6 +141,16 @@ ENGINE_RESOLUTION_ORDER: List[str] = [
     "effect_application",
     "end_of_turn",
 ]
+
+# The ``tick_proc`` of Moonfire and Sunfire. Every tick that reaches the enemy
+# champion rolls for it while the caster is in the form it requires.
+_SHOOTING_STARS: Dict[str, Any] = {
+    "effect_id": "shooting_stars",
+    "chance": 0.15,
+    "requires_form": "moonkin_form",
+    "resets_cooldown": "starsurge",
+    "log": "Has Shooting Stars!",
+}
 
 EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "hot_streak": {
@@ -685,7 +695,7 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "school": "physical",
         "dispellable": False,
         "tick_damage": 1,
-        "tags": ["dot"],
+        "tags": ["dot", "bleed"],
         "resolution_layer": "end_of_turn",
     },
     "avenging_wrath": {
@@ -789,7 +799,8 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "rip_ready": {
         "type": "status",
         "name": "Rip Ready",
-        "duration": 5,
+        "duration": 3,
+        "on_reapply": "refresh",
         "flags": {"rip_ready": True},
         "tags": ["proc"],
         "resolution_layer": "action_selection_modifiers",
@@ -797,9 +808,139 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "starfire_ready": {
         "type": "status",
         "name": "Starfire Ready",
-        "duration": 5,
+        "duration": 3,
+        "on_reapply": "refresh",
         "flags": {"starfire_ready": True},
         "tags": ["proc"],
+        "resolution_layer": "action_selection_modifiers",
+    },
+    "shooting_stars": {
+        "type": "status",
+        "name": "Shooting Stars",
+        "duration": 3,
+        "on_reapply": "refresh",
+        "free_cost": {"resource": "mp", "abilities": ["starsurge"], "consumed": True},
+        "tags": ["proc"],
+        "resolution_layer": "action_selection_modifiers",
+    },
+    "moonfire": {
+        "type": "dot",
+        "name": "Moonfire",
+        "duration": 5,
+        "category": "dot",
+        "school": "magical",
+        "subschool": "arcane",
+        "dispellable": True,
+        "tick_damage": 1,
+        "tick_proc": _SHOOTING_STARS,
+        "tags": ["dot"],
+        "resolution_layer": "end_of_turn",
+    },
+    "sunfire": {
+        "type": "dot",
+        "name": "Sunfire",
+        "duration": 5,
+        "category": "dot",
+        "school": "magical",
+        "subschool": "nature",
+        "dispellable": True,
+        "tick_damage": 1,
+        "tick_proc": _SHOOTING_STARS,
+        "tags": ["dot"],
+        "resolution_layer": "end_of_turn",
+    },
+    "starfall": {
+        "type": "status",
+        "name": "Starfall",
+        "duration": 3,
+        "on_reapply": "refresh",
+        "school": "magical",
+        "subschool": "arcane",
+        # It lies on the battlefield and not on its caster, so nothing dispels it.
+        "dispellable": False,
+        "resolution_layer": "end_of_turn",
+    },
+    "celestial_alignment": {
+        "type": "status",
+        "name": "Celestial Alignment",
+        "duration": 3,
+        "on_reapply": "refresh",
+        "category": "buff",
+        "dispellable": True,
+        "school": "magical",
+        "subschool": "arcane",
+        "free_cost": {"resource": "mp", "spell_schools": ["nature", "arcane"]},
+        "outgoing_damage_mult": 1.2,
+        "outgoing_damage_schools": ["nature", "arcane"],
+        "empower_log": "Empowered by Celestial Alignment!",
+        "resolution_layer": "damage_modification",
+    },
+    "rip": {
+        "type": "dot",
+        "name": "Rip",
+        "duration": 4,
+        "category": "dot",
+        "school": "physical",
+        "dispellable": False,
+        "tick_damage": 1,
+        "tags": ["dot", "bleed"],
+        "resolution_layer": "end_of_turn",
+    },
+    "rake": {
+        "type": "dot",
+        "name": "Rake",
+        "duration": 5,
+        "category": "dot",
+        "school": "physical",
+        "dispellable": False,
+        "tick_damage": 1,
+        "tags": ["dot", "bleed"],
+        "resolution_layer": "end_of_turn",
+    },
+    "thrash": {
+        "type": "dot",
+        "name": "Thrash",
+        "duration": 4,
+        "category": "dot",
+        "school": "physical",
+        "dispellable": False,
+        "tick_damage": 1,
+        "tags": ["dot", "bleed"],
+        "resolution_layer": "end_of_turn",
+    },
+    "primal_wrath": {
+        "type": "dot",
+        "name": "Primal Wrath",
+        "duration": 4,
+        "category": "dot",
+        "school": "physical",
+        "dispellable": False,
+        "tick_damage": 1,
+        "tags": ["dot", "bleed"],
+        "resolution_layer": "end_of_turn",
+    },
+    "tigers_fury": {
+        "type": "status",
+        "name": "Tiger's Fury",
+        "duration": 3,
+        "on_reapply": "refresh",
+        "category": "buff",
+        "dispellable": False,
+        "outgoing_damage_mult": 1.2,
+        "outgoing_damage_schools": ["physical"],
+        "empower_log": "Empowered by Tiger's Fury!",
+        "resolution_layer": "damage_modification",
+    },
+    "natures_swiftness": {
+        "type": "status",
+        "name": "Nature's Swiftness",
+        "duration": 4,
+        "on_reapply": "refresh",
+        "category": "buff",
+        "dispellable": True,
+        "school": "magical",
+        "subschool": "nature",
+        "free_cost": {"resource": "mp", "abilities": ["wild_growth", "regrowth", "rejuvenation"], "consumed": True},
         "resolution_layer": "action_selection_modifiers",
     },
     "barkskin": {
@@ -807,6 +948,18 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "name": "Barkskin",
         "duration": 3,
         "value": 0.35,
+        "tags": ["damage_reduction"],
+        "resolution_layer": "damage_modification",
+    },
+    "ironbark": {
+        "type": "mitigation",
+        "name": "Ironbark",
+        "duration": 3,
+        "on_reapply": "refresh",
+        "value": 0.3,
+        "dispellable": True,
+        "school": "magical",
+        "subschool": "nature",
         "tags": ["damage_reduction"],
         "resolution_layer": "damage_modification",
     },
@@ -852,8 +1005,10 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "ironfur": {
         "type": "stat_mods",
         "name": "Ironfur",
-        "duration": 4,
-        "mods": {"physical_reduction": 3},
+        "duration": 3,
+        "on_reapply": "refresh",
+        "mods": {"physical_reduction": 5},
+        "resolution_layer": "damage_modification",
     },
     "typhoon_disoriented": {
         "type": "status",
@@ -895,6 +1050,19 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "type": "status",
         "name": "Regrowth",
         "duration": 5,
+        "category": "hot",
+        "dispellable": True,
+        "school": "magical",
+        "subschool": "nature",
+        "regen": {"hp": 0},
+        "tags": ["hot"],
+        "resolution_layer": "end_of_turn",
+    },
+    "rejuvenation": {
+        "type": "status",
+        "name": "Rejuvenation",
+        "duration": 5,
+        "on_reapply": "refresh",
         "category": "hot",
         "dispellable": True,
         "school": "magical",
@@ -1164,7 +1332,18 @@ FORM_STAT_MAP = {
     "moonkin_form": "moonkin_form_stats",
     "tree_form": "tree_form_stats",
 }
-FORM_CLEAR_EFFECT_IDS = ("stealth", "rip_ready", "starfire_ready")
+# What belongs to a form and ends with every form cast, a recast of the same form
+# included. Everything else a Druid started keeps running with its own duration.
+FORM_CLEAR_EFFECT_IDS = (
+    "stealth",
+    "rip_ready",
+    "starfire_ready",
+    "shooting_stars",
+    "celestial_alignment",
+    "ironfur",
+    "tigers_fury",
+    "natures_swiftness",
+)
 
 EFFECT_PANEL_BUCKET_ORDER: tuple[str, ...] = (
     "buffs_physical",
@@ -1192,6 +1371,8 @@ _EFFECT_PANEL_PHYSICAL_BUFF_NAMES = {
     "Ambush",
     "Shot in the Dark",
     "Crimson Vial",
+    "Ironfur",
+    "Tiger's Fury",
 }
 _EFFECT_PANEL_MAGICAL_BUFF_NAMES = {
     "Hot Streak",
@@ -1222,6 +1403,12 @@ _EFFECT_PANEL_MAGICAL_BUFF_NAMES = {
     "Ancestral Guidance Shield",
     "Astral Shield",
     "Dark Simulacrum",
+    "Shooting Stars",
+    "Starfall",
+    "Celestial Alignment",
+    "Rejuvenation",
+    "Ironbark",
+    "Nature's Swiftness",
 }
 _EFFECT_PANEL_PHYSICAL_DEBUFF_NAMES = {
     "Dragon Roar",
@@ -1229,6 +1416,10 @@ _EFFECT_PANEL_PHYSICAL_DEBUFF_NAMES = {
     "Cheap Shot",
     "Kidney Shot",
     "Maim",
+    "Rip",
+    "Rake",
+    "Thrash",
+    "Primal Wrath",
 }
 _EFFECT_PANEL_MAGICAL_DEBUFF_NAMES = {
     "Ring of Ice",
@@ -1251,6 +1442,8 @@ _EFFECT_PANEL_MAGICAL_DEBUFF_NAMES = {
     "Thunderstorm",
     "Frost Shock",
     "Capacitor Totem Discharge",
+    "Moonfire",
+    "Sunfire",
 }
 
 
@@ -1335,6 +1528,22 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Cyclone": "Cycloned, cannot act, and cannot take damage or healing.",
     "Typhoon": "Blasted away by Typhoon. All new hostile casts miss, including area attacks, control and new damage-over-time effects.",
     "Regrowth": "Healing over time (can be dispelled).",
+    "Moonfire": "Deals Arcane damage each turn (can be dispelled).",
+    "Sunfire": "Deals Nature damage each turn (can be dispelled).",
+    "Starfall": "Stars strike every enemy for Arcane damage each turn.",
+    "Shooting Stars": "Your next Starsurge costs no Mana.",
+    "Celestial Alignment": (
+        "Nature and Arcane spells cost no Mana and deal {outgoing_damage_mult}% more damage (can be dispelled)."
+    ),
+    "Ironfur": "Armor increased by 5.",
+    "Rip": "Bleeds for Physical damage each turn.",
+    "Rake": "Bleeds for Physical damage each turn.",
+    "Thrash": "Bleeds for Physical damage each turn.",
+    "Primal Wrath": "Bleeds for Physical damage each turn.",
+    "Tiger's Fury": "Deals {outgoing_damage_mult}% more Physical damage.",
+    "Rejuvenation": "Healing over time (can be dispelled).",
+    "Ironbark": "Reduces all damage taken by {value:percent} (can be dispelled).",
+    "Nature's Swiftness": "Your next Wild Growth, Regrowth or Rejuvenation costs no Mana (can be dispelled).",
     "Agony": "Deals Shadow damage each turn.",
     "Corruption": "Deals Shadow damage each turn (can be dispelled).",
     "Unstable Affliction": (
@@ -2670,15 +2879,32 @@ def dispel_effects(ps: PlayerState, *, category: Optional[str] = None, school: O
 
 
 def dispel_random(target, limits: Mapping[str, int], rng) -> list[Dict[str, Any]]:
-    """Remove up to the given number of random effects per ``dispel_kind``, such as ``{"disease": 2}``.
+    """Remove up to the given number of random harmful effects per kind, such as ``{"disease": 2}``.
 
+    ``magical`` leaves diseases and poisons alone, because they have a ``dispel_kind`` of their own.
     The RNG is only used when there are more to choose from than the limit allows.
     """
     picked: list[Dict[str, Any]] = []
     for kind, limit in limits.items():
-        found = [fx for fx in target.effects if fx.get("id") and is_dispellable_by(fx, dispel_type="cure", kind=kind)]
+        found = [
+            fx for fx in target.effects
+            if fx.get("id") and is_harmful_effect(fx) and is_dispellable_by(fx, dispel_type="cure", kind=kind)
+        ]
         picked += found if len(found) <= limit else rng.sample(found, limit)
     return dispel_matching(target, lambda fx: any(fx is each for each in picked))
+
+
+def start_battlefield_effect(caster, effect_id: str, *, duration: int, base: int, dice: str, multiplier: float) -> None:
+    """Start an effect that lies on the battlefield for a few turns, such as Starfall.
+
+    It is kept with its caster, never on an enemy, because it hits whoever is
+    there at the end of each turn. ``base`` and ``multiplier`` are the caster's
+    offense at the cast, as for a DoT. Only the die is rolled on every tick.
+    """
+    apply_effect_by_id(caster, effect_id, overrides={
+        "duration": duration,
+        "battlefield_tick": {"base": base, "dice": dice, "multiplier": multiplier},
+    })
 
 
 def extend_effect(target, effect_id: str, turns: int) -> bool:
@@ -2853,14 +3079,39 @@ def consume_effect_stack(target: PlayerState, effect_id: str, amount: int = 1) -
     return False
 
 
-def outgoing_damage_multiplier(target: PlayerState) -> float:
+def ability_damage_school(ability: Mapping[str, Any]) -> Optional[str]:
+    """``physical``, or the subschool of a magical ability."""
+    school = normalize_school(ability.get("school") or ability.get("damage_type") or "physical")
+    return ability.get("subschool") if school == "magical" else school
+
+
+def _outgoing_damage_effects(caster, school: Optional[str], *, periodic: bool) -> Iterator[Dict[str, Any]]:
+    """Yield the active damage buffs that count for a packet of ``school``.
+
+    A buff with ``outgoing_damage_schools``, such as Tiger's Fury, counts for
+    those schools alone, and also for the ticks of a DoT or battlefield effect
+    that is cast under it. Other buffs, such as Avenging Wrath, count for every
+    direct hit and never for ticks. Without a ``school``, as for equipment,
+    only those other buffs count.
+    """
+    for effect in caster.effects:
+        if "outgoing_damage_mult" not in effect:
+            continue
+        schools = effect.get("outgoing_damage_schools")
+        if school in schools if schools is not None else not periodic:
+            yield effect
+
+
+def outgoing_damage_multiplier(target: PlayerState, school: Optional[str] = None, *, periodic: bool = False) -> float:
     mult = 1.0
-    for effect in target.effects:
-        mult *= float(effect.get("outgoing_damage_mult", 1.0) or 1.0)
+    for effect in _outgoing_damage_effects(target, school, periodic=periodic):
+        mult *= float(effect["outgoing_damage_mult"] or 1.0)
     return mult
 
 
-def outgoing_damage_empowerment_logs(target: PlayerState) -> List[str]:
+def outgoing_damage_empowerment_logs(
+    target: PlayerState, school: Optional[str] = None, *, periodic: bool = False
+) -> List[str]:
     """Return the combat-log lines of active outgoing-damage empowerments.
 
     Presentation-only companion to outgoing_damage_multiplier(): an effect that
@@ -2869,13 +3120,51 @@ def outgoing_damage_empowerment_logs(target: PlayerState) -> List[str]:
     log strings are dropped so one cast never repeats a source.
     """
     logs: List[str] = []
-    for effect in target.effects:
-        if "outgoing_damage_mult" not in effect:
-            continue
+    for effect in _outgoing_damage_effects(target, school, periodic=periodic):
         log = str(effect.get("empower_log") or "").strip()
         if log and log not in logs:
             logs.append(log)
     return logs
+
+
+def conditional_damage_bonus(
+    ability: Mapping[str, Any], *, recipient, from_stealth: bool, target_hp_share: float
+) -> int:
+    """Add up the percent that ``ability["conditional_damage"]`` gives one cast.
+
+    Each entry has a ``bonus_pct`` and one condition. ``target_effect_tag`` and
+    ``target_effects`` count the distinct effects with that tag or ID on
+    ``recipient``, who really takes the hit, up to ``max_count``.
+    ``from_stealth`` and ``target_hp_below`` count once. HP belongs to the
+    champion who was aimed at, like every other HP condition.
+    """
+    bonus = 0
+    for entry in ability.get("conditional_damage") or ():
+        if "target_effect_tag" in entry:
+            count = len({effect.get("id") for effect in target_effects_with_tag(recipient, entry["target_effect_tag"])})
+        elif "target_effects" in entry:
+            count = sum(recipient is not None and has_effect(recipient, effect_id) for effect_id in entry["target_effects"])
+        elif "from_stealth" in entry:
+            count = int(from_stealth)
+        else:
+            count = int(target_hp_share < entry["target_hp_below"])
+        bonus += entry["bonus_pct"] * min(count, entry.get("max_count", count))
+    return bonus
+
+
+def free_cost_effects(caster, ability_id: str, ability: Mapping[str, Any]) -> list[Dict[str, Any]]:
+    """Return the effects on the caster that waive a cost of this ability.
+
+    ``free_cost`` names one ``resource`` and what it covers: ``abilities`` by ID,
+    or every spell of its ``spell_schools``. With ``consumed`` the cast uses the
+    effect up, even when another one would have made it free as well.
+    """
+    def covers(free: Mapping[str, Any]) -> bool:
+        if "abilities" in free:
+            return ability_id in free["abilities"]
+        return "spell" in (ability.get("tags") or ()) and ability_damage_school(ability) in free["spell_schools"]
+
+    return [effect for effect in caster.effects if effect.get("free_cost") and covers(effect["free_cost"])]
 
 
 def consume_absorbs(ps: PlayerState, incoming: int) -> tuple[int, int, List[Dict[str, Any]]]:
@@ -3550,15 +3839,17 @@ def percent_of_max_hp(target: PlayerState, percent: int) -> int:
     return (int(target.res.hp_max) * int(percent) + 50) // 100
 
 
-def spread_percent_heal_tick(target: PlayerState, effect: Dict[str, Any], percent: int, turns: int) -> int:
-    """One tick of a heal for ``percent`` of max HP in total, spread over ``turns``.
+def spread_percent_heal_tick(
+    target: PlayerState, effect: Dict[str, Any], percent: int, turns: int, divisor: int = 1
+) -> int:
+    """One tick of a heal for ``percent / divisor`` percent of max HP in total, spread over ``turns``.
 
     The fraction of an HP left by each tick is kept on the effect as a whole
-    number of 1/(100 * turns) HP, so it stays exact when max HP changes. It
-    starts at half an HP, which rounds the running total to the nearest HP
-    like ``percent_of_max_hp()``.
+    number of 1/(100 * turns * divisor) HP, so it stays exact when max HP
+    changes. It starts at half an HP, which rounds the running total to the
+    nearest HP like ``percent_of_max_hp()``.
     """
-    one_hp = 100 * int(turns)
+    one_hp = 100 * int(turns) * int(divisor)
     progress = effect.get("hp_pct_carry", one_hp // 2) + int(target.res.hp_max) * int(percent)
     healed, effect["hp_pct_carry"] = divmod(progress, one_hp)
     return healed
@@ -3699,7 +3990,9 @@ def trigger_end_of_turn_effects(
         hp_gain = int(regen.get("hp", 0) or 0)
         hp_pct = regen.get("hp_pct", 0) or 0
         if regen.get("hp_pct_turns"):
-            hp_gain += spread_percent_heal_tick(ps, effect, hp_pct, regen["hp_pct_turns"])
+            hp_gain += spread_percent_heal_tick(
+                ps, effect, hp_pct, regen["hp_pct_turns"], regen.get("hp_pct_divisor", 1)
+            )
         else:
             hp_gain += percent_of_max_hp(ps, hp_pct)
         mp_gain = int(regen.get("mp", 0) or 0)

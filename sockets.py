@@ -21,6 +21,7 @@ from .engine.effects import (
     current_entity_type,
     current_form_id,
     effect_template,
+    free_cost_effects,
     get_cant_act_reason,
     has_effect,
     is_stealthed,
@@ -387,6 +388,9 @@ def _ability_reminder(actor, target, ability_id, ability):
         return "class"
     if ability.get("subschool") == "fire" and has_effect(actor, "flame_dance"):
         return "class"
+    # A free cast that is used up is an opportunity. Celestial Alignment covers every cast alike.
+    if any(effect["free_cost"].get("consumed") for effect in free_cost_effects(actor, ability_id, ability)):
+        return "class"
 
     # Only proc effects have reminders. Persistent buffs like Avenging Wrath
     # also use empowered_by but don't signal a specific cast opportunity.
@@ -426,10 +430,9 @@ def _ability_buttons(actor, target):
 
         # Admission checks this variable cost too. A stolen cast is free.
         if ability.get("spends_all") and "amount_spent" not in ability:
-            resource = ability["spends_all"]
-            costs = {resource: getattr(actor.res, resource)}
+            costs = {ability["spends_all"]: resolver.variable_cost(actor, ability)}
         else:
-            costs = resolver.adjusted_resource_costs(actor, ability.get("cost", {}))
+            costs = resolver.adjusted_resource_costs(actor, resolver.ability_costs(actor, cast_id, ability))
         button = {"usable": usable}
         if any(costs.values()):
             button["cost"] = costs

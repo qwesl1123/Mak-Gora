@@ -36,6 +36,15 @@ if __name__ == "__main__":
         if command == "cat":
             effects.apply_effect_by_id(druid, "rip_ready")
         forms[command] = SOCKETS.snapshot_for(match, match.players[0])
+    free = {}
+    for name, form, effect_id in (("stars", "moonkin", "shooting_stars"), ("aligned", "moonkin", "celestial_alignment"),
+                                  ("swift", "tree", "natures_swiftness")):
+        match = make_match("druid", "mage")
+        match.room_id = "druid"
+        submit_turn(match, form, "pass_turn")
+        druid = match.state[match.players[0]]
+        effects.apply_effect_by_id(druid, effect_id)
+        free[name] = SOCKETS.snapshot_for(match, druid.sid)
     match = make_match("mage", "warrior")
     match.room_id = "mage"
     mage = match.state[match.players[0]]
@@ -167,7 +176,7 @@ if __name__ == "__main__":
     fixture = Path(__file__).with_name("duel_input.js").read_text(encoding="utf-8")
     data = json.dumps({
         "statusTurns": status_turns, "resourceTurns": resource_turns, "linkTurns": link_turns, "roarTurn": roar_turn,
-        "snapshots": snapshots, "forms": forms, "prep": SOCKETS.snapshot_for(prep, "p1"),
+        "snapshots": snapshots, "forms": forms, "free": free, "prep": SOCKETS.snapshot_for(prep, "p1"),
         "streak": streak, "short": short, "execute": execute, "circle": circle, "stolen": stolen,
         "options": {"classes": options, "items": SOCKETS.ITEMS, "abilities": ABILITIES},
     })

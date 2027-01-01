@@ -201,15 +201,30 @@ function testForms() {
         ...Object.keys(fixture.options.abilities).filter(id => fixture.options.abilities[id].requires_form === next.you_form)];
       check(!tile(old) && sendBtn.disabled && expected.every(tile) && buttons().length === expected.length, from + " to " + to);
       buttons().forEach((button, i) => {
-        document.dispatchEvent(new KeyboardEvent("keydown", { key: String(i + 1) }));
+        // The number keys reach the first nine buttons.
+        if (i < 9) document.dispatchEvent(new KeyboardEvent("keydown", { key: String(i + 1) }));
+        else button.click();
         check(button.classList.contains("is-selected") && !sent.length, "visible shortcut " + button.dataset.cmd);
       });
     }
   }
   receive("duel_snapshot", fixture.forms.bear);
   const regen = tile("frenzied_regeneration");
-  check(regen.querySelector(".mg-cost").textContent === "100" &&
-    getComputedStyle(regen.firstElementChild).fontSize === (desktopTiles.matches ? "9.25px" : "8.5px"), "all current Rage and long name");
+  check(regen.querySelector(".mg-cost").textContent === "50" &&
+    getComputedStyle(regen.firstElementChild).fontSize === (desktopTiles.matches ? "9.25px" : "8.5px"), "capped Rage and long name");
+  // What an active effect makes free costs 0, and only what the next cast uses up glows.
+  const costs = ids => ids.map(id => tile(id).querySelector(".mg-cost").textContent).join();
+  const glows = () => [...document.querySelectorAll(".mg-tile[data-proc]")].map(el => el.dataset.cmd).sort().join();
+  for (const [name, ids, cost, glow] of [
+    ["moonkin", ["wrath", "starsurge", "starfall"], "15,15,25", ""],
+    ["stars", ["wrath", "starsurge", "starfall"], "15,0,25", "starsurge"],
+    ["aligned", ["wrath", "starsurge", "starfall", "sunfire"], "0,0,0,0", ""],
+    ["swift", ["wild_growth", "regrowth", "rejuvenation", "ironbark"], "0,0,0,15", "regrowth,rejuvenation,wild_growth"],
+  ]) {
+    receive("duel_snapshot", fixture.forms[name] || fixture.free[name]);
+    check(costs(ids) === cost && glows() === glow, `${name}: costs ${costs(ids)} glows ${glows()}`);
+    check(ids.every(id => !tile(id).disabled), name + " is affordable");
+  }
   receive("duel_snapshot", { ...fixture.forms.cat, friendly_cooldowns: { shred: 2 } });
   check(tile("rip").dataset.proc === "class" &&
     getComputedStyle(tile("rip")).getPropertyValue("--proc-color").trim() === "#FF7C0A", "Druid proc color");

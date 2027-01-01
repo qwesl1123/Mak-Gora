@@ -1798,8 +1798,8 @@ def scenario_earth_shock_duration_update_does_not_change_global_duration_semanti
 
 def scenario_proc_and_burn_duration_cleanup_and_shield_panel_cleanup() -> bool:
     assert int(effects.effect_template("mind_blast_empowered").get("duration", 0) or 0) == 5, "Mind Blast empowerment duration should be 5"
-    assert int(effects.effect_template("starfire_ready").get("duration", 0) or 0) == 5, "Starfire proc duration should be 5"
-    assert int(effects.effect_template("rip_ready").get("duration", 0) or 0) == 5, "Rip proc duration should be 5"
+    assert int(effects.effect_template("starfire_ready").get("duration", 0) or 0) == 3, "Starfire proc duration should be 3"
+    assert int(effects.effect_template("rip_ready").get("duration", 0) or 0) == 3, "Rip proc duration should be 3"
     assert int(effects.effect_template("crusader_empower").get("duration", 0) or 0) == 5, "Crusader empowerment duration should be 5"
     assert int(effects.effect_template("paladin_final_verdict_empowered").get("duration", 0) or 0) == 5, "Final Verdict empowerment duration should be 5"
     assert int(effects.effect_template("shadowy_insight").get("duration", 0) or 0) == 5, "Shadowy Insight proc duration should be 5"

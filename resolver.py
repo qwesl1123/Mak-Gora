@@ -171,6 +171,11 @@ from .effects import (
     FORM_EFFECT_IDS,
     current_form_id,
     get_effect,
+    ability_damage_school,
+    conditional_damage_bonus,
+    free_cost_effects,
+    mitigate_dot_tick,
+    start_battlefield_effect,
     outgoing_damage_multiplier,
     outgoing_damage_empowerment_logs,
     is_dispellable_by,
@@ -226,7 +231,7 @@ class ActionResult(TypedDict, total=False):
     school: str
     subschool: Optional[str]
     source_kind: str  # metadata-only classification (see damage_types.py)
-    passive_damage_multiplier: float
+    dot_damage_multiplier: float  # the caster's share of an attached DoT's tick, snapshotted at the cast
     mindgames_flip_damage: bool
     skip_direct_target_damage: bool
     # Action-start Challenger stance snapshot for deferred damage-based
@@ -1756,15 +1761,12 @@ def _handle_mass_dispel_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, 
 
 
 def _handle_frenzied_regeneration_special(ctx: SpecialAbilityHandlerContext) -> Dict[str, Any]:
-    free_amount = ctx.ability.get("amount_spent")
-    if free_amount is None and ctx.actor.res.rage <= 0:
-        return {"damage": 0, "healing": 0, "log": resource_failure_log(ctx.actor_sid, ctx.ability["name"], "rage")}
-    if free_amount is not None:
-        # A stolen cast is free and heals as if it spent what the Druid did.
-        spent_rage = int(free_amount)
-    else:
-        spent_rage = int(ctx.actor.res.rage)
-        ctx.actor.res.rage = 0
+    spent_rage = variable_cost(ctx.actor, ctx.ability)
+    # A stolen cast is free and heals as if it spent what the Druid did.
+    if "amount_spent" not in ctx.ability:
+        if spent_rage <= 0:
+            return {"damage": 0, "healing": 0, "log": resource_failure_log(ctx.actor_sid, ctx.ability["name"], "rage")}
+        ctx.actor.res.rage -= spent_rage
         # This handler spends its variable cost outside consume_costs().
         ctx.log_parts[0] += resource_cue(ctx.actor, rage=-spent_rage)
     apply_effect_by_id(
@@ -1772,7 +1774,8 @@ def _handle_frenzied_regeneration_special(ctx: SpecialAbilityHandlerContext) -> 
         "frenzied_regeneration",
         overrides={
             "duration": 4,
-            "regen": {"hp_pct": spent_rage, "hp_pct_turns": 4},
+            # Half a percent of max HP for each Rage.
+            "regen": {"hp_pct": spent_rage, "hp_pct_divisor": 2, "hp_pct_turns": 4},
             "healing_producer": "player",
             "healing_producer_sid": ctx.actor.sid,
             "healing_source_name": "Frenzied Regeneration",
@@ -1857,6 +1860,25 @@ def _handle_healing_stream_special(ctx: SpecialAbilityHandlerContext) -> Dict[st
     return {"damage": 0, "healing": 0, "log": " ".join(ctx.log_parts), "ability_id": ctx.ability_id}
 
 
+def _handle_heal_over_time(ctx: SpecialAbilityHandlerContext) -> Dict[str, Any]:
+    """Start the heal over time in ``ability["hot"]``. Every tick heals the amount rolled here."""
+    hot = ctx.ability["hot"]
+    apply_effect_by_id(
+        ctx.actor,
+        hot["id"],
+        overrides={
+            "duration": hot["duration"],
+            "regen": {"hp": dot_tick_damage(ctx.actor, hot, ctx.rng, 1.0)},
+            "healing_producer": "player",
+            "healing_producer_sid": ctx.actor.sid,
+            "healing_source_name": ctx.ability["name"],
+        },
+    )
+    ctx.log_parts.append(hot["log"] + status_cue(ctx.actor, hot["id"]))
+    ctx.set_cooldown(ctx.actor, ctx.ability_id, ctx.ability)
+    return {"damage": 0, "healing": 0, "log": " ".join(ctx.log_parts), "ability_id": ctx.ability_id}
+
+
 SPECIAL_ABILITY_HANDLERS: dict[str, Callable[[SpecialAbilityHandlerContext], Dict[str, Any]]] = {
     "kill_command": _handle_kill_command_special,
     "healthstone": _handle_healthstone_special,
@@ -1874,6 +1896,8 @@ SPECIAL_ABILITY_HANDLERS: dict[str, Callable[[SpecialAbilityHandlerContext], Dic
 
 def resolve_special_ability_handler_stage(ctx: SpecialAbilityHandlerContext) -> Dict[str, Any] | None:
     handler = SPECIAL_ABILITY_HANDLERS.get(ctx.ability_id)
+    if handler is None and ctx.ability.get("hot"):
+        handler = _handle_heal_over_time
     if handler is None:
         return None
     return handler(ctx)
@@ -2000,7 +2024,7 @@ def dot_log_text(
 
 
 def dot_tick_damage(actor: PlayerState, formula: Mapping[str, Any], rng: Any, multiplier: float) -> int:
-    """Return a DoT's tick: a flat ``tick_damage``, or dice plus Attack or Intellect scaling."""
+    """Return a DoT's or HoT's tick: a flat ``tick_damage``, or dice plus Attack or Intellect scaling."""
     raw = int(formula.get("tick_damage", 0))
     dice_type = (formula.get("dice") or {}).get("type")
     if dice_type:
@@ -2057,6 +2081,7 @@ def resolve_end_of_turn_stage(
     flush_deferred_damage_reaction_logs: Callable[[], None],
     resolve_dot_tick: Callable[[str, str, Dict[str, Any]], int],
     tick_cooldowns: Callable[[PlayerState], None],
+    reset_cooldown: Callable[[PlayerState, str], None],
     trigger_shield_of_vengeance_explosion: Callable[[str, str], bool],
 ) -> EndOfTurnStageResult:
     def append_recovery_log(
@@ -2190,6 +2215,111 @@ def resolve_end_of_turn_stage(
         )
         return dot_tick_damage(owner, dot, rng, multiplier)
 
+    def resolve_pet_dot_tick(pet: PetState, pet_label: str, source: Mapping[str, Any]) -> int:
+        """Apply one mitigated tick to a pet, log it and return the HP it took."""
+        source_ps = match.state.get(source.get("source_sid"))
+        if not source_ps:
+            return 0
+        source_kind = normalize_damage_source_kind(
+            source.get("source_kind"), default=DAMAGE_SOURCE_DOT_TICK
+        )
+        explicit_flip = source.get("mindgames_flip_damage")
+        if source_kind == DAMAGE_SOURCE_SELF or explicit_flip is False:
+            pet_dot_mindgames_flip = False
+        elif explicit_flip is True:
+            pet_dot_mindgames_flip = True
+        else:
+            pet_dot_mindgames_flip = bool(
+                source.get("mindgames_player_produced")
+                and has_effect(source_ps, "mindgames")
+            )
+        pet_target_label = f"{pet_label} ({pet.id})"
+        dealt = apply_damage(
+            source_ps,
+            pet,
+            int(source.get("incoming", 0) or 0),
+            pet_target_label,
+            source.get("effect_name") or "DoT",
+            pet_dot_mindgames_flip,
+            [int(source.get("incoming", 0) or 0)],
+            school=source.get("school") or "magical",
+            subschool=source.get("subschool"),
+            allow_redirect=False,
+            # The tick has been mitigated for this pet already.
+            resolve_non_player_mitigation=False,
+            source_kind=source_kind,
+            source_id=source.get("effect_id"),
+        )
+        damage = int(dealt.get("hp_damage", 0) or 0)
+        converted_healing = int(
+            dealt.get("mindgames_healing", 0) or 0
+        )
+        if damage > 0:
+            match.log.append(
+                f"{pet_label} suffers {damage_phrase(displayed_damage(dealt), dealt)}{dealt['resource_cue']} "
+                f"from {source.get('effect_name') or 'DoT'}."
+            )
+        elif converted_healing > 0:
+            match.log.append(
+                f"{pet_target_label} suffers {damage_phrase(converted_healing, dealt)} "
+                f"from {source.get('effect_name') or 'DoT'}."
+                f"{mindgames_flip_suffix(dealt)}"
+            )
+        return damage
+
+    def resolve_battlefield_ticks(owner_sid: str, enemy_sid: str) -> None:
+        """Let each effect that the owner has on the battlefield hit everyone it can reach right now.
+
+        Whoever was summoned since the cast is hit as well. Like any area
+        attack it finds stealthed champions, but one who blinked is out of
+        reach, and the die is only rolled for those it can hurt.
+        """
+        owner, enemy = match.state[owner_sid], match.state[enemy_sid]
+        for effect in owner.effects:
+            tick = effect.get("battlefield_tick")
+            if not tick:
+                continue
+            pet_labels = living_pet_labels(enemy)
+            recipients = [] if has_flag(enemy, "untargetable") else [(enemy, None)]
+            recipients += [(enemy.pets[pet_id], label) for pet_id, label in pet_labels.items()]
+            for recipient, pet_label in recipients:
+                if is_damage_immune(recipient, "physical" if effect["school"] == "physical" else "magic"):
+                    continue
+                raw = max(1, int((tick["base"] + roll(tick["dice"], rng)) * tick["multiplier"]))
+                source = {
+                    "source_sid": owner_sid,
+                    "incoming": mitigate_dot_tick(raw, recipient, effect),
+                    "effect_id": effect["id"],
+                    "effect_name": effect["name"],
+                    "school": effect["school"],
+                    "subschool": effect.get("subschool"),
+                    "mindgames_player_produced": True,
+                }
+                if pet_label is None:
+                    damage = resolve_dot_tick(owner_sid, enemy_sid, source)
+                else:
+                    damage = resolve_pet_dot_tick(recipient, pet_label, source)
+                tick_results.append((owner_sid, source, damage))
+
+    def roll_tick_procs(ticks: list[tuple[str, Mapping[str, Any]]]) -> None:
+        """Roll for the passive behind each tick that reached an enemy champion, such as Shooting Stars."""
+        triggered: dict[str, Mapping[str, Any]] = {}
+        for caster_sid, source in ticks:
+            proc = effect_template(source.get("effect_id") or "").get("tick_proc")
+            caster = match.state.get(caster_sid)
+            if not proc or caster is None or source["incoming"] <= 0:
+                continue
+            # Only a caster who is in the form right now rolls at all.
+            if current_form_id(caster) != proc["requires_form"] or rng.random() > proc["chance"]:
+                continue
+            reset_cooldown(caster, proc["resets_cooldown"])
+            apply_effect_by_id(caster, proc["effect_id"])
+            triggered[caster_sid] = proc
+        # Two ticks can trigger on one turn, but there is only one proc to announce.
+        for caster_sid, proc in triggered.items():
+            cue = status_cue(match.state[caster_sid], proc["effect_id"])
+            match.log.append(f"{participant_ref(caster_sid)} {proc['log']}{cue}")
+
     # end_of_turn: pet_phase (active pet actions)
     run_pet_phase(
         match,
@@ -2209,6 +2339,7 @@ def resolve_end_of_turn_stage(
     # Resolve both sides' incoming ticks before either side drains HP. Otherwise
     # the first player has room to heal while the second can lose it to the cap.
     tick_results = []
+    champion_ticks = []
     summaries = {}
     for sid in sids:
         ps = match.state[sid]
@@ -2223,6 +2354,11 @@ def resolve_end_of_turn_stage(
             source_sid = source.get("source_sid")
             if source_sid:
                 tick_results.append((source_sid, source, resolve_dot_tick(source_sid, sid, source)))
+                champion_ticks.append((source_sid, source))
+
+    resolve_battlefield_ticks(sids[0], sids[1])
+    resolve_battlefield_ticks(sids[1], sids[0])
+    roll_tick_procs(champion_ticks)
 
     for source_sid, source, damage in tick_results:
         credit_dot_tick(source_sid, source, damage)
@@ -2268,56 +2404,7 @@ def resolve_end_of_turn_stage(
             for source in pet_summary.get("damage_sources", []):
                 if pet.hp <= 0:
                     break
-                source_sid = source.get("source_sid")
-                source_ps = match.state.get(source_sid)
-                if not source_sid or not source_ps:
-                    continue
-                source_kind = normalize_damage_source_kind(
-                    source.get("source_kind"), default=DAMAGE_SOURCE_DOT_TICK
-                )
-                explicit_flip = source.get("mindgames_flip_damage")
-                if source_kind == DAMAGE_SOURCE_SELF or explicit_flip is False:
-                    pet_dot_mindgames_flip = False
-                elif explicit_flip is True:
-                    pet_dot_mindgames_flip = True
-                else:
-                    pet_dot_mindgames_flip = bool(
-                        source.get("mindgames_player_produced")
-                        and has_effect(source_ps, "mindgames")
-                    )
-                pet_target_label = f"{pet_label} ({pet.id})"
-                dealt = apply_damage(
-                    source_ps,
-                    pet,
-                    int(source.get("incoming", 0) or 0),
-                    pet_target_label,
-                    source.get("effect_name") or "DoT",
-                    pet_dot_mindgames_flip,
-                    [int(source.get("incoming", 0) or 0)],
-                    school=source.get("school") or "magical",
-                    subschool=source.get("subschool"),
-                    allow_redirect=False,
-                    # end_of_turn_pet() has mitigated this tick already.
-                    resolve_non_player_mitigation=False,
-                    source_kind=source_kind,
-                    source_id=source.get("effect_id"),
-                )
-                damage = int(dealt.get("hp_damage", 0) or 0)
-                converted_healing = int(
-                    dealt.get("mindgames_healing", 0) or 0
-                )
-                if damage > 0:
-                    match.log.append(
-                        f"{pet_label} suffers {damage_phrase(displayed_damage(dealt), dealt)}{dealt['resource_cue']} "
-                        f"from {source.get('effect_name') or 'DoT'}."
-                    )
-                    credit_dot_tick(source_sid, source, damage)
-                elif converted_healing > 0:
-                    match.log.append(
-                        f"{pet_target_label} suffers {damage_phrase(converted_healing, dealt)} "
-                        f"from {source.get('effect_name') or 'DoT'}."
-                        f"{mindgames_flip_suffix(dealt)}"
-                    )
+                credit_dot_tick(source.get("source_sid"), source, resolve_pet_dot_tick(pet, pet_label, source))
             if pet.hp > 0:
                 next_effects = []
                 for effect in pet.effects:
@@ -2480,6 +2567,7 @@ def resolve_damage_modification_stage(
     empower_multiplier: float,
     outgoing_multiplier: float,
     death_doubled: bool,
+    conditional_bonus_pct: int = 0,
 ) -> int:
     """Apply cast modifiers before any recipient-specific rounding."""
     modified_damage = raw_damage
@@ -2489,6 +2577,8 @@ def resolve_damage_modification_stage(
         modified_damage = int(modified_damage * empower_multiplier)
     if outgoing_multiplier != 1.0:
         modified_damage = int(modified_damage * outgoing_multiplier)
+    if conditional_bonus_pct:
+        modified_damage = modified_damage * (100 + conditional_bonus_pct) // 100
     if death_doubled and modified_damage > 0:
         modified_damage *= 2
     return modified_damage
@@ -2612,6 +2702,27 @@ def adjusted_resource_costs(
         )
         adjusted[key] = int(math.ceil(base_value * multiplier)) if multiplier != 1.0 else base_value
     return adjusted
+
+
+def ability_costs(ps: PlayerState, ability_id: str, ability: Mapping[str, Any]) -> Dict[str, int]:
+    """Return what this cast costs its caster now, before item passives: nothing for a waived resource.
+
+    Admission, spending, the action bar and the reminders all start from here,
+    so an effect such as Shooting Stars only has to be data.
+    """
+    waived = {effect["free_cost"]["resource"] for effect in free_cost_effects(ps, ability_id, ability)}
+    return {key: 0 if key in waived else value for key, value in (ability.get("cost") or {}).items()}
+
+
+def variable_cost(ps: PlayerState, ability: Mapping[str, Any]) -> int:
+    """Return what a ``spends_all`` cast uses up: all there is, or at most ``spends_up_to``.
+
+    A stolen cast keeps the amount that its first caster would have spent.
+    """
+    if "amount_spent" in ability:
+        return int(ability["amount_spent"])
+    current = int(getattr(ps.res, ability["spends_all"]))
+    return min(current, ability.get("spends_up_to", current))
 
 
 def can_pay_costs(ps: PlayerState, costs: Dict[str, int], *, challenger_mode: str | None | object = _LIVE_CHALLENGER_MODE) -> Tuple[bool, str]:
@@ -2822,10 +2933,10 @@ def ability_selection_error(
             return f"Maximum {pet_name} count reached."
         return f"{int(template.get('max_count', 1) or 1)} {pet_name} Maximum"
 
-    ok, resource = can_pay_costs(actor, ability.get("cost", {}), challenger_mode=challenger_mode)
+    ok, resource = can_pay_costs(actor, ability_costs(actor, ability_id, ability), challenger_mode=challenger_mode)
     # A stolen cast uses the recorded amount instead of the thief's pool.
     spends = ability.get("spends_all")
-    if ok and spends and "amount_spent" not in ability and getattr(actor.res, spends) <= 0:
+    if ok and spends and "amount_spent" not in ability and variable_cost(actor, ability) <= 0:
         ok, resource = False, spends
     if not ok:
         if private:
@@ -2929,11 +3040,13 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             setattr(res, key, new_value)
         return resource_cue(ps, **changes)
 
-    def pay_for_cast(ps: PlayerState, ability: Dict[str, Any], challenger_mode: str | None) -> str:
+    def pay_for_cast(ps: PlayerState, ability_id: str, ability: Dict[str, Any], challenger_mode: str | None) -> str:
         """Take the price of a committed cast. A stolen one costs the effect that held it."""
-        cue = consume_costs(ps, ability.get("cost", {}), challenger_mode=challenger_mode)
-        effect_id = ability.get("spends_effect")
-        if effect_id:
+        spent_effects = [fx["id"] for fx in free_cost_effects(ps, ability_id, ability) if fx["free_cost"].get("consumed")]
+        cue = consume_costs(ps, ability_costs(ps, ability_id, ability), challenger_mode=challenger_mode)
+        if ability.get("spends_effect"):
+            spent_effects.append(ability["spends_effect"])
+        for effect_id in spent_effects:
             remove_effect(ps, effect_id)
             cue += status_cue(ps, effect_id)
         return cue
@@ -3601,11 +3714,16 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             challenger_mode=action_challenger_mode,
             hp_pct=hp_share(actor, turn_ctx.hp_pct_by_sid),
         )
+        # Ticks keep the offense of the cast that started them, so read it once, now.
+        damage_school_key = ability_damage_school(ability)
+        dot_damage_multiplier = action_passive_damage_multiplier * outgoing_damage_multiplier(
+            actor, damage_school_key, periodic=True
+        )
         # Special-case player-produced damage branches may return before the
         # generic ActionResult path, so capture the producer state once here.
         mindgames_flip_damage = bool(has_effect(actor, "mindgames"))
 
-        log_parts[0] += pay_for_cast(actor, ability, action_challenger_mode)
+        log_parts[0] += pay_for_cast(actor, ability_id, ability, action_challenger_mode)
         if ability.get("cast_log"):
             log_parts.append(ability["cast_log"])
         clarity_consumed = _consume_clarity_of_mind_on_cast(actor, ability_id)
@@ -3840,6 +3958,27 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 "extra_logs": extra_logs,
             }
 
+        if not has_direct_damage and (ability.get("dot") or ability.get("battlefield")):
+            log_parts.extend(outgoing_damage_empowerment_logs(actor, damage_school_key, periodic=True))
+            if was_stealthed and ability_target_mode(ability) == "aoe_enemy":
+                remove_stealth(actor)
+                log_parts[0] += status_cue(actor, "stealth")
+
+        if ability.get("battlefield"):
+            # Nobody is hit yet. The effect looks for targets at the end of each turn.
+            field_data = ability["battlefield"]
+            base = sum(
+                base_damage(modify_stat(actor, stat, actor.stats.get(stat, 0)), scale, 0)
+                for stat, scale in scaling.items()
+            )
+            start_battlefield_effect(
+                actor, field_data["id"], duration=field_data["duration"],
+                base=base, dice=dice_data["type"], multiplier=dot_damage_multiplier,
+            )
+            log_parts.append(field_data["log"] + status_cue(actor, field_data["id"]))
+            set_cooldown(actor, ability_id, ability)
+            return {"damage": 0, "healing": 0, "log": " ".join(log_parts), "ability_id": ability_id}
+
         if ability.get("dot") and not has_direct_damage:
             # The spell is only a DoT. It deals no packet of its own, so the
             # DoT is applied here instead of after a direct hit.
@@ -3860,16 +3999,13 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 }
                 recipients.extend(target.pets[pid] for pid in pets)
                 label = ", ".join(pets.values()) if blocked_log else "enemies"
-                if was_stealthed:
-                    remove_stealth(actor)
-                    log_parts[0] += status_cue(actor, "stealth")
 
             if recipients:
                 cues = []
                 all_refreshed = True
                 for recipient in recipients:
                     record_landing(actor_sid, recipient)
-                    tick_damage = dot_tick_damage(actor, formula, r, action_passive_damage_multiplier)
+                    tick_damage = dot_tick_damage(actor, formula, r, dot_damage_multiplier)
                     refreshed = apply_ability_dot(recipient, ability, tick_damage=tick_damage, source_sid=actor.sid)
                     all_refreshed = all_refreshed and refreshed
                     cues.append(status_cue(recipient, dot_id))
@@ -3975,7 +4111,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         total_healing = 0
         total_overhealing = 0
         empower_multiplier = next_offense_multiplier
-        outgoing_mult = outgoing_damage_multiplier(actor) * (1.0 + (0.04 * onslaught_stacks))
+        outgoing_mult = outgoing_damage_multiplier(actor, damage_school_key) * (1.0 + (0.04 * onslaught_stacks))
         if clarity_consumed and ability_id == "penance":
             outgoing_mult *= CLARITY_OF_MIND_MULTIPLIER
         miss_chance = float(ITEMS.get(weapon_id, {}).get("miss_chance", 0) or 0) if weapon_id else 0.0
@@ -3998,9 +4134,13 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         aoe_damage_instances: list[int] = []
         aoe_raw_damage_instances: list[int] = []
         death_doubled = ability_id == "death" and death_damage_doubled(target, turn_ctx.hp_pct_by_sid)
+        conditional_bonus_pct = conditional_damage_bonus(
+            ability, recipient=hit_recipient, from_stealth=was_stealthed,
+            target_hp_share=hp_share(target, turn_ctx.hp_pct_by_sid),
+        )
         # Broad outgoing-damage buffs (Avenging Wrath) identify themselves
         # generically from effect metadata; they are not consumed by the cast.
-        log_parts.extend(outgoing_damage_empowerment_logs(actor))
+        log_parts.extend(outgoing_damage_empowerment_logs(actor, damage_school_key))
         # A skipped AoE champion shows only this prefix and its miss reason.
         # Keep the boundary so later consumption cues stay with their fragments.
         if aoe_champion_log_suffix:
@@ -4014,6 +4154,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 empower_multiplier=multiplier,
                 outgoing_multiplier=outgoing_mult,
                 death_doubled=death_doubled,
+                conditional_bonus_pct=conditional_bonus_pct,
             )
 
         def incoming(amount: int) -> int:
@@ -4125,6 +4266,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 on_hit_effects_allowed = hit_recipient is not None
                 if death_doubled and reduced > 0:
                     log_parts.append(f"{prefix}Damage Doubled!")
+                if conditional_bonus_pct and reduced > 0:
+                    log_parts.append(f"{prefix}Damage increased by {conditional_bonus_pct}%!")
                 if reduced > 0:
                     if did_crit:
                         critical_instances.add(len(per_hit_damage_values))
@@ -4445,7 +4588,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             "pre_logs": pre_log_parts,
             "extra_logs": extra_logs,
             "ability_id": ability_id,
-            "passive_damage_multiplier": action_passive_damage_multiplier,
+            "dot_damage_multiplier": dot_damage_multiplier,
             "mindgames_flip_damage": mindgames_flip_damage,
             "skip_direct_target_damage": aoe_skip_champion,
             # Snapshot of the actor's action-start Challenger stance so deferred
@@ -4704,7 +4847,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         cast = turn_ctx.immediate_contexts[target.sid]
         stolen = cast.get("ability") or {}
         spends = stolen.get("spends_all")
-        amount = stolen.get("amount_spent", getattr(target.res, spends)) if spends else None
+        amount = variable_cost(target, stolen) if spends else None
         denied = cast.get("resolved") and not cast.get("committed")
         if denied or cast["ability_id"] in steal["never"] or "passive" in stolen["tags"] or amount == 0:
             return continue_cast_line(line, ability, steal["nothing_log"])
@@ -4778,7 +4921,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             return
 
         action_challenger_mode = turn_ctx.challenger_mode_by_sid.get(actor_sid)
-        log_parts[0] += pay_for_cast(actor, ability, action_challenger_mode)
+        log_parts[0] += pay_for_cast(actor, ability_id, ability, action_challenger_mode)
         ctx["committed"] = True
         commit_ability_empowerment(actor, ability, log_parts)
         if ability.get("target_effects") or ability.get("steals_ability"):
@@ -5705,7 +5848,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             tick_damage = max(1, trigger_total // int(dot_data["duration"]))
         else:
             tick_damage = dot_tick_damage(
-                match.state[actor_sid], dot_data, r, float(result.get("passive_damage_multiplier", 1.0) or 1.0)
+                match.state[actor_sid], dot_data, r, float(result.get("dot_damage_multiplier", 1.0) or 1.0)
             )
         refreshed = apply_ability_dot(target, ability, tick_damage=tick_damage, source_sid=actor_sid)
         applied_dot = get_effect(target, dot_id)
@@ -5978,6 +6121,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         flush_deferred_damage_reaction_logs=flush_deferred_damage_reaction_logs,
         resolve_dot_tick=resolve_dot_tick,
         tick_cooldowns=tick_cooldowns,
+        reset_cooldown=reset_cooldown,
         trigger_shield_of_vengeance_explosion=trigger_shield_of_vengeance_explosion,
     )
     p1_alive = end_of_turn_result.p1_alive
@@ -6002,7 +6146,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 continue
             if opponent.res.hp / max(1, opponent.res.hp_max) >= float(execute_threshold):
                 continue
-            ok, _ = can_pay_costs(ps, execute_ability.get("cost", {}))
+            ok, _ = can_pay_costs(ps, ability_costs(ps, "execute", execute_ability))
             if ok:
                 match.log.append(f"{participant_ref(sid)} Can Use Execute!")
 
@@ -6020,7 +6164,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 continue
             if not death_damage_doubled(opponent):
                 continue
-            ok, _ = can_pay_costs(ps, death_ability.get("cost", {}))
+            ok, _ = can_pay_costs(ps, ability_costs(ps, "death", death_ability))
             if ok:
                 match.log.append(f"{participant_ref(sid)} Shadow Word: Death Damage will be Doubled!")
 
