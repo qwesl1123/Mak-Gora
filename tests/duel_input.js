@@ -216,8 +216,8 @@ function testForms() {
   const costs = ids => ids.map(id => tile(id).querySelector(".mg-cost").textContent).join();
   const glows = () => [...document.querySelectorAll(".mg-tile[data-proc]")].map(el => el.dataset.cmd).sort().join();
   for (const [name, ids, cost, glow] of [
-    ["moonkin", ["wrath", "starsurge", "starfall"], "15,15,25", ""],
-    ["stars", ["wrath", "starsurge", "starfall"], "15,0,25", "starsurge"],
+    ["moonkin", ["wrath", "starsurge", "starfall"], "5,15,25", ""],
+    ["stars", ["wrath", "starsurge", "starfall"], "5,0,25", "starsurge"],
     ["aligned", ["wrath", "starsurge", "starfall", "sunfire"], "0,0,0,0", ""],
     ["swift", ["wild_growth", "regrowth", "rejuvenation", "ironbark"], "0,0,0,15", "regrowth,rejuvenation,wild_growth"],
   ]) {

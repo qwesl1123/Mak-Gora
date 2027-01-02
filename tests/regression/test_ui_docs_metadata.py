@@ -544,7 +544,7 @@ def scenario_balance_metadata_updates_and_shadowstrike_rename() -> bool:
     assert ABILITIES["agony"]["cooldown"] == 20, "Agony cooldown should be 20"
     assert ABILITIES["summon_imp"]["cooldown"] == 3, "Summon Imp cooldown should be 3"
     assert ABILITIES["healthstone"]["cooldown"] == 13, "Healthstone cooldown should be 13"
-    assert ABILITIES["eviscerate"]["scaling"] == {"atk": 1.5}, "Eviscerate should scale with 1.5x Attack"
+    assert ABILITIES["eviscerate"]["scaling"] == {"atk": 1.2}, "Eviscerate should scale with 1.2x Attack"
     assert ABILITIES["eviscerate"]["dice"]["type"] == "d10", "Eviscerate should roll a d10"
     assert "shadowstrike" in ABILITIES, "Shadowstrike command should exist"
     assert ABILITIES["shadowstrike"]["name"] == "Shadowstrike", "Shadowstrike displayed name should be updated"
@@ -887,8 +887,8 @@ def scenario_ability_doc_type_labels_and_druid_stat_rows() -> bool:
         "Claw": ["Cost: 10 Energy", "Type: Physical", "Cooldown: 0"],
         "Shred": ["Cost: 15 Energy", "Type: Physical", "Cooldown: 2"],
         "Rip": ["Cost: 0 Energy", "Type: Physical", "Cooldown: 0"],
-        "Wrath": ["Cost: 15 Mana", "Type: Nature", "Cooldown: 3"],
-        "Starfire": ["Cost: 20 Mana", "Type: Arcane", "Cooldown: 0"],
+        "Wrath": ["Cost: 5 Mana", "Type: Nature", "Cooldown: 3"],
+        "Starfire": ["Cost: 7 Mana", "Type: Arcane", "Cooldown: 0"],
         "Mangle": ["Cost: 0 Rage", "Type: Physical", "Cooldown: 6"],
         "Thrash": ["Cost: 15 Rage", "Type: Physical", "Cooldown: 5"],
         "Pulverize": ["Cost: 25 Rage", "Type: Physical", "Cooldown: 12"],
@@ -906,7 +906,7 @@ def scenario_ability_doc_type_labels_and_druid_stat_rows() -> bool:
 
     druid_non_damaging_rows = {
         "Frenzied Regeneration": ["Cost: up to 50 Rage", "Cooldown: 30"],
-        "Ironfur": ["Cost: 25 Rage", "Cooldown: 0"],
+        "Ironfur": ["Cost: 5 Rage", "Cooldown: 0"],
         "Tiger's Fury": ["Cost: 0 Energy", "Cooldown: 15"],
         "Celestial Alignment": ["Cost: 0 Mana", "Cooldown: 25"],
         "Rejuvenation": ["Cost: 10 Mana", "Cooldown: 5"],
