@@ -1289,7 +1289,7 @@ The class effects over the champion boxes draw on `duel-fx-stage.js`, whose firs
 comment explains its tools. `markClassEffects()` in `duel.html` reads a live log line,
 adds a cue with an `act()` where an effect begins, and lets the cue with the number land
 it. `renderLastingEffects()` keeps Ice Block, Cyclone, Wildfire Burn, Aspect of the Turtle,
-Divine Shield and a Rogue's Stealth on the box for as long as the panel or the snapshot names
+Divine Shield and the Stealth of a Rogue or Druid on the box for as long as the panel or the snapshot names
 them. A Druid's form plays once, at the change, and leaves nothing: the status word names it. They depend on the log's
 wording, so when you reword one of those lines, change the page with it.
 `tests/regression/test_class_effects.py` fails when the two no longer agree.

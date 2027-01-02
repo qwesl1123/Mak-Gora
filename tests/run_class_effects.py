@@ -99,6 +99,7 @@ if __name__ == "__main__":
         },
         "lasting": {
             "Stealth": play("stealth", "rogue", "hunter", (PASS, "call_boar"), (PASS, "call_saber")),
+            "Prowl": play("prowl", "druid", "hunter", ("cat", PASS), ("prowl", "call_boar"), (PASS, "call_saber"), start=3),
             "Ice Block": play("ice", "mage", "hunter", ("iceblock", PASS), (PASS, "call_boar"), start=2),
             "Wildfire Burn": play("fire", "mage", "hunter", (PASS, "wildfire_bomb"), (PASS, "call_boar"), start=2),
             "Aspect of the Turtle": play("turtle", "hunter", "mage", ("turtle", PASS), (PASS, PASS), start=2),

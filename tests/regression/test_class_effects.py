@@ -125,6 +125,15 @@ def scenario_class_effects_agree_with_the_log() -> bool:
             found = shifts.search(line)
             assert found and f"{found[1]} Form" == name, line
 
+    # The smoke of Stealth is for a Rogue and for a Druid in Prowl, from the word that hides them on.
+    names, = re.findall(r'stealthed && card\.querySelector\("\.champion-name-class:is\(([^)]+)\)"\)', reader)
+    assert names == ".rogue, .druid", names
+    for class_id, turns in (("rogue", [("vanish", PASS)]), ("druid", [("cat", PASS), ("prowl", PASS)])):
+        for snapshot, side in zip(_duel(class_id, "mage", *turns), ("you", "enemy")):
+            assert snapshot[f"{side}_stealthed"], snapshot
+            index, _ = _line(snapshot, f" to cast {ABILITIES[turns[-1][0]]['name']}")
+            assert any(cue["side"] == side and cue["stealthed"] for cue in snapshot["log_status"][index]), snapshot["log_status"]
+
     # Mindgames turns a hit into healing and a heal into damage. Each cue sits after the words that begin it.
     for snapshot in _duel("priest", "paladin", ("mindgames", "crusader_strike")):
         index, line = _line(snapshot, "Mindgames flips ")
