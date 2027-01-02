@@ -28,6 +28,7 @@ Core files:
 * `static/js/duel-spirit-link.js` and `static/css/duel-spirit-link.css`: the link that carries HP between a totem and its owner.
 * `static/js/duel-fx-stage.js` and `static/css/duel-special.css`: the one canvas over both champion boxes, for class effects that need more room than a bar. Each effect has its own file: `duel-mindgames.js`, `duel-apocalypse.js`, `duel-plagues.js` (the Death Knight's diseases), `duel-ice-block.js`, `duel-cyclone.js`, `duel-wildfire.js`, `duel-poison.js` (Venom Flask), `duel-stealth.js`, `duel-dragon-roar.js`, `duel-turtle-shell.js` (Aspect of the Turtle), `duel-divine-shield.js` and `duel-druid-forms.js`.
 * `static/js/duel-mobile.js`: phone tap and tooltip interactions, panel expansion and viewport handling. Activate only at the same breakpoint and undo mobile bindings on exit.
+* `static/js/duel-pet-summons.js`: how a pet arrives in its box, drawn on `duel-fx-stage.js`. Its first comment explains an entrance. The looks are in `duel-summon-shadowfiend.js`, `duel-summon-ghoul.js`, `duel-summon-gargoyle.js`, `duel-summon-imp.js`, `duel-summon-hunter-pets.js` and `duel-summon-totem.js`, which all three totems share.
 * `tests/regression/`: domain-organized deterministic regression scenarios.
 * `tests/regression/registry.py`: authoritative scenario registration and execution order (`SCENARIOS`, `run_all`, `validate_scenario_registry`).
 * `tests/architecture_guardrail_suite.py`: static guardrails (e.g. direct player-HP-write rejection).
@@ -1314,6 +1315,15 @@ Mindgames and Apocalypse draw from one champion to the other. Never do that in a
 Mindgames does so only for damage that the other champion dealt. The event of damage that
 champions dealt to themselves has `self_hit`, so take the source from there and never from the
 `by` of the heal. Dragon Roar shakes the champion and the pet box each at their own first hit.
+
+A pet arrives through `renderPetCue()`: after a live `create` cue the row is in the box already, and
+`petSummons.arrive()` moves that box or row in and draws round it. It answers how long the log holds back
+the next words, which is the only pause that a pet cue can ask for. An entrance is found by the pet's `name`
+in `pets.py`, so rename both together. A new pet without one slides in as before. The Monstrosity has none,
+because it is a Ghoul that changes. Snapshots, recovery and a turn that is cut short never play one: the pet
+is simply there. Entrances always move, also with reduced motion, leave nothing behind, and keep
+off the pet's name and numbers once it has landed. A swapped Hunter pet gets its `remove` and `create` on the same word,
+which the page marks as `swapped`, so that the box on a phone doesn't close in between.
 
 `duel-bar-looks.js` paints what is in the bars, one shader for HP and one per
 resource. It only reads the width and class that the page sets on a `.bar-fill`,
