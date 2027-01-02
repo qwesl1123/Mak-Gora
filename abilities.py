@@ -344,7 +344,7 @@ ABILITIES = {
         "name": "Eviscerate",
         "cost": {"energy": 30},
         "dice": {"type": "d10", "power_on": "roll"},
-        "scaling": {"atk": 1.5},
+        "scaling": {"atk": 1.2},
         "damage_type": "physical",
         "tags": ["attack", "physical"],
         "cooldown": 1,
@@ -544,7 +544,7 @@ ABILITIES = {
     },
     "ironfur": {
         "name": "Ironfur",
-        "cost": {"rage": 25},
+        "cost": {"rage": 5},
         "dice": None,
         "tags": ["defense"],
         "cooldown": 0,
@@ -739,7 +739,7 @@ ABILITIES = {
     },
     "wrath": {
         "name": "Wrath",
-        "cost": {"mp": 15},
+        "cost": {"mp": 5},
         "dice": {"type": "d6", "power_on": "roll"},
         "scaling": {"int": 0.4},
         "damage_type": "magic",
@@ -756,7 +756,7 @@ ABILITIES = {
     },
     "starfire": {
         "name": "Starfire",
-        "cost": {"mp": 20},
+        "cost": {"mp": 7},
         "dice": {"type": "d6", "power_on": "roll"},
         "scaling": {"int": 1.1},
         "damage_type": "magic",

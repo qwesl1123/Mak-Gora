@@ -41,8 +41,8 @@ ATTACKS = {
     "rake": ("cat", 15, 6, "physical", 12, 7, 5),
     "ferocious_bite": ("cat", 25, 10, "physical", 22, 0, 0),
     "primal_wrath": ("cat", 20, 6, "physical", 0, 6, 4),
-    "wrath": ("moonkin", 15, 3, "nature", 10, 0, 0),
-    "starfire": ("moonkin", 20, 0, "arcane", 24, 0, 0),
+    "wrath": ("moonkin", 5, 3, "nature", 10, 0, 0),
+    "starfire": ("moonkin", 7, 0, "arcane", 24, 0, 0),
     "moonfire": ("moonkin", 5, 0, "arcane", 6, 4, 5),
     "sunfire": ("moonkin", 5, 6, "nature", 0, 7, 5),
     "starsurge": ("moonkin", 15, 10, "arcane", 22, 0, 0),
@@ -50,7 +50,7 @@ ATTACKS = {
 }
 # Everything that doesn't attack: form, cost, cooldown.
 OTHERS = {
-    "frenzied_regeneration": ("bear", 0, 30), "barkskin": ("bear", 0, 15), "ironfur": ("bear", 25, 0),
+    "frenzied_regeneration": ("bear", 0, 30), "barkskin": ("bear", 0, 15), "ironfur": ("bear", 5, 0),
     "maim": ("cat", 10, 15), "prowl": ("cat", 0, 15), "tigers_fury": ("cat", 0, 15),
     "cyclone": ("moonkin", 0, 20), "typhoon": ("moonkin", 0, 5), "celestial_alignment": ("moonkin", 0, 25),
     "wild_growth": ("tree", 70, 0), "regrowth": ("tree", 15, 15), "innervate": ("tree", 0, 50),
@@ -487,7 +487,7 @@ def scenario_shooting_stars_frees_starsurge() -> None:
             _, druid, _, turn = _duel("moonkin", seat)
             effects.apply_effect_by_id(druid, "shooting_stars")
             turn("wrath")
-            assert effects.has_effect(druid, "shooting_stars") and druid.res.mp == 50 - 15 + 2
+            assert effects.has_effect(druid, "shooting_stars") and druid.res.mp == 50 - 5 + 2
 
             # Changing form ends the free cast, not the reset.
             match, druid, enemy, turn = _duel("moonkin", seat)
@@ -827,7 +827,7 @@ def scenario_druid_defenses_work_together() -> None:
             # Ironfur is renewed instead of stacking, costs Rage each time and ends with the form.
             match, druid, _, turn = _duel("bear", seat)
             armor = effects.modify_stat(druid, "physical_reduction", druid.stats["physical_reduction"])
-            for left in (25, 0):
+            for left in (45, 40):
                 turn("ironfur")
                 assert druid.res.rage == left and [fx["duration"] for fx in druid.effects if fx["id"] == "ironfur"] == [2]
                 assert effects.modify_stat(druid, "physical_reduction", druid.stats["physical_reduction"]) == armor + 5
