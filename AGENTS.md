@@ -436,7 +436,7 @@ Contract rules:
 * `target_effects_override` replaces the whole target list for immediate effects. After denial checks, log and consume the empowerment once, even on a dodge or immunity. A self effect with `separate_log` puts its reminder in `pre_logs`.
 * Broad modifiers are separate systems and must not be folded into `empowered_by`: Flame Dance (next qualifying Fire ability, 1.5x raw, one stack per cast), Avenging Wrath's global `outgoing_damage_mult` on its effect template, Onslaught stacks, and generic `empower_next_offense` effects.
 * Consumption timing must be explicitly declared via `consume`. No `consume` entry means the empowering effect is never consumed by the ability (Avenging Wrath). Use `commit_ability_empowerment()` once per committed cast, before any dodge, stealth, immunity or accuracy check can end it. Rejected and denied actions keep the charge. Unknown consume modes raise instead of guessing.
-* Deterministic RNG order is part of current behavior and must be preserved unless intentionally changed: the base ability die is rolled first, then accuracy resolves, and the empowered override die is rolled only after the hit lands (replacing the displayed base-roll log line). Rolling the override die earlier would shift every later seeded roll.
+* Deterministic RNG order is part of current behavior and must be preserved unless intentionally changed: the base ability die is rolled first, then accuracy resolves, and the empowered override die is rolled only then (replacing the displayed base-roll log line), also on a miss, so the log always shows the die of the empowered cast. Rolling the override die earlier would shift every later seeded roll.
 
 ## Resource pipeline rules
 
@@ -535,13 +535,13 @@ Two small helpers in `effects.py`, next to `apply_player_healing()`, cover these
 
 * `roll_critical_heal()` rolls a heal that has `"heal_can_crit": True` on its ability or `heal_on_hit` passive. It uses the healer's own live crit stat, and `CRITICAL_MULTIPLIER` in `balance.py`, the same 150% as a critical hit. Without the flag a heal never crits and uses no RNG.
 * `percent_of_max_hp()` turns a whole-number percent into HP, rounded to the nearest HP. Call it when the heal lands, never when it is cast, so an active effect follows a change of max HP. Ancestral Knowledge keeps its own 3%, rounded down.
-* `spread_percent_heal_tick()` handles an effect whose `regen` also has `hp_pct_turns`, such as Frenzied Regeneration. There `hp_pct` is the total for all turns. The effect carries the fraction of an HP from one tick to the next, so never divide the percent by the turns beforehand. `hp_pct_divisor` is for totals below a whole percent: Frenzied Regeneration stores the Rage it spent and a divisor of 2 for its 0.5% each.
+* `spread_percent_heal_tick()` handles an effect whose `regen` also has `hp_pct_turns`, such as Frenzied Regeneration. There `hp_pct` is the total for all turns. The effect carries the fraction of an HP from one tick to the next, so never divide the percent by the turns beforehand. Frenzied Regeneration stores the Rage it spent, for 1% each.
 
 To add a heal, set one field:
 
 * `"heal_can_crit": True` for a heal with its own formula and die. A new handler calls `roll_critical_heal()` right after the die and passes `critical` to the resolver.
 * `"hot"` on an ability (`id`, `duration`, `scaling`, `dice`, `log`) for a heal over time on the caster that needs nothing else, such as Rejuvenation. It rolls once, at the cast.
-* `"regen": {"hp_pct": 11}` for an effect on a champion, `"hp_pct": 3` for a `periodic_self_heal` item, `"heal_hp_pct": 25` for an ability whose handler heals at once, such as Healthstone. `regen["hp"]` stays for heals over time with their own formula, such as Regrowth.
+* `"regen": {"hp_pct": 11}` for an effect on a champion, `"hp_pct": 3` for a `periodic_self_heal` item (with `"log_at_full_hp": False` it says nothing when there was nothing to heal), `"heal_hp_pct": 25` for an ability whose handler heals at once, such as Healthstone. `regen["hp"]` stays for heals over time with their own formula, such as Regrowth.
 
 Rules:
 
@@ -943,6 +943,8 @@ An `on_hit` passive may restrict its parent hit with `requires_hit_school` and `
 Look up a guarding pet only with `effects.single_target_redirect_pet()`. A guarded hit, from a champion or a pet, stays unmitigated until `apply_damage()` mitigates it once for whoever takes it, so never apply the champion's armor first. The result's `recipient` is where an attached DoT goes, and a DoT ends with a pet that the hit killed.
 
 An action on the caster's own pets (`summon_pet_id` or `pet_heal`) resolves before the enemy's attack, whoever is player 1, because it can end a guard, start one or add a pet for an area attack to hit.
+
+Pet attacks go by the stealth their target has when the pet acts, never by a snapshot. A champion who left Stealth earlier in the turn can be hit.
 
 Pets other than totems obey effects that stop or spoil an attack, such as crowd control, `forced_miss` and `forced_miss_single_target`, like champions do.
 

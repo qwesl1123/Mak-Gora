@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 
 from typing import Any
+from unittest.mock import patch
 
 from harness import (
     ABILITIES,
@@ -32,6 +33,7 @@ from .helpers import (
     _add_pet,
     _pet_took_damage_or_died,
     _active_pet,
+    _ready_cast,
 )
 
 
@@ -806,7 +808,7 @@ def scenario_special_handler_frenzied_regeneration_parity_and_denial_order() -> 
 
     regen = next((fx for fx in druid.effects if fx.get("id") == "frenzied_regeneration"), None)
     assert regen is not None, "Frenzied Regeneration handler should still apply the same HoT effect"
-    assert regen.get("regen") == {"hp_pct": 28, "hp_pct_divisor": 2, "hp_pct_turns": 4}, "Frenzied Regeneration handler should preserve rage-to-regen conversion"
+    assert regen.get("regen") == {"hp_pct": 28, "hp_pct_turns": 4}, "Frenzied Regeneration handler should preserve rage-to-regen conversion"
     assert druid.res.rage == 0, "Frenzied Regeneration should consume all rage up to its limit of 50"
     assert druid.cooldowns.get("frenzied_regeneration"), "Frenzied Regeneration handler should still consume cooldown on successful cast"
     assert any("channels Frenzied Regeneration." in line for line in _turn_lines(parity_match, 1)), "Frenzied Regeneration handler should preserve log wording"
@@ -2455,7 +2457,7 @@ def scenario_shaman_shock_and_lava_lash_balance_metadata() -> bool:
     assert ABILITIES["lava_lash"]["dice"]["type"] == "d4", "Lava Lash base should use d4"
     assert not ABILITIES["lava_lash"].get("requires_effect"), "Lava Lash should remain castable without Lava Surge"
     assert ABILITIES["chain_lightning"]["target_mode"] == "aoe_enemy", "Chain Lightning should use enemy AoE targeting"
-    assert ABILITIES["chain_lightning"]["scaling"]["int"] == 0.6, "Chain Lightning should scale with Intellect at 0.6x"
+    assert ABILITIES["chain_lightning"]["scaling"]["int"] == 0.9, "Chain Lightning should scale with Intellect at 0.9x"
     assert ABILITIES["chain_lightning"]["dice"]["type"] == "d6", "Chain Lightning should use d6"
     assert ABILITIES["lightning_bolt"]["scaling"]["int"] == 0.3, "Lightning Bolt should scale with Intellect at 0.3x"
     assert ABILITIES["lightning_bolt"]["dice"]["type"] == "d4", "Lightning Bolt should use d4"
@@ -2862,6 +2864,7 @@ def scenario_shaman_chain_lightning_aoe_and_docs_and_effect_panel() -> bool:
     assert first_shaman_lightning_idx != -1 and first_shaman_earth_idx != -1 and first_shaman_lightning_idx < first_shaman_earth_idx, "Lightning Bolt docs box should be the first Shaman ability entry"
     assert '<h4>Lava Lash</h4>' in duel_html_text, "Lava Lash docs entry should exist"
     assert '<h4>Chain Lightning</h4>' in duel_html_text, "Chain Lightning docs entry should exist"
+    assert "Deals [Intellect (0.9x) + d6] Nature damage to all enemy targets." in duel_html_text, "Chain Lightning docs should list 0.9x Intellect scaling with d6"
     assert '<h4>Lightning Bolt</h4>' in duel_html_text, "Lightning Bolt docs entry should exist"
     assert '"Lava Lash"' in duel_html_text and '"Chain Lightning"' in duel_html_text and '"Lightning Bolt"' in duel_html_text, "Tooltip/doc-driven ability lists should include Lava Lash, Chain Lightning, and Lightning Bolt"
     assert '"Magical": [' in duel_html_text and '"Lava Lash"' in duel_html_text and '"Chain Lightning"' in duel_html_text and '"Lightning Bolt"' in duel_html_text, "Icon source should classify Lava Lash, Chain Lightning, and Lightning Bolt as magical"
@@ -3616,7 +3619,7 @@ def scenario_mind_blast_empowered_formula_consume_and_rng_order() -> bool:
 
 
 # (actor class, ability id, ability display name, empowering effect id,
-#  expected log line, override die that must not be rolled before accuracy).
+#  expected log line, override die that is rolled only after accuracy).
 _METADATA_EMPOWERMENT_CASES = (
     ("priest", "mind_blast", "Mind Blast", "mind_blast_empowered", "Empowered by Mind Flay!", "d8"),
     ("hunter", "arcane_shot", "Arcane Shot", "arcane_surge", "Empowered by Arcane Surge!", "d8"),
@@ -3658,8 +3661,12 @@ def scenario_empowerment_consumed_on_miss_but_not_on_rejection() -> bool:
             assert _log_count(miss_turn, expected_log) == 1, \
                 f"{ability_name}: a missed empowered cast should still name its empowerment exactly once"
             if override_die is not None:
-                assert override_die not in rolled_dice, \
-                    f"{ability_name}: the override die must not be rolled when the hit does not land"
+                base_die = ABILITIES[ability_id]["dice"]["type"]
+                assert rolled_dice == [base_die, override_die], \
+                    f"{ability_name}: a miss should roll the base die and then the override die, got {rolled_dice}"
+                cast = next(line for line in miss_turn if f"cast {ability_name}" in line)
+                assert re.search(rf"Roll {override_die} = \d+\. Miss!", cast) and f"Roll {base_die}" not in cast, \
+                    f"{ability_name}: a missed empowered cast should show its own die: {cast}"
         finally:
             resolver.roll = original_roll
             resolver.hit_chance = original_hit
@@ -3749,3 +3756,34 @@ def scenario_empowered_cast_spent_on_dodge():
     effects.apply_effect_by_id(shaman, "lava_surge", overrides={"stacks": 2})
     submit_turn(match, "lava_lash", "blink")
     assert effects.get_effect(shaman, "lava_surge")["stacks"] == 1
+
+
+def scenario_missed_hits_are_numbered_once() -> bool:
+    """The roll names the hit, so its miss does not name it again. Landed hits keep their wording."""
+    multihit = {key: data for key, data in ABILITIES.items() if data.get("hits", 1) > 1 and not data.get("cannot_miss")}
+    assert set(multihit) >= {"arcane_barrage", "rampage", "penance"}
+    for ability_id, ability in multihit.items():
+        for seat in (1, -1):
+            for outcomes, effect_id, miss in (
+                ((0,), None, "Miss!"), ((100, 0), None, "Miss!"),
+                ((100,), "typhoon_disoriented", "Miss because of Typhoon!"),
+            ):
+                match = make_match(*(ability["classes"][0], "mage")[::seat], seed=8651)
+                actor, _ = _player_states(match)[::seat]
+                actor.stats["crit"] = 0
+                _ready_cast(actor, match.state[match.players[1 if seat == 1 else 0]], ability)
+                actor.res.rage = actor.res.rage_max
+                if effect_id:
+                    effects.apply_effect_by_id(actor, effect_id)
+                # One accuracy roll for each hit: the first may land while the others miss.
+                rolls = iter(outcomes)
+                with patch.object(resolver, "resolve_accuracy_stage", lambda *, _stage=resolver.resolve_accuracy_stage, **kwargs: _stage(
+                        **{**kwargs, "accuracy": next(rolls, outcomes[-1])})):
+                    submit_turn(match, *(ability_id, _DEF_PASS)[::seat])
+                line = next(line for line in _turn_lines(match, 1) if f"cast {ability['name']}" in line)
+                landed = outcomes == (100, 0)
+                for number in range(1, ability["hits"] + 1):
+                    assert line.count(f"Hit {number}:") == 1, line
+                    wanted = r"Deals \d+" if landed and number == 1 else re.escape(miss)
+                    assert re.search(rf"Hit {number}: Roll {ability['dice']['type']} = \d+\. {wanted}", line), line
+    return True

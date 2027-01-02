@@ -1818,7 +1818,7 @@ ABILITIES = {
         "display_color": "#0070DD",
         "cost": {"mp": 10},
         "dice": {"type": "d6", "power_on": "roll"},
-        "scaling": {"int": 0.6},
+        "scaling": {"int": 0.9},
         "damage_type": "magic",
         "school": "magical",
         "subschool": "nature",

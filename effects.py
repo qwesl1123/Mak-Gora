@@ -1019,6 +1019,13 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "harmful": True,
         "flags": {"forced_miss": True},
         "category": "debuff",
+        # Like Mindgames, it is shown below crowd control and above stealth and forms.
+        "display": {
+            "war_council": True,
+            "label": "Knocked Back",
+            "color": "#FF7C0A",
+            "priority": 81,
+        },
         "resolution_layer": "action_selection_modifiers",
     },
     "cyclone": {
@@ -1150,6 +1157,12 @@ EFFECT_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "harmful": True,
         "flags": {"forced_miss": True},
         "category": "debuff",
+        "display": {
+            "war_council": True,
+            "label": "Knocked Back",
+            "color": "#0070DD",
+            "priority": 81,
+        },
         "resolution_layer": "action_selection_modifiers",
     },
     "flame_dance": {
@@ -1400,6 +1413,7 @@ _EFFECT_PANEL_MAGICAL_BUFF_NAMES = {
     "Flame Dance",
     "Lava Surge",
     "Healing Stream",
+    "Ancestral Guidance",
     "Ancestral Guidance Shield",
     "Astral Shield",
     "Dark Simulacrum",
@@ -1567,6 +1581,7 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Lava Surge": "Lava Lash empowered.",
     "Onslaught": "Next rage-spending damaging ability deals 4% more damage per stack.",
     "Healing Stream": "Healing over time every turn (can be dispelled).",
+    "Ancestral Guidance": "Grants an absorb shield at the end of every turn (can be dispelled).",
     "Ancestral Guidance Shield": "Absorb shield (can be dispelled).",
     "Astral Shield": "Absorb shield (can be dispelled).",
     "Capacitor Totem Discharge": "Stunned and cannot act.",
@@ -3842,16 +3857,16 @@ def percent_of_max_hp(target: PlayerState, percent: int) -> int:
 
 
 def spread_percent_heal_tick(
-    target: PlayerState, effect: Dict[str, Any], percent: int, turns: int, divisor: int = 1
+    target: PlayerState, effect: Dict[str, Any], percent: int, turns: int
 ) -> int:
-    """One tick of a heal for ``percent / divisor`` percent of max HP in total, spread over ``turns``.
+    """One tick of a heal for ``percent`` percent of max HP in total, spread over ``turns``.
 
     The fraction of an HP left by each tick is kept on the effect as a whole
-    number of 1/(100 * turns * divisor) HP, so it stays exact when max HP
+    number of 1/(100 * turns) HP, so it stays exact when max HP
     changes. It starts at half an HP, which rounds the running total to the
     nearest HP like ``percent_of_max_hp()``.
     """
-    one_hp = 100 * int(turns) * int(divisor)
+    one_hp = 100 * int(turns)
     progress = effect.get("hp_pct_carry", one_hp // 2) + int(target.res.hp_max) * int(percent)
     healed, effect["hp_pct_carry"] = divmod(progress, one_hp)
     return healed
@@ -3993,7 +4008,7 @@ def trigger_end_of_turn_effects(
         hp_pct = regen.get("hp_pct", 0) or 0
         if regen.get("hp_pct_turns"):
             hp_gain += spread_percent_heal_tick(
-                ps, effect, hp_pct, regen["hp_pct_turns"], regen.get("hp_pct_divisor", 1)
+                ps, effect, hp_pct, regen["hp_pct_turns"]
             )
         else:
             hp_gain += percent_of_max_hp(ps, hp_pct)

@@ -124,11 +124,10 @@ def _effect_fields(path, data):
         if field in data:
             _integer(f"{path}.{field}", data[field], 1)
     if "regen" in data:
-        _resources(f"{path}.regen", data["regen"], {"hp", "hp_pct", "hp_pct_divisor", "hp_pct_turns", "mp", "energy"})
+        _resources(f"{path}.regen", data["regen"], {"hp", "hp_pct", "hp_pct_turns", "mp", "energy"})
         if "hp_pct_turns" in data["regen"]:
             _integer(f"{path}.regen.hp_pct_turns", data["regen"]["hp_pct_turns"], 1)
             _integer(f"{path}.regen.hp_pct", data["regen"].get("hp_pct"), 1)
-            _integer(f"{path}.regen.hp_pct_divisor", data["regen"].get("hp_pct_divisor", 1), 1)
 
 
 def _check_ability(path, data):

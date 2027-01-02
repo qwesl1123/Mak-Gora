@@ -92,12 +92,16 @@ if __name__ == "__main__":
         ("prowl-moonkin", "hunter", "druid", "cat_form", "pass_turn", "moonkin"),
         ("prowl-tree", "hunter", "druid", "cat_form", "pass_turn", "tree"),
         ("mindgames", "priest", "druid", "cat_form", "mindgames", "pass_turn"),
+        ("thunderstorm", "shaman", "druid", "cat_form", "thunderstorm", "pass_turn"),
+        ("typhoon", "druid", "mage", None, "typhoon", "fireball"),
     ):
         match = make_match(left, right)
         match.room_id = name
         viewer, victim = match.players
         if name == "vanish":
             effects.remove_stealth(match.state[victim])
+        if name == "typhoon":
+            effects.apply_form(match.state[viewer], "moonkin_form")
         if initial == "cat_form":
             effects.apply_form(match.state[victim], initial)
             if name.startswith("prowl-"):
@@ -107,8 +111,8 @@ if __name__ == "__main__":
         turns = status_turns[name] = [SOCKETS.snapshot_for(match, viewer)]
         submit_turn(match, first, second)
         turns.append(SOCKETS.snapshot_for(match, viewer))
-        if name == "kidney":
-            submit_turn(match, "pass_turn", "fireball")
+        if name in ("kidney", "thunderstorm", "typhoon"):
+            submit_turn(match, "pass_turn", "pass_turn" if name == "thunderstorm" else "fireball")
             turns.append(SOCKETS.snapshot_for(match, viewer))
     # Bars start from the prior snapshot and move only at the turn's own cues.
     resource_turns = {}

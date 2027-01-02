@@ -2321,3 +2321,44 @@ def scenario_pet_attack_logs_on_miss_and_immune_consistently() -> bool:
         PETS["frostsaber"]["special_chance"] = original_saber_chance
         PETS["emerald_serpent"]["special_chance"] = original_serpent_chance
     return True
+
+
+def scenario_pets_see_live_stealth() -> bool:
+    """A pet goes by the stealth there is when it acts, whoever is player 1 and whatever gave or ended it."""
+    attackers = {
+        key: data for key, data in PETS.items() if data["behavior_id"] in (
+            "imp_firebolt", "shadowfiend_melee_mana", "hunter_basic_plus_special")
+    }
+    assert len(attackers) >= 7
+    hidden = "Target is stealthed — Miss!"
+    for template_id in attackers:
+        for seat in (1, -1):
+            for command in (None, "special"):
+                for sneak, hide, strike in (("rogue", "vanish", "basic_attack"), ("druid", "prowl", "claw")):
+                    for action, opposing, found in (
+                        (_DEF_PASS, _DEF_PASS, False),  # still hidden
+                        (strike, _DEF_PASS, True),  # left stealth by attacking
+                        (_DEF_PASS, "dragon_roar", True),  # pulled out of it by damage
+                        (hide, _DEF_PASS, False),  # hides on this very turn
+                    ):
+                        match = make_match(*("warrior", sneak)[::seat], seed=123)
+                        owner, enemy = _player_states(match)[::seat]
+                        for player in (owner, enemy):
+                            player.res.hp = player.res.hp_max = 500
+                        owner.res.rage = 100
+                        if sneak == "druid":
+                            effects.apply_form(enemy, "cat_form")
+                        effects.remove_stealth(enemy)
+                        if action != hide:
+                            effects.apply_effect_by_id(enemy, "stealth")
+                        _add_pet(owner, "pet", template_id)
+                        owner.pending_pet_command = command
+                        with patch.object(PET_AI, "hit_chance", lambda *_: 100), patch.object(resolver, "hit_chance", lambda *_: 100):
+                            submit_turn(match, *(opposing, action)[::seat])
+                        lines = [line for line in _turn_lines(match, 1) if line.startswith(f"{participant_ref(owner.sid)}'s {PETS[template_id]['name']}")]
+                        case = (template_id, seat, command, sneak, action, opposing, _turn_lines(match, 1))
+                        assert effects.is_stealthed(enemy) is not found, case
+                        if command == "special" and template_id == "barrens_boar":
+                            continue  # It guards instead of attacking.
+                        assert lines and any(hidden in line for line in lines) is not found, case
+    return True

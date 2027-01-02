@@ -1055,7 +1055,7 @@ def scenario_dark_simulacrum_steals_one_cast() -> None:
                 turn(steal)
                 assert enemy.res.rage == rage - spent and knight.res.rage == 0
                 assert effects.get_effect(knight, "frenzied_regeneration")["regen"]["hp_pct"] == spent
-                assert knight.res.hp == 100 + round(500 * spent / 200 / 4)
+                assert knight.res.hp == 100 + (500 * spent + 200) // 400
 
 
 def scenario_stolen_kill_command_works_as_for_a_hunter() -> None:
