@@ -29,6 +29,8 @@ def render_duel():
         "duel-bar-fx-crits.js", "duel-bar-fx-heals.js", "duel-bar-fx-crit-heals.js",
         "duel-bar-fx-resources.js", "duel-bar-looks.js", "duel-bar-effects.js", "duel-spirit-link.js",
         "duel-fx-stage.js", "duel-mindgames.js", "duel-apocalypse.js", "duel-plagues.js", "duel-ice-block.js",
+        "duel-pet-summons.js", "duel-summon-shadowfiend.js", "duel-summon-ghoul.js", "duel-summon-gargoyle.js", "duel-summon-imp.js",
+        "duel-summon-hunter-pets.js", "duel-summon-totem.js",
         "duel-cyclone.js", "duel-wildfire.js", "duel-poison.js", "duel-stealth.js", "duel-dragon-roar.js",
         "duel-turtle-shell.js", "duel-divine-shield.js", "duel-druid-forms.js",
         "duel-pyroblast.js", "duel-lava-lash.js",

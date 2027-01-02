@@ -15,3 +15,8 @@
    one, now the other under the mouse. Only the sides are there to be pressed. */
 .card-inner { pointer-events: none; }
 .card-inner > .card-face { pointer-events: auto; }
+
+/* While a pet arrives its entrance moves the box, not the page's own slide. */
+.pet-clip.has-pets.pet-summoning { overflow: visible; transition: none; }
+.pet-clip.has-pets.pet-summoning .pet-panel { transition: none; }
+.pet-clip.has-pets.pet-summoning .pet-panel-scroll { overflow: hidden; }

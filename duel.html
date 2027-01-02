@@ -3728,6 +3728,13 @@
     <script src="{{ versioned_static('js/duel-lava-lash.js') }}"></script>
     <script src="{{ versioned_static('js/duel-shadowmourne.js') }}"></script>
     <script src="{{ versioned_static('js/duel-dragonwrath.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-pet-summons.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-summon-shadowfiend.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-summon-ghoul.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-summon-gargoyle.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-summon-imp.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-summon-hunter-pets.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-summon-totem.js') }}"></script>
     <script src="{{ versioned_static('js/duel-playback.js') }}"></script>
     <script>
       const logDiv = document.getElementById("log");
@@ -4972,7 +4979,7 @@
         appendLogParts(line, parts);
         if (following) logDiv.scrollTop = logDiv.scrollHeight;
       }, cue => {
-        if (cue.op) return void renderPetCue(cue); // An ordinary change never holds the log back.
+        if (cue.op) return renderPetCue(cue); // Only the entrance of a pet holds the log back.
         if (cue.event?.link) return playLink(cue);
         if (cue.act) return void cue.act();
         if (cue.res) renderChampionResources(cue, "cue");
@@ -5792,11 +5799,15 @@
           return;
         }
         if (linkedPet?.side === side && linkedPet.id === id) window.spiritLink?.stop();
-        if (op === "update") return updateShownPet(side, old, changes, event);
+        if (op === "update") return void updateShownPet(side, old, changes, event);
         const others = pets.filter(one => one !== old);
         // A new pet can have the id of one that is gone, but never its row.
         if (old) removePetRow(petRow(side, id));
         showPets(side, op === "create" ? [...others, pet].sort((a, b) => (a.id < b.id ? -1 : 1)) : others, { phase: "cue" });
+        // A Hunter's new pet comes with the same word that the old one goes with, so its box never closed.
+        const panel = petPanels[side], { swapped } = panel;
+        if (op === "remove" && !others.length) { panel.swapped = true; queueMicrotask(() => { panel.swapped = false; }); }
+        if (op === "create") return window.petSummons?.arrive({ name: petNameOf(pet), clip: panel.clip, row: petRow(side, id), card: cardOf(side), fresh: !others.length, swapped: swapped || Boolean(old) });
       }
 
       // The final word of a snapshot, for both sides.

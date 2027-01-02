@@ -102,6 +102,7 @@ def fixture():
         "a refreshed Shadowfiend": both_ways("warrior", "priest", (PASS, "shadowfiend"), ("dragon_roar", "shadowfiend"), start=2, setup=second_pets(hp=20)),
         "a Ghoul transforms": both_ways("warrior", "death_knight", (PASS, "raise_dead"), ("dragon_roar", "dark_transformation"), (PASS, PASS), (PASS, PASS), (PASS, PASS), start=2, setup=second_pets(hp=20)),
         "a Ghoul is sacrificed": both_ways("warlock", "death_knight", ("summon_imp", "raise_dead"), ("corruption", "sacrificial_pact"), start=2),
+        "every kind of pet": both_ways("warlock", "priest", ("summon_imp", "shadowfiend")) + both_ways("death_knight", "shaman", ("raise_dead", "spirit_link_totem"), ("summon_gargoyle", "capacitor_totem")),
         "a Gargoyle comes": both_ways("paladin", "death_knight", ("divine_storm", "summon_gargoyle"), (PASS, PASS)),
         "a Capacitor Totem goes off": both_ways("hunter", "shaman", ("call_saber", "capacitor_totem"), (PASS, PASS), (PASS, PASS), start=2),
         "a Mana Tide Totem": both_ways("warrior", "shaman", ("dragon_roar", "mana_tide_totem"), (PASS, PASS)),

@@ -189,6 +189,7 @@ from .test_pet_playback import (
     scenario_link_totem_lives_through_its_last_turn,
     scenario_pet_cues_belong_to_one_live_turn,
     scenario_every_pet_is_told_without_its_name,
+    scenario_every_pet_has_its_entrance,
     scenario_random_duels_leave_no_pet_change_untold,
 )
 from .test_content import (
@@ -1503,6 +1504,7 @@ SCENARIOS = [
     scenario_link_totem_lives_through_its_last_turn,
     scenario_pet_cues_belong_to_one_live_turn,
     scenario_every_pet_is_told_without_its_name,
+    scenario_every_pet_has_its_entrance,
     scenario_random_duels_leave_no_pet_change_untold,
     scenario_all_playable_matchups_smoke,
 ]

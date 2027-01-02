@@ -8,11 +8,13 @@ import random
 import re
 from types import SimpleNamespace
 
+import path_discovery
 from harness import (
     ABILITIES,
     CLASSES,
     PETS,
     SOCKETS,
+    _detect_duel_html_path,
     _player_states,
     effects,
     make_match,
@@ -580,6 +582,25 @@ def scenario_every_pet_is_told_without_its_name() -> None:
         _add_pet(owner, "pet", change["from"])
         step = next(step for step in turn(ability_id).steps if "name" in step.changes)
         assert step.pet["name"] == PETS[change["to"]]["name"], f"{ability_id}. {RECIPE}"
+
+
+def scenario_every_pet_has_its_entrance() -> None:
+    """The page finds an entrance by the name of the pet, so a renamed or new pet has to be renamed or added there too."""
+    static = path_discovery.duel_static_directory()
+    html = _detect_duel_html_path().read_text(encoding="utf-8")
+    loaded = re.findall(r"versioned_static\('js/(duel-[\w-]+\.js)'\)", html)
+    files = [name for name in loaded if name.startswith("duel-summon-")]
+    assert sorted(files) == sorted(path.name for path in (static / "js").glob("duel-summon-*.js")), files
+    assert loaded.index("duel-fx-stage.js") < loaded.index("duel-pet-summons.js") < min(map(loaded.index, files)), loaded
+    named = []
+    for name in ["duel-pet-summons.js", *files]:
+        source = (static / "js" / name).read_text(encoding="utf-8")
+        assert "prefers-reduced-motion" not in source, f"{name} must always move"
+        assert not re.search(r"\bsocket\s*\.|\.innerHTML\s*=|\bfetch\(", source), f"{name} may only draw"
+        for names in re.findall(r"^  pets\.add\((\[[^\]]*\]|\"[^\"]+\"),", source, re.M):
+            named += re.findall(r'"([^"]+)"', names)
+    summoned = {PETS[pet]["name"] for ability in ABILITIES.values() for pet in [ability.get("summon_pet_id")] if pet}
+    assert len(named) == len(set(named)) and set(named) == summoned, (named, summoned)
 
 
 def scenario_random_duels_leave_no_pet_change_untold() -> None:

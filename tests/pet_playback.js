@@ -328,7 +328,7 @@ async function testUnknownPet() {
 // ---- every drawing is optional ----
 async function testWithoutEffects() {
   const optional = ["barFx", "barLooks", "renderBarEffects", "spiritLink", "fxStage", "championStatus", "mindgames", "apocalypse", "plagueMarks", "iceBlock",
-    "cyclone", "wildfire", "venom", "stealth", "dragonRoar", "shadowmourne"].filter(name => window[name]);
+    "cyclone", "wildfire", "venom", "stealth", "dragonRoar", "petSummons", "shadowmourne"].filter(name => window[name]);
   const names = [...BROKEN, "Mindgames heals a Shadowfiend", "a Boar takes the hit", "Venom Flask over Imps", "diseases on a Boar"];
   for (const gone of [...optional.map(name => [name]), optional]) {
     const saved = Object.fromEntries(gone.map(name => [name, window[name]]));
@@ -392,6 +392,37 @@ async function testOnce() {
     check(played.sort().join() === told.sort().join(), `${label}: plays ${played.join(", ") || "nothing"} instead of ${told.join(", ") || "nothing"}`);
     pass(3000, 10);
   }
+}
+
+// ---- how a pet arrives ----
+async function testEntrances() {
+  if (!drawn) return;
+  const seen = new Set(), { arrive } = petSummons;
+  let came = [];
+  petSummons.arrive = one => { const hold = arrive(one); came.push({ name: one.name, hold }); return hold; };
+  try {
+    for (const { list, label } of turns()) {
+      await wait(0);
+      begin(list[0][0]);
+      for (const [before, after] of list) {
+        if (before !== list[0][0]) receive("duel_snapshot", before);
+        check(!came.length, label + ": a pet arrives without a cue");
+        receive("duel_snapshot", after);
+        until(() => !playing(), label + ": no end", 30);
+        const told = Object.values(after.log_pets || {}).flat().filter(({ op }) => op === "create").map(({ pet }) => pet.name);
+        check(came.map(({ name }) => name).join() === told.join(), `${label}: ${came.map(({ name }) => name)} arrive instead of ${told}`);
+        for (const { name, hold } of came) if (petSummons.has(name)) { seen.add(name); check(hold >= 600 && hold <= 1300, `${label}: ${name} holds the log for ${hold} ms`); }
+        came = [];
+        pass(3000, 30);
+        check(!document.querySelector(".pet-summoning, .fx-stage") || fxStage.playing, label + ": an entrance does not end");
+        for (const el of document.querySelectorAll(".pet-clip, .pet-clip *")) {
+          check(!el.style.translate && !el.style.rotate && !el.style.scale && !el.style.opacity && !el.style.clipPath && !el.style.marginBottom, label + ": a pet stays moved");
+        }
+      }
+    }
+    const query = new URLSearchParams(location.search);
+    if (!query.has("name") && !query.has("part")) check(seen.size === 10, `only ${[...seen].join(", ")} arrived`);
+  } finally { petSummons.arrive = arrive; }
 }
 
 // ---- the panel around the rows ----
@@ -458,7 +489,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     listen();
     if (rowsOf("you").length + rowsOf("enemy").length) throw Error("the page begins with pets");
     const only = new URLSearchParams(location.search).get("only");
-    for (const [name, test] of Object.entries({ testTimeline, testInterrupted, testRecovery, testUnknownPet, testWithoutEffects, testOnce, testPanel })) if (!only || only === name) await test();
+    for (const [name, test] of Object.entries({ testTimeline, testInterrupted, testRecovery, testUnknownPet, testWithoutEffects, testOnce, testEntrances, testPanel })) if (!only || only === name) await test();
     document.title = "PASS - pet playback" + (drawn ? "" : " (without WebGL)");
   } catch (error) {
     document.title = "FAIL - " + error.message;
