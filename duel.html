@@ -5971,7 +5971,7 @@
       const onPanel = (panel, name) => Object.values(panel || {}).flat().find(effect => effect.name === name);
       // Ice Block, Cyclone, the fire of Wildfire Bomb, the Turtle's shell and Divine Shield show on the champion's box for
       // as long as the panel names them.
-      // So does the smoke over a stealthed Rogue, for as long as the server says so.
+      // So does the smoke over a stealthed champion of any class, for as long as the server says so.
       function renderLastingEffects(side, panel, now, stealthed) {
         const { iceBlock, cyclone, wildfire } = window, card = cardOf(side);
         for (const [name, effect] of [["Ice Block", iceBlock], ["Cyclone", cyclone], ["Wildfire Burn", wildfire],
@@ -5979,7 +5979,7 @@
           const on = onPanel(panel, name);
           if (on) effect?.wear({ card, now }); else effect?.bare(card, now);
         }
-        if (stealthed && card.querySelector(".champion-name-class.rogue")) window.smokeVeil?.wear({ card, now }); else window.smokeVeil?.bare(card, now);
+        if (stealthed) window.smokeVeil?.wear({ card, now }); else window.smokeVeil?.bare(card, now);
       }
 
       function isCurrentSnapshot(data) {
