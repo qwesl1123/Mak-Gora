@@ -782,7 +782,7 @@ ABILITIES = {
         "requires_form": "moonkin_form",
         "requires_form_log": "Must be in Moonkin Form.",
         "target_effects": [
-            {"id": "cyclone", "duration": 3, "log": "Trapps enemy in a cyclone."}
+            {"id": "cyclone", "duration": 3, "log": "Traps enemy in a cyclone."}
         ],
     },
     "typhoon": {
