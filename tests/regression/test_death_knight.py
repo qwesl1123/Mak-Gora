@@ -1555,9 +1555,9 @@ def scenario_death_knight_codex() -> None:
     texts = {name: rows[0] for name, rows in texts.items()}
     assert texts["Asphyxiate"] == "Stuns the enemy for 2 turns with Shadow magic."
     assert "heals you for 60% of the HP you lost in the last 2 turns. The current turn does not count." in texts["Death Strike"]
-    assert "You can cast it once within the next 4 turns, for free" in texts["Dark Simulacrum"]
+    assert "You can cast it once for free within 4 turns." in texts["Dark Simulacrum"]
     assert texts["Icebound Fortitude"] == "Take 20% less damage and be immune to stuns for 3 turns."
-    assert "heals you for half of the damage you dealt to the HP of the enemy, their pets and totems." in texts["Lichborne"]
+    assert "Heals for half of the damage you deal each turn." in texts["Lichborne"]
 
     icons = {
         "Physical": {"Runic Strike", "Death Strike"},
@@ -1573,10 +1573,10 @@ def scenario_death_knight_codex() -> None:
     for disease in ("Frost Fever", "Blood Plague", "Virulent Plague"):
         assert f'["{disease}", "death_knight"]' in html
     for text in (
-        "Also dispels your magical DoTs, diseases and poisons (does not remove physical bleeds).",
-        "dispel all magical DoTs, diseases and poisons (physical bleeds remain).",
-        "dispels magical DoTs, diseases and poisons on cast.",
-        "dispels all beneficial magical effects on the enemy. Diseases and poisons are not removed.",
+        "25 Mana each turn. Dispels magical DoTs, diseases and poisons.",
+        "dispel all magical DoTs, diseases and poisons. Does not break your Stealth.",
+        "debuffs for 3 turns. Dispels magical DoTs, diseases and poisons.",
+        "all beneficial magic effects on the enemy. Does not remove diseases, poisons or Stealth.",
         "Diseases and poisons deal magical damage but are types of their own: Ice Block, Cloak of Shadows and Divine Shield "
         "remove them, Mass Dispel does not.",
     ):

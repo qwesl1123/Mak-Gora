@@ -2586,7 +2586,7 @@
             <p><span class="stat">Command: <span class="kbd">/item armor scourgelord_chestplate</span></span></p>
             <p><span class="stat">Armor: 6</span></p>
             <p><span class="stat">Magic Resist: 3</span></p>
-            <p><span class="stat">Passive: Every 5 turns, devours 10% of the wearer's current HP and grants Death's Bargain. Death's Bargain: Your next offensive attack deals 15% more damage.</span></p>
+            <p><span class="stat">Passive: Every 5 turns, devours 10% of the wearer's current HP and grants Death's Bargain. Death's Bargain: Next offensive attack deals 15% more damage.</span></p>
           </div>
 
         </div>
@@ -2699,7 +2699,7 @@
             <h4>Dragon Roar</h4>
             <p><span class="stat">Cost: 10 Rage</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 25</span></p>
             <p><span class="stat">Command: <span class="kbd">dragon_roar</span></span></p>
-            <p>Roar ferociously to hit all enemies for [Attack (0.8x) + d6] Physical damage. Dragon Roar skips the accuracy roll, but Typhoon and Thunderstorm can still force a miss. On hit, it always critically strikes, ignores Armor, and applies a 4-turn physical bleed, dealing [Attack (0.4x) + d2] Physical damage each turn. It still respects blink-like untargetability. As AoE, it can reveal stealth and destroys Imps when it deals damage.</p>
+            <p>Roar ferociously to hit all enemies for [Attack (0.8x) + d6] Physical damage. Always critically strikes, ignores Armor, and applies a 4-turn physical bleed, dealing [Attack (0.4x) + d2] Physical damage each turn.</p>
           </div>
 
 
@@ -2720,7 +2720,7 @@
             <h4>Storm Bolt</h4>
             <p><span class="stat">Cost: 0 Rage</span> | <span class="stat">Type: Physical</span> | <span class="stat">Cooldown: 6</span></p>
             <p><span class="stat">Command: <span class="kbd">storm_bolt</span></span></p>
-            <p>Hurls a hammer that deals [Attack (0.3x) + d4] Physical damage and stuns the enemy for 1 turn. Generates Rage equal to damage dealt on HP. Skips the accuracy roll, but an enemy who dodges the hammer is not stunned either.</p>
+            <p>Hurls a hammer that deals [Attack (0.3x) + d4] Physical damage and stuns the enemy for 1 turn. Generates Rage equal to damage dealt.</p>
           </div>
         </div>
 
@@ -2766,14 +2766,14 @@
             <h4>Ice Block</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 20</span></p>
             <p><span class="stat">Command: <span class="kbd">iceblock</span></span></p>
-            <p>Become immune to all damage, crowd control and debuffs for 3 turns. Restores 11% of max HP and 25 Mana each turn, but you cannot act. Also dispels your magical DoTs, diseases and poisons (does not remove physical bleeds). Can cast while crowd controlled. This ends any stun, freeze, fear or Cyclone on you.</p>
+            <p>Become immune to all damage, crowd control and debuffs for 3 turns, but you cannot act. Restores 11% of max HP and 25 Mana each turn. Dispels magical DoTs, diseases and poisons. Can cast while crowd controlled.</p>
           </div>
 
           <div class="doc-item">
             <h4>Blink</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 6</span></p>
             <p><span class="stat">Command: <span class="kbd">blink</span></span></p>
-            <p>Blinks away, causing enemy attacks, spells and area effects to miss for the current and next turn. Pets can still be hit. Stuns, fears and other crowd control on the same turn stop it, including a Capacitor Totem discharge.</p>
+            <p>Blinks away, causing enemy attacks and spells to miss this turn and the next. (Hard crowd control from the same turn has priority over Blink.)</p>
           </div>
 
           <div class="doc-item">
@@ -2804,14 +2804,14 @@
             <h4>Vanish</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 15</span></p>
             <p><span class="stat">Command: <span class="kbd">vanish</span></span></p>
-            <p>Enter Stealth for 3 turns, restoring 16% of max HP and 5 Energy each turn. Stealth breaks if total damage taken in a turn exceeds 5. If you are already stealthed, the 3 turns start over. Grants Shot in the Dark for 4 turns: your next Cheap Shot stuns for 2 turns.</p>
+            <p>Enter Stealth for 3 turns, restoring 16% of max HP and 5 Energy each turn. Taking more than 5 damage in a turn breaks it. Grants Shot in the Dark. Shot in the Dark: Your next Cheap Shot stuns for 2 turns.</p>
           </div>
 
           <div class="doc-item">
             <h4>Cloak of Shadows</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 20</span></p>
             <p><span class="stat">Command: <span class="kbd">cloak</span></span></p>
-            <p>Become immune to magic damage and harmful magic effects for 2 turns and dispel all magical DoTs, diseases and poisons (physical bleeds remain). Stuns it does not block, such as Kidney Shot, still land on the same turn but do not stop it. Does not break your Stealth.</p>
+            <p>Become immune to all hostile magic effects for 2 turns and dispel all magical DoTs, diseases and poisons. Does not break your Stealth.</p>
           </div>
 
           <div class="doc-item">
@@ -2825,7 +2825,7 @@
             <h4>Evasion</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 20</span></p>
             <p><span class="stat">Command: <span class="kbd">evasion</span></span></p>
-            <p>For 2 turns, incoming single-target physical damage abilities automatically miss (<span class="stat">Evaded!</span>). Does not affect magical attacks, AoE abilities, DoTs, or non-damage effects. Does not break your Stealth.</p>
+            <p>For 2 turns, evade all single-target physical damage abilities. Does not break your Stealth.</p>
           </div>
 
           <div class="doc-item">
@@ -2853,7 +2853,7 @@
             <h4>Venom Flask</h4>
             <p><span class="stat">Cost: 10 Energy</span> | <span class="stat">Type: Nature</span> | <span class="stat">Cooldown: 20</span></p>
             <p><span class="stat">Command: <span class="kbd">venom_flask</span></span></p>
-            <p>Throws a poison-filled flask at all enemies in range. Each takes [Attack (0.3x) + d2] Nature damage per turn for 5 turns. A blinked enemy is out of range, but their pets are not. Ice Block, Cloak of Shadows and Divine Shield remove the poison, Mass Dispel does not. Breaks your Stealth, even if it misses.</p>
+            <p>Throws a poison-filled flask at all enemies, dealing [Attack (0.3x) + d2] Nature damage per turn for 5 turns. Not removed by Mass Dispel. Breaks your Stealth.</p>
           </div>
 
           <div class="doc-item">
@@ -3039,7 +3039,7 @@
               <h4>Typhoon</h4>
               <p><span class="stat">Cost: 0 Mana</span> | <span class="stat">Cooldown: 5</span></p>
               <p><span class="stat">Command: <span class="kbd">typhoon</span></span></p>
-              <p>Blasts the enemy away with Nature magic. All their new hostile casts miss this turn and next, including area attacks, control, dispels against enemies and new damage-over-time effects. Self effects, existing ticks, pets and automatic effects continue. Blink and similar dodges avoid Typhoon.</p>
+              <p>Blasts the enemy away with Nature magic, causing all their new hostile casts to miss this turn and the next. (Hard crowd control from the same turn has priority over Typhoon.)</p>
             </div>
             <div class="doc-item">
               <h4>Moonfire</h4>
@@ -3058,13 +3058,13 @@
               <h4>Starsurge</h4>
               <p><span class="stat">Cost: 15 Mana</span> | <span class="stat">Type: Arcane</span> | <span class="stat">Cooldown: 10</span></p>
               <p><span class="stat">Command: <span class="kbd">starsurge</span></span></p>
-              <p>Deals [Intellect (1.0x) + d6] Arcane damage, increased by 30% for each of your target's Moonfire and Sunfire effects, up to 60%. Does not use them up.</p>
+              <p>Deals [Intellect (1.0x) + d6] Arcane damage, increased by 30% for each of your target's Moonfire and Sunfire effects.</p>
             </div>
             <div class="doc-item">
               <h4>Starfall</h4>
               <p><span class="stat">Cost: 25 Mana</span> | <span class="stat">Type: Arcane</span> | <span class="stat">Cooldown: 12</span></p>
               <p><span class="stat">Command: <span class="kbd">starfall</span></span></p>
-              <p>Stars fall on the battlefield for 3 turns. At the end of each turn they strike the enemy and all their living pets and totems for [Intellect (0.4x) + d4] Arcane damage, including any summoned after the cast. A blinked enemy is out of reach, but their pets are not. No damage on impact. Persists through form shifts.</p>
+              <p>Stars fall for 3 turns, striking all enemies for [Intellect (0.4x) + d4] Arcane damage at the end of each turn. Persists through form shifts.</p>
             </div>
             <div class="doc-item">
               <h4>Celestial Alignment</h4>
@@ -3075,7 +3075,7 @@
             <div class="doc-item">
               <h4>Shooting Stars</h4>
               <p><span class="stat">Passive</span></p>
-              <p>In Moonkin Form, each turn of damage from Moonfire or Sunfire to the enemy champion has a 15% chance to reset the cooldown of Starsurge and make your next Starsurge free. The free cast lasts 3 turns and ends when you cast any form.</p>
+              <p>In Moonkin Form, each Moonfire or Sunfire tick on the enemy champion has a 15% chance to reset Starsurge and make the next one free for 3 turns. Ends when you cast any form.</p>
             </div>
           </div>
 
@@ -3118,7 +3118,7 @@
               <h4>Nature's Cure</h4>
               <p><span class="stat">Cost: 5 Mana</span> | <span class="stat">Cooldown: 8</span></p>
               <p><span class="stat">Command: <span class="kbd">natures_cure</span></span></p>
-              <p>Removes up to 2 random harmful magical effects from you. Bleeds, poisons and diseases are not removed. Resolves after the opponent's action, so it can also remove an effect cast on the same turn.</p>
+              <p>Removes up to 2 random harmful magical effects from you, including any cast on the same turn. Does not remove bleeds, poisons or diseases.</p>
             </div>
             <div class="doc-item">
               <h4>Ironbark</h4>
@@ -3179,7 +3179,7 @@
             <h4>Unending Resolve</h4>
             <p><span class="stat">Cost: 5 Mana</span> | <span class="stat">Cooldown: 40</span></p>
             <p><span class="stat">Command: <span class="kbd">unending_resolve</span></span></p>
-            <p>Become immune to all damage, crowd control and debuffs for 1 turn. Can cast while crowd controlled. This ends any stun, freeze, fear or Cyclone on you.</p>
+            <p>Become immune to all damage, crowd control and debuffs for 1 turn. Can cast while crowd controlled.</p>
           </div>
           <div class="doc-item">
             <h4>Fear</h4>
@@ -3256,7 +3256,7 @@
             <h4>Divine Shield</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 25</span></p>
             <p><span class="stat">Command: <span class="kbd">divine_shield</span></span></p>
-            <p>Become immune to incoming damage, crowd control and debuffs for 3 turns, can still act, and dispels magical DoTs, diseases and poisons on cast. Can cast while crowd controlled. This ends any stun, freeze, fear or Cyclone on you.</p>
+            <p>Become immune to all damage, crowd control and debuffs for 3 turns. Dispels magical DoTs, diseases and poisons. Can cast while crowd controlled.</p>
           </div>
           <div class="doc-item">
             <h4>Shield of Vengeance</h4>
@@ -3308,7 +3308,7 @@
             <h4>Devouring Plague</h4>
             <p><span class="stat">Cost: 25 Mana</span> | <span class="stat">Cooldown: 0</span></p>
             <p><span class="stat">Command: <span class="kbd">devouring_plague</span></span></p>
-            <p>Requires Shadowy Insight. Applies a 7-turn magical DoT for [Intellect (0.4x) + d4] Shadow damage per turn and heals for 100% of tick damage dealt.</p>
+            <p>Requires Shadowy Insight. Deals [Intellect (0.4x) + d4] Shadow damage each turn for 7 turns and heals for the damage dealt.</p>
           </div>
           <div class="doc-item">
             <h4>Penance</h4>
@@ -3332,7 +3332,7 @@
             <h4>Mindgames</h4>
             <p><span class="stat">Cost: 15 Mana</span> | <span class="stat">Cooldown: 20</span></p>
             <p><span class="stat">Command: <span class="kbd">mindgames</span></span></p>
-            <p>Applies a 1-turn debuff to the enemy. Damage caused by the target heals each entity it would damage, while healing caused by the target deals equal Shadow damage to each entity it would heal.</p>
+            <p>For 1 turn, flips the enemy's damage into healing and healing into Shadow damage.</p>
           </div>
           <div class="doc-item">
             <h4>Psychic Scream</h4>
@@ -3344,13 +3344,13 @@
             <h4>Mass Dispel</h4>
             <p><span class="stat">Cost: 8 Mana</span> | <span class="stat">Cooldown: 20</span></p>
             <p><span class="stat">Command: <span class="kbd">mass_dispel</span></span></p>
-            <p>Dispels all negative magical effects on self, and dispels all beneficial magical effects on the enemy. Diseases and poisons are not removed. Neither is Stealth.</p>
+            <p>Dispels all harmful magic effects on you and all beneficial magic effects on the enemy. Does not remove diseases, poisons or Stealth.</p>
           </div>
           <div class="doc-item">
             <h4>Shadow Word: Death</h4>
             <p><span class="stat">Cost: 5 Mana</span> | <span class="stat">Cooldown: 5</span></p>
             <p><span class="stat">Command: <span class="kbd">death</span></span></p>
-            <p>Deals [Intellect (0.4x) + d6] Shadow damage, doubled if the enemy champion started the turn below 20% HP. You take the HP damage dealt as Shadow backlash only if the champion or pet that took the hit survives. A fatal hit on a guarding Boar causes no backlash.</p>
+            <p>Deals [Intellect (0.4x) + d6] Shadow damage, doubled if the enemy started the turn below 20% HP. If the target survives, you take the same damage.</p>
           </div>
           <div class="doc-item">
             <h4>Shadowfiend</h4>
@@ -3428,7 +3428,7 @@
             <h4>Companion Calls</h4>
             <p><span class="stat">Commands: <span class="kbd">call_saber</span>, <span class="kbd">call_serpent</span>, <span class="kbd">call_boar</span></span></p>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 0</span></p>
-            <p>Call a Frostsaber, Emerald Serpent, or Barrens Boar. Only one companion is active at a time; swaps remember HP and companion resource state (energy/mana/rage), clear old effects, and permanently dead companions cannot return that match. Raptor Strike and Kill Command can force your active companion to use its special attack that turn.</p>
+            <p>Call a Frostsaber, Emerald Serpent or Barrens Boar. Only one can be active at a time. Swapped pets keep their HP and resources, but dead pets cannot return.</p>
           </div>
           <div class="doc-item">
             <h4>Frostsaber</h4>
@@ -3449,7 +3449,7 @@
             <p><span class="stat">Command: <span class="kbd">call_boar</span></span></p>
             <p><span class="stat">HP: 30</span> | <span class="stat">Attack: 4</span> | <span class="stat">Intellect: 0</span> | <span class="stat">Defence: 10</span></p>
             <p><span class="stat">Basic Attack:</span> [Attack (1.0x) + d6] Physical damage and grants 5 Rage.</p>
-            <p><span class="stat">Special — Blocking Defence:</span> Costs 5 Rage; 30% chance before actions, or forced by <span class="stat">Raptor Strike</span> / <span class="stat">Kill Command</span>, to redirect incoming single-target attacks, spells, DoTs, and crowd control from the Hunter to the boar for the current turn. The boar takes the whole hit on its own Defence, including any burn, freeze, or forced miss that comes with it. A newly summoned boar starts with no Rage and cannot use Blocking Defence until it has attacked.</p>
+            <p><span class="stat">Special — Blocking Defence:</span> Costs 5 Rage; 30% chance before actions, or forced by <span class="stat">Raptor Strike</span> / <span class="stat">Kill Command</span>, to take all single-target attacks, spells and crowd control for the Hunter this turn.</p>
           </div>
         </div>
 
@@ -3471,7 +3471,7 @@
             <h4>Flame Shock</h4>
             <p><span class="stat">Cost: 10 Mana</span> | <span class="stat">Type: Fire</span> | <span class="stat">Cooldown: 6</span></p>
             <p><span class="stat">Command: <span class="kbd">flame_shock</span></span></p>
-            <p>Deals [Intellect (0.8x) + d4] Fire damage. On hit, grants <span class="stat">Flame Dance</span> for 5 turns (next Fire spell’s damage increased by 50%) and has a 30% chance to grant <span class="stat">Lava Surge</span>. Flame Dance stacks up to 3 times. Each Fire spell uses 1 stack, and more stacks do not raise the 50%.</p>
+            <p>Deals [Intellect (0.8x) + d4] Fire damage. On hit, grants 1 stack of <span class="stat">Flame Dance</span> for 5 turns (max 3) and has a 30% chance to grant <span class="stat">Lava Surge</span>. Each Fire spell uses 1 stack to deal 50% more damage.</p>
           </div>
           <div class="doc-item">
             <h4>Frost Shock</h4>
@@ -3513,7 +3513,7 @@
             <h4>Cure Toxins</h4>
             <p><span class="stat">Cost: 8 Mana</span> | <span class="stat">Cooldown: 6</span></p>
             <p><span class="stat">Command: <span class="kbd">cure_toxins</span></span></p>
-            <p>Removes 1 random poison and 2 random diseases from the Shaman. Resolves after the opponent’s action, so it can also remove a poison or disease cast on the same turn. Pets attack later in the turn.</p>
+            <p>Removes 1 random poison and 2 random diseases from you, including any cast on the same turn.</p>
           </div>
           <div class="doc-item">
             <h4>Healing Stream</h4>
@@ -3543,13 +3543,13 @@
             <h4>Capacitor Totem</h4>
             <p><span class="stat">Cost: 20 Mana</span> | <span class="stat">Cooldown: 6</span></p>
             <p><span class="stat">Command: <span class="kbd">capacitor_totem</span></span></p>
-            <p>Summons a 5 HP totem that charges after it is placed. The next turn opens with its discharge of Nature magic, which breaks stealth and stuns the enemy champion and all their pets for 2 turns, then it disappears. A Blink, Vanish or boar guard used that turn comes too late. Immunity, Cloak of Shadows, Aspect of the Turtle or an already active dodge such as Blink protects the champion, but not their pets. Totems are immune to crowd control.</p>
+            <p>Summons a 5 HP totem that charges for a turn. At the start of the next turn, it discharges Nature magic, breaking stealth and stunning the enemy champion and all their pets for 2 turns.</p>
           </div>
           <div class="doc-item">
             <h4>Spirit Link Totem</h4>
             <p><span class="stat">Cost: 10 Mana</span> | <span class="stat">Cooldown: 25</span></p>
             <p><span class="stat">Command: <span class="kbd">spirit_link_totem</span></span></p>
-            <p>Summons a 3-turn totem with 100 HP. At the end of each turn, your HP and the totem's are added up and split evenly, so HP can flow either way. Shields are not shared. It cannot save you once you are at 0 HP. Totems are immune to crowd control.</p>
+            <p>Summons a 3-turn totem with 100 HP. At the end of each turn, splits your HP and the totem's evenly. Cannot save you at 0 HP.</p>
           </div>
           <div class="doc-item">
             <h4>Astral Explosion</h4>
@@ -3647,19 +3647,19 @@
             <h4>Dark Simulacrum</h4>
             <p><span class="stat">Cost: 10 Runic Power</span> | <span class="stat">Cooldown: 30</span></p>
             <p><span class="stat">Command: <span class="kbd">dark_simulacrum</span></span></p>
-            <p>Steals the ability the enemy casts this turn. You can cast it once within the next 4 turns, for free and without the form, proc, weapon or Demonic Circle it needs. HP limits still apply. Can't steal Basic Attack or Druid forms.</p>
+            <p>Steals the ability the enemy casts this turn. You can cast it once for free within 4 turns. Can't steal Basic Attack or Druid forms.</p>
           </div>
           <div class="doc-item">
             <h4>Lichborne</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 30</span></p>
             <p><span class="stat">Command: <span class="kbd">lichborne</span></span></p>
-            <p>Become Undead and immune to fear for 2 turns. Can be used while feared, which ends the fear. At the end of each turn, heals you for half of the damage you dealt to the HP of the enemy, their pets and totems. Damage from your own pets does not count.</p>
+            <p>Become Undead and immune to fear for 2 turns. Heals for half of the damage you deal each turn. Can be used while feared.</p>
           </div>
           <div class="doc-item">
             <h4>Empower Rune Weapon</h4>
             <p><span class="stat">Cost: Free</span> | <span class="stat">Cooldown: 15</span></p>
             <p><span class="stat">Command: <span class="kbd">empower_rune_weapon</span></span></p>
-            <p>Generates 30 Runic Power and forces your pets to use their special this turn: Virulent Slash for the Ghoul, Monstrous Blow for the Monstrosity. Can be cast without a pet. Also works on a Hunter companion called with Dark Simulacrum.</p>
+            <p>Generates 30 Runic Power and forces your pets to use their special this turn.</p>
           </div>
         </div>
 
@@ -3669,7 +3669,7 @@
           
           <p><strong>Critical Hits:</strong> Each class has a crit chance. Critical hits deal 150% damage, and critical heals restore 150% HP using the healer's own crit chance. Heals over time, heals to full or for a share of max HP, and heals based on damage dealt can't crit.</p>
           
-          <p><strong>Accuracy & Evasion:</strong> For champions and pets, the chance to hit is the attacker's Accuracy minus the defender's Evasion, limited to between 15% and 95%. For example, a Warrior with 90% Accuracy has an 86% chance to hit a Rogue with 4% Evasion. The <span class="stat">Evasion</span> cooldown dodges single-target physical attacks. Area attacks skip the accuracy roll. Earth Shock spoils only single-target casts, Typhoon and Thunderstorm can spoil the whole area attack, and Blink protects the champion while pets can still be hit.</p>
+          <p><strong>Accuracy & Evasion:</strong> For champions and pets, the chance to hit is the attacker's Accuracy minus the defender's Evasion, limited to between 15% and 95%. For example, a Warrior with 90% Accuracy has an 86% chance to hit a Rogue with 4% Evasion. The <span class="stat">Evasion</span> cooldown dodges single-target physical attacks. Area attacks skip the accuracy roll. Earth Shock spoils only single-target casts, Typhoon and Thunderstorm can spoil the whole area attack, and Blink protects the champion.</p>
           
           <p><strong>Damage over Time (DoT):</strong> DoTs are typed by school. Every tick deals at least 1 damage, unless the target is immune. Burn is a magical, dispellable DoT that deals Fire damage at the end of each turn and refreshes instead of stacking. Physical bleeds are not removed by magical dispels. Diseases and poisons deal magical damage but are types of their own: Ice Block, Cloak of Shadows and Divine Shield remove them, Mass Dispel does not.</p>
           
@@ -6222,7 +6222,7 @@
           meta: "Armor — Epic",
           stats: "Armor: 6  |  Magic Resist: 3",
           lines: [
-            { type: "passive", text: "Every 5 turns, devours 10% of the wearer's current HP and grants Death's Bargain. Death's Bargain: Your next offensive attack deals 15% more damage." },
+            { type: "passive", text: "Every 5 turns, devours 10% of the wearer's current HP and grants Death's Bargain. Death's Bargain: Next offensive attack deals 15% more damage." },
           ],
           flavor: "",
         },

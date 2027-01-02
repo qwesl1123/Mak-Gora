@@ -2875,7 +2875,7 @@ def scenario_shaman_chain_lightning_aoe_and_docs_and_effect_panel() -> bool:
     assert "Deals [Intellect (0.4x) + d4] Frost damage." in duel_html_text, "Frost Shock docs should list 0.4x Intellect scaling with d4"
     assert "Lava Lash is empowered to [Intellect (1.5x) + d6]" in duel_html_text, "Lava Lash docs should list 1.5x empowered scaling with d6"
     assert "On hit, the enemy's single-target attacks, spells and crowd control next turn will miss, and has a 30% chance to grant <span class=\"stat\">Lava Surge</span>" in duel_html_text, "Earth Shock docs should describe next-turn miss behavior"
-    assert "On hit, grants <span class=\"stat\">Flame Dance</span> for 5 turns (next Fire spell’s damage increased by 50%)" in duel_html_text, "Flame Shock docs should describe Flame Dance at 50%"
+    assert "On hit, grants 1 stack of <span class=\"stat\">Flame Dance</span> for 5 turns (max 3)" in duel_html_text and "Each Fire spell uses 1 stack to deal 50% more damage." in duel_html_text, "Flame Shock docs should describe Flame Dance at 50%"
     assert "Deals [Intellect (0.3x) + d4] Nature damage." in duel_html_text, "Lightning Bolt docs should list 0.3x Intellect scaling with d4"
     assert "On hit, freezes the target next turn (breaks on damage)" in duel_html_text, "Frost Shock docs should describe next-turn freeze rider"
     assert "Only usable below 50% HP." in duel_html_text, "Astral Shift docs should include the below-50% HP requirement"

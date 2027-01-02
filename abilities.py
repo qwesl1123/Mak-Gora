@@ -1469,7 +1469,7 @@ ABILITIES = {
     },
     "mindgames": {
         "name": "Mindgames",
-        "description": "Applies a 1-turn debuff to the enemy. Damage caused by the target heals each entity it would damage, while healing caused by the target deals equal Shadow damage to each entity it would heal.",
+        "description": "For 1 turn, flips the enemy's damage into healing and healing into Shadow damage.",
         "display_color": "#FFFFFF",
         "cost": {"mp": 15},
         "dice": None,

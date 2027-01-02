@@ -666,9 +666,7 @@ def scenario_demonic_circle_teleport_uses_exact_log_tooltip() -> bool:
 
 def scenario_mindgames_complete_entity_aware_description() -> bool:
     expected = (
-        "Applies a 1-turn debuff to the enemy. Damage caused by the target heals "
-        "each entity it would damage, while healing caused by the target deals "
-        "equal Shadow damage to each entity it would heal."
+        "For 1 turn, flips the enemy's damage into healing and healing into Shadow damage."
     )
     duel_html_text = _detect_duel_html_path().read_text(encoding="utf-8")
     assert f"<p>{expected}</p>" in duel_html_text

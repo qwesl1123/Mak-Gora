@@ -108,9 +108,8 @@ def scenario_spirit_link_totem_definition_and_codex() -> None:
     text = " ".join(unescape(re.sub(r"<[^>]+>", " ", dict(cards)["Spirit Link Totem"])).split())
     assert text == (
         "Cost: 10 Mana | Cooldown: 25 Command: spirit_link_totem "
-        "Summons a 3-turn totem with 100 HP. At the end of each turn, your HP and the totem's are added up and split "
-        "evenly, so HP can flow either way. Shields are not shared. It cannot save you once you are at 0 HP. "
-        "Totems are immune to crowd control."
+        "Summons a 3-turn totem with 100 HP. At the end of each turn, splits your HP and the totem's "
+        "evenly. Cannot save you at 0 HP."
     ), text
     icons = {kind for kind, listed in re.findall(r'^        "([\w -]+)": \[(.*?)\],$', page, re.M) if '"Spirit Link Totem"' in listed}
     assert icons == {"Healing", "Defensive", "Summon"}, icons

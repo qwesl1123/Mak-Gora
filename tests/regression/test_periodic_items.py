@@ -1080,7 +1080,7 @@ def scenario_staff_dispatches_before_vial_for_same_owner() -> bool:
 def scenario_scourgelord_item_effect_docs_and_handler_validation() -> bool:
     passive_text = (
         "Every 5 turns, devours 10% of the wearer's current HP and grants "
-        "Death's Bargain. Death's Bargain: Your next offensive attack deals "
+        "Death's Bargain. Death's Bargain: Next offensive attack deals "
         "15% more damage."
     )
     item = ITEMS["scourgelord_chestplate"]
