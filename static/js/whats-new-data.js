@@ -205,7 +205,7 @@ window.WHATS_NEW = [
           "Damage bonuses now apply before each champion or pet reduces the damage.",
           "Shadow Word: Death hits back only if the champion or pet that took the hit survives after healing.",
           "Vampiric Touch costs 30 Mana and lasts 4 turns.",
-          "When Unstable Affliction is dispelled, it hits whoever had it for 70% of the caster's Intellect plus d6 Shadow damage.",
+          "When Unstable Affliction is dispelled, it hits the carrier for 70% of the caster's Intellect plus d6 Shadow damage.",
           "Corruption now lasts 7 turns instead of 8.",
           "Unstable Affliction now lasts 8 turns instead of 10.",
           "Runic Strike now deals 1.3 x Attack plus d6, up from 0.8 x Attack.",

@@ -564,8 +564,8 @@ def scenario_damage_school_documentation() -> bool:
             heading = '<h4 class="doc-item-name">Twin Blades of Azzinoth</h4>'
         card = html.partition(heading)[2].partition("</div>")[0]
         assert f"{school.title()} damage" in card, f"Missing damage school in {key} documentation"
-    for text in ("Burn deals 2 Fire damage", "Void Blade triggers extra Shadow damage",
-                 "d3 Nature damage", "duplicate offensive spells with their original damage school"):
+    for text in ("Burn deals 2 Fire damage", "Void Blade deals an extra [Intellect (0.4x) + d4] Shadow damage",
+                 "for [Attack (0.5x) + d3] Nature damage", "duplicate offensive spells with their original damage school"):
         assert html.count(text) == 2, f"Expected Codex and equipment tooltip: {text}"
     assert "Wildfire Burn for [Attack (0.5x) + d4] Fire damage per turn" in html
     assert "4-turn physical bleed, dealing [Attack (0.4x) + d2] Physical damage" in html
