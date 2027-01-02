@@ -1,4 +1,4 @@
-// Stealth: thin smoke lies over a Rogue's or Druid's whole box for as long as nobody can see them.
+// Stealth: thin smoke lies over a champion's whole box for as long as nobody can see them.
 //
 //   smokeVeil.wear({ card, now })   the champion is stealthed: smoke bursts up from the foot of the box, closes round it
 //                                   and thins out to a veil that drifts slowly. now skips the burst
