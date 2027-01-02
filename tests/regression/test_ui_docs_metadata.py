@@ -740,7 +740,7 @@ def scenario_effect_panel_payload_normalization() -> bool:
     entries_by_name = {entry.get("name"): entry for entry in all_entries}
     assert entries_by_name["Rending Roar"].get("description") == "Dragon Roar bleed deals Physical damage each turn.", "Rending Roar description should match source text"
     assert entries_by_name["Mind Assault"].get("description") == "Mind Blast empowered.", "Mind Assault description should match source text"
-    assert entries_by_name["Fire Burn"].get("description") == "Deals Fire damage each turn.", "Fire Burn description should match source text"
+    assert entries_by_name["Fire Burn"].get("description") == "Deals Fire damage each turn (can be dispelled).", "Fire Burn description should match source text"
     assert entries_by_name["Ambush"].get("description") == "Able to cast Ambush (if not on cooldown).", "Ambush description should match source text"
     assert entries_by_name["Crusader's Might"].get("description") == "Next offensive ability deals 20% more damage.", "Crusader's Might should expose its exact active-effect mouseover description"
     assert all("duration" not in str(entry.get("description") or "").lower() for entry in all_entries), "Descriptions should not duplicate duration wording"

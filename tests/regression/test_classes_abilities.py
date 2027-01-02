@@ -2135,7 +2135,7 @@ def scenario_priest_clarity_of_mind_buff_and_empowerment() -> bool:
         assert int(template.get("duration", 0) or 0) == 4, "Clarity of Mind should last 4 turns"
         assert template.get("stackable") is True, "Clarity of Mind should be stackable"
         assert int(template.get("max_stacks", 0) or 0) == 2, "Clarity of Mind should cap at 2 stacks"
-        assert effects._EFFECT_PANEL_DESCRIPTION_BY_NAME.get("Clarity of Mind") == "Next Flash Heal or Penance increased by 40%.", "Clarity of Mind panel mouseover should match"
+        assert effects._EFFECT_PANEL_DESCRIPTION_BY_NAME.get("Clarity of Mind") == "Next Flash Heal or Penance increased by 40% (can be dispelled).", "Clarity of Mind panel mouseover should match"
 
         flash_match = make_match("priest", "warrior", seed=8801)
         priest, warrior = _player_states(flash_match)
@@ -2158,7 +2158,7 @@ def scenario_priest_clarity_of_mind_buff_and_empowerment() -> bool:
         clarity_entry = next((entry for entry in panel.get("buffs_magical", []) if entry.get("name") == "Clarity of Mind"), None)
         assert clarity_entry is not None, "Active effects should show Clarity of Mind"
         assert clarity_entry.get("stackable") is True and clarity_entry.get("stacks") == 2, "Active effects should show Clarity of Mind stack count"
-        assert clarity_entry.get("description") == "Next Flash Heal or Penance increased by 40%.", "Clarity of Mind mouseover description should match"
+        assert clarity_entry.get("description") == "Next Flash Heal or Penance increased by 40% (can be dispelled).", "Clarity of Mind mouseover description should match"
 
         clarity["duration"] = 1
         priest.cooldowns.pop("shield", None)
@@ -2285,7 +2285,7 @@ def scenario_shaman_shocks_apply_phase1_riders_and_lava_surge() -> bool:
     assert effects.has_effect(shaman, "lava_surge"), "Earth Shock hit should be able to grant Lava Surge at the 30% proc path"
     enemy_panel_after_earth = effects.build_effect_panel_payload(enemy)
     earth_shock_entry = next((entry for entry in enemy_panel_after_earth.get("debuffs_magical", []) if entry.get("name") == "Earth Shock"), None)
-    assert earth_shock_entry and earth_shock_entry.get("description") == "Single-target attacks, spells and crowd control on the enemy will miss.", "Earth Shock effect panel entry/description should match"
+    assert earth_shock_entry and earth_shock_entry.get("description") == "Single-target attacks, spells and crowd control will miss.", "Earth Shock effect panel entry/description should match"
     shaman_hp_before = shaman.res.hp
     submit_turn(earth_match, _DEF_PASS, "basic_attack")
     assert shaman.res.hp == shaman_hp_before, "Earth Shock should cause the target's next eligible attack to miss"

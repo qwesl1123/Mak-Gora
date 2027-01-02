@@ -1165,7 +1165,7 @@ def scenario_scourgelord_item_effect_docs_and_handler_validation() -> bool:
     assert panel_entry is not None, "Death's Bargain must appear under Magical Buffs"
     assert (
         panel_entry.get("description")
-        == "Your next offensive attack deals 15% more damage."
+        == "Next offensive attack deals 15% more damage."
     )
 
     duel_html = _detect_duel_html_path().read_text(encoding="utf-8")

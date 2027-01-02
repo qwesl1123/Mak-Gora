@@ -958,7 +958,7 @@ def scenario_item_passive_effect_panel_labels_and_descriptions() -> bool:
     focus_owner.res.hp = int(focus_owner.res.hp_max * 0.8)
     focus_panel_high = effects.build_effect_panel_payload(focus_owner)
     focus_entries_high = {entry.get("name"): entry for entry in focus_panel_high["buffs_magical"]}
-    assert focus_entries_high.get("Focus Charm", {}).get("description") == "Deal 10% more damage", "Focus Charm tooltip text should stay separate from its row label"
+    assert focus_entries_high.get("Focus Charm", {}).get("description") == "Deal 10% more damage.", "Focus Charm tooltip text should stay separate from its row label"
     assert all(entry.get("name") != "Focus Charm - Deal 10% more damage" for entry in focus_panel_high["buffs_magical"]), "Focus Charm row label must not combine name and description"
 
     focus_owner.res.hp = int(focus_owner.res.hp_max * 0.7)
@@ -975,13 +975,13 @@ def scenario_item_passive_effect_panel_labels_and_descriptions() -> bool:
     rage_panel_mid = effects.build_effect_panel_payload(rage_owner)
     rage_mid_entries = {entry.get("name"): entry for entry in rage_panel_mid["buffs_magical"]}
     assert "Rage Crystal" not in rage_mid_entries, "Rage Crystal damage buff should only be visible below 30% HP"
-    assert rage_mid_entries.get("Crystalized Rage", {}).get("description") == "Gain 25% more rage from all sources", "Crystalized Rage should always show while Rage Crystal is equipped"
+    assert rage_mid_entries.get("Crystalized Rage", {}).get("description") == "Gain 25% more rage from all sources.", "Crystalized Rage should always show while Rage Crystal is equipped"
 
     rage_owner.res.hp = max(1, int(rage_owner.res.hp_max * 0.2))
     rage_panel_low = effects.build_effect_panel_payload(rage_owner)
     rage_low_entries = {entry.get("name"): entry for entry in rage_panel_low["buffs_magical"]}
-    assert rage_low_entries.get("Rage Crystal", {}).get("description") == "Deal 15% more damage", "Rage Crystal tooltip text should stay separate from its row label"
-    assert rage_low_entries.get("Crystalized Rage", {}).get("description") == "Gain 25% more rage from all sources", "Crystalized Rage tooltip text should match exact copy"
+    assert rage_low_entries.get("Rage Crystal", {}).get("description") == "Deal 15% more damage.", "Rage Crystal tooltip text should stay separate from its row label"
+    assert rage_low_entries.get("Crystalized Rage", {}).get("description") == "Gain 25% more rage from all sources.", "Crystalized Rage tooltip text should match exact copy"
     assert all(" - " not in str(entry.get("name") or "") for entry in rage_panel_low["buffs_magical"] if entry.get("name") in {"Rage Crystal", "Crystalized Rage"}), "Item passive row labels must remain short labels only"
     return True
 
@@ -999,12 +999,12 @@ def scenario_effect_panel_numbers_follow_the_data() -> bool:
     with patch.dict(ITEMS["focus_charm"]["passive"], {"multiplier": 1.125, "threshold": 0.4}):
         _match, mage = equip("mage", "trinket", "focus_charm")
         mage.res.hp = mage.res.hp_max // 2
-        assert texts(mage)["Focus Charm"] == "Deal 12.5% more damage"
+        assert texts(mage)["Focus Charm"] == "Deal 12.5% more damage."
         mage.res.hp = int(mage.res.hp_max * 0.4)
         assert "Focus Charm" not in texts(mage)
     with patch.dict(ITEMS["rage_crystal"]["passive"][1], {"multiplier": 1.4, "resource": "mp"}):
         _match, warrior = equip("warrior", "trinket", "rage_crystal")
-        assert texts(warrior)["Crystalized Rage"] == "Gain 40% more mana from all sources"
+        assert texts(warrior)["Crystalized Rage"] == "Gain 40% more mana from all sources."
     with patch.dict(ITEMS["challengers_chestplate"]["passive"], {
         "high_damage_multiplier": 1.2, "high_resource_cost_multiplier": 1.35, "low_incoming_damage_multiplier": 1.05,
     }):
@@ -1021,7 +1021,7 @@ def scenario_effect_panel_numbers_follow_the_data() -> bool:
     with patch.dict(ITEMS["scourgelord_chestplate"]["passive"], {"damage_multiplier": 1.3}):
         match, warrior = equip("warrior", "armor", "scourgelord_chestplate")
         run_turns(match, [(_DEF_PASS, _DEF_PASS)] * 5)
-        assert texts(warrior)["Death's Bargain"] == "Your next offensive attack deals 30% more damage."
+        assert texts(warrior)["Death's Bargain"] == "Next offensive attack deals 30% more damage."
     with patch.dict(ITEMS["crusaders_greatsword"]["passive"], {"chance": 1.0, "multiplier": 1.35}):
         match, warrior = equip("warrior", "weapon", "crusaders_greatsword")
         warrior.stats["acc"] = 1000
@@ -1032,7 +1032,7 @@ def scenario_effect_panel_numbers_follow_the_data() -> bool:
     charm = {"name": "Test Charm", "slot": "trinket", "passive": {**ITEMS["focus_charm"]["passive"], "multiplier": 1.3}}
     with patch.dict(ITEMS, {"test_charm": charm}):
         _match, mage = equip("mage", "trinket", "test_charm")
-        assert texts(mage)["Test Charm"] == "Deal 30% more damage"
+        assert texts(mage)["Test Charm"] == "Deal 30% more damage."
 
     # Every effect carries the numbers that its own text asks for.
     for effect_id in EFFECT_TEMPLATES:

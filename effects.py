@@ -1495,8 +1495,8 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Mind Assault": "Mind Blast empowered.",
     "Arcane Surge": "Arcane Shot empowered.",
     "Killing Frenzy": "Able to cast Raptor Strike (if not on cooldown).",
-    "Fire Burn": "Deals Fire damage each turn.",
-    "Wildfire Burn": "Deals Fire damage each turn.",
+    "Fire Burn": "Deals Fire damage each turn (can be dispelled).",
+    "Wildfire Burn": "Deals Fire damage each turn (can be dispelled).",
     "Frost Fever": "Deals Frost damage each turn. Can't be removed by Mass Dispel.",
     "Blood Plague": "Deals Shadow damage each turn. Can't be removed by Mass Dispel.",
     "Virulent Plague": "Deals Shadow damage each turn. Can't be removed by Mass Dispel.",
@@ -1514,7 +1514,7 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Shot in the Dark": "Your next Cheap Shot stuns for 2 turns.",
     "Kidney Shot": "Stunned and cannot act.",
     "Stealth": "Stealthed and cannot be targeted.",
-    "Cloak of Shadows": "Immune to all magic attacks.",
+    "Cloak of Shadows": "Immune to all hostile magic effects.",
     "Evasion": "Evades all single-target physical damage abilities.",
     "Thistle Tea": "Restores Energy at the end of every turn.",
     "Ambush": "Able to cast Ambush (if not on cooldown).",
@@ -1526,7 +1526,7 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Maim": "Stunned and cannot act.",
     "Sharpened Claws": "Able to cast Rip (if not on cooldown).",
     "Cyclone": "Cycloned, cannot act, and cannot take damage or healing.",
-    "Typhoon": "Blasted away by Typhoon. All new hostile casts miss, including area attacks, control and new damage-over-time effects.",
+    "Typhoon": "Blasted away by Typhoon. Hostile casts will miss.",
     "Regrowth": "Healing over time (can be dispelled).",
     "Moonfire": "Deals Arcane damage each turn (can be dispelled).",
     "Sunfire": "Deals Nature damage each turn (can be dispelled).",
@@ -1547,7 +1547,7 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Agony": "Deals Shadow damage each turn.",
     "Corruption": "Deals Shadow damage each turn (can be dispelled).",
     "Unstable Affliction": (
-        "Deals Shadow damage each turn. When dispelled, it hits whoever had it for "
+        "Deals Shadow damage each turn. When dispelled, it hits the carrier for "
         "{dispel_damage.scaling.int:percent} of the caster's Intellect + {dispel_damage.dice.type} Shadow damage."
     ),
     "Dark Pact": "Absorb shield (can be dispelled).",
@@ -1557,11 +1557,11 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Asphyxiate": "Stunned and cannot act.",
     "Divine Shield": "Immune to all damage (can be dispelled).",
     "Shield of Vengeance": "Absorb shield that deals Holy damage when it explodes.",
-    "Avenging Wrath": "Increases outgoing damage by 20%. Also empowers Crusader Strike and Judgment.",
+    "Avenging Wrath": "Increases outgoing damage by 20%. Also empowers Crusader Strike and Judgment (can be dispelled).",
     "Power Word: Shield": "Absorb shield (can be dispelled).",
-    "Clarity of Mind": "Next Flash Heal or Penance increased by 40%.",
-    "Earth Shock": "Single-target attacks, spells and crowd control on the enemy will miss.",
-    "Thunderstorm": "Blasted by Thunderstorm. All new hostile casts miss, including area attacks, control and new damage-over-time effects.",
+    "Clarity of Mind": "Next Flash Heal or Penance increased by 40% (can be dispelled).",
+    "Earth Shock": "Single-target attacks, spells and crowd control will miss.",
+    "Thunderstorm": "Blasted by Thunderstorm. Hostile casts will miss.",
     "Flame Dance": "Next Fire spell’s damage increased by 50%. Each spell uses 1 stack.",
     "Frost Shock": "Frozen and cannot act. Breaks on damage.",
     "Lava Surge": "Lava Lash empowered.",
@@ -1570,28 +1570,28 @@ _EFFECT_PANEL_DESCRIPTION_BY_NAME: Dict[str, str] = {
     "Ancestral Guidance Shield": "Absorb shield (can be dispelled).",
     "Astral Shield": "Absorb shield (can be dispelled).",
     "Capacitor Totem Discharge": "Stunned and cannot act.",
-    "Vampiric Touch": "Deals Shadow damage each turn and heals the caster for {lifesteal_pct:percent} of damage dealt.",
-    "Devouring Plague": "Deals Shadow damage each turn.",
+    "Vampiric Touch": "Deals Shadow damage each turn and heals the caster for {lifesteal_pct:percent} of damage dealt (can be dispelled).",
+    "Devouring Plague": "Deals Shadow damage each turn (can be dispelled).",
     "Shadowy Insight": "Able to cast Devouring Plague (if not on cooldown).",
-    "Pain Suppression": "Reduces all incoming damage by 40%.",
+    "Pain Suppression": "Reduces all incoming damage by 40% (can be dispelled).",
     "Mindgames": "Flips damage into healing and healing into Shadow damage.",
-    "Psychic Scream": "Feared and cannot act.",
+    "Psychic Scream": "Feared and cannot act. Breaks on damage.",
     "Aspect of the Turtle": "Incoming crowd control, single-target attacks, and spells will miss. Incoming damage is reduced by 30%. The Hunter cannot attack for the duration.",
     "Freezing Trap": "Frozen and cannot act. Breaks on damage.",
-    "Death's Bargain": "Your next offensive attack deals {damage_mult}% more damage.",
+    "Death's Bargain": "Next offensive attack deals {damage_mult}% more damage.",
 }
 
 # Rows for equipped item passives, by passive type. A row is named after the
 # item unless the row or the passive has its own name.
 _ITEM_PASSIVE_PANEL_ROWS: Dict[str, tuple[Dict[str, str], ...]] = {
     "damage_bonus_above_hp": (
-        {"description": "Deal {multiplier}% more damage", "bucket": "buffs_magical"},
+        {"description": "Deal {multiplier}% more damage.", "bucket": "buffs_magical"},
     ),
     "damage_bonus_below_hp": (
-        {"description": "Deal {multiplier}% more damage", "bucket": "buffs_magical"},
+        {"description": "Deal {multiplier}% more damage.", "bucket": "buffs_magical"},
     ),
     "resource_gain_multiplier": (
-        {"description": "Gain {multiplier}% more {resource} from all sources", "bucket": "buffs_magical"},
+        {"description": "Gain {multiplier}% more {resource} from all sources.", "bucket": "buffs_magical"},
     ),
     "challenger_resource_stance": (
         {
