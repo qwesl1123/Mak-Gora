@@ -209,7 +209,7 @@ def scenario_thunderstorm_spoils_hostile_casts() -> None:
     _, _, enemy, turn = _duel(1)
     turn("thunderstorm")
     rows = effects.build_effect_panel_payload(enemy)["debuffs_magical"]
-    assert [row["name"] for row in rows] == ["Thunderstorm"] and "All new hostile casts miss" in rows[0]["description"]
+    assert [row["name"] for row in rows] == ["Thunderstorm"] and rows[0]["description"] == "Blasted by Thunderstorm. Hostile casts will miss."
 
 
 def scenario_cure_toxins_removes_poison_and_diseases() -> None:

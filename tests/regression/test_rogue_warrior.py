@@ -558,19 +558,16 @@ def scenario_rogue_warrior_codex_and_icons():
     html = _detect_duel_html_path().read_text(encoding="utf-8")
     cards = {
         "Venom Flask": (
-            "Throws a poison-filled flask at all enemies in range. Each takes [Attack (0.3x) + d2] "
-            "Nature damage per turn for 5 turns. A blinked enemy is out of range, but their pets are "
-            "not. Ice Block, Cloak of Shadows and Divine Shield remove the poison, Mass Dispel does "
-            "not. Breaks your Stealth, even if it misses."
+            "Throws a poison-filled flask at all enemies, dealing [Attack (0.3x) + d2] Nature damage "
+            "per turn for 5 turns. Not removed by Mass Dispel. Breaks your Stealth."
         ),
         "Crimson Vial": "Heals 30% of max HP over 4 turns. Does not break your Stealth.",
         "Storm Bolt": (
             "Hurls a hammer that deals [Attack (0.3x) + d4] Physical damage and stuns the enemy for 1 "
-            "turn. Generates Rage equal to damage dealt on HP. Skips the accuracy roll, but an enemy "
-            "who dodges the hammer is not stunned either."
+            "turn. Generates Rage equal to damage dealt."
         ),
         "Cheap Shot": "With Shot in the Dark, the stun lasts 2 turns.",
-        "Vanish": "Grants Shot in the Dark for 4 turns: your next Cheap Shot stuns for 2 turns.",
+        "Vanish": "Grants Shot in the Dark. Shot in the Dark: Your next Cheap Shot stuns for 2 turns.",
         "Shadowstrike": "Each Ambush proc restarts its 2-turn timer.",
         "Ambush": "Ambush expires if not used within your next 2 turns.",
     }

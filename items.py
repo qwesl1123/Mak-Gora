@@ -216,7 +216,7 @@ ITEMS = {
         },
         "passive_text": (
             "Every 5 turns, devours 10% of the wearer's current HP and grants "
-            "Death's Bargain. Death's Bargain: Your next offensive attack deals "
+            "Death's Bargain. Death's Bargain: Next offensive attack deals "
             "15% more damage."
         ),
         "passive": {

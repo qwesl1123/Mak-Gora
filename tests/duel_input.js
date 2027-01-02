@@ -201,15 +201,30 @@ function testForms() {
         ...Object.keys(fixture.options.abilities).filter(id => fixture.options.abilities[id].requires_form === next.you_form)];
       check(!tile(old) && sendBtn.disabled && expected.every(tile) && buttons().length === expected.length, from + " to " + to);
       buttons().forEach((button, i) => {
-        document.dispatchEvent(new KeyboardEvent("keydown", { key: String(i + 1) }));
+        // The number keys reach the first nine buttons.
+        if (i < 9) document.dispatchEvent(new KeyboardEvent("keydown", { key: String(i + 1) }));
+        else button.click();
         check(button.classList.contains("is-selected") && !sent.length, "visible shortcut " + button.dataset.cmd);
       });
     }
   }
   receive("duel_snapshot", fixture.forms.bear);
   const regen = tile("frenzied_regeneration");
-  check(regen.querySelector(".mg-cost").textContent === "100" &&
-    getComputedStyle(regen.firstElementChild).fontSize === (desktopTiles.matches ? "9.25px" : "8.5px"), "all current Rage and long name");
+  check(regen.querySelector(".mg-cost").textContent === "50" &&
+    getComputedStyle(regen.firstElementChild).fontSize === (desktopTiles.matches ? "9.25px" : "8.5px"), "capped Rage and long name");
+  // What an active effect makes free costs 0, and only what the next cast uses up glows.
+  const costs = ids => ids.map(id => tile(id).querySelector(".mg-cost").textContent).join();
+  const glows = () => [...document.querySelectorAll(".mg-tile[data-proc]")].map(el => el.dataset.cmd).sort().join();
+  for (const [name, ids, cost, glow] of [
+    ["moonkin", ["wrath", "starsurge", "starfall"], "15,15,25", ""],
+    ["stars", ["wrath", "starsurge", "starfall"], "15,0,25", "starsurge"],
+    ["aligned", ["wrath", "starsurge", "starfall", "sunfire"], "0,0,0,0", ""],
+    ["swift", ["wild_growth", "regrowth", "rejuvenation", "ironbark"], "0,0,0,15", "regrowth,rejuvenation,wild_growth"],
+  ]) {
+    receive("duel_snapshot", fixture.forms[name] || fixture.free[name]);
+    check(costs(ids) === cost && glows() === glow, `${name}: costs ${costs(ids)} glows ${glows()}`);
+    check(ids.every(id => !tile(id).disabled), name + " is affordable");
+  }
   receive("duel_snapshot", { ...fixture.forms.cat, friendly_cooldowns: { shred: 2 } });
   check(tile("rip").dataset.proc === "class" &&
     getComputedStyle(tile("rip")).getPropertyValue("--proc-color").trim() === "#FF7C0A", "Druid proc color");
@@ -224,6 +239,100 @@ function testForms() {
   receive("duel_snapshot", { ...fixture.forms.cat, your_action: "tree" });
   check(tile("tree").classList.contains("is-locked-in") && tile("claw").disabled, "restored form and acceptance");
   sent.length = 0;
+}
+
+// The tooltip of a button names the price on the button, also while it is open.
+function testButtonTooltips() {
+  const hover = (el, type = "mouseenter") => el.dispatchEvent(new MouseEvent(type, { clientX: 20, clientY: 20 }));
+  const open = () => mkgTooltip.classList.contains("tip-visible");
+  const cost = el => el.querySelector(".mg-cost").textContent;
+  if (!matchMedia("(hover: hover)").matches) {
+    start("druid");
+    receive("duel_snapshot", fixture.forms.moonkin);
+    hover(tile("starsurge"));
+    check(!open(), "a touch opened the tooltip of a button");
+    return;
+  }
+  const names = { mp: "Mana", energy: "Energy", rage: "Rage", runic_power: "Runic Power" };
+  const snaps = [
+    ...Object.keys(fixture.snapshots).map(key => [key, fixture.snapshots[key]]),
+    ...Object.values({ ...fixture.forms, ...fixture.free }).map(snap => ["druid", snap]),
+    ...Object.values(fixture.stolen).map(snap => ["death_knight", snap]),
+  ];
+  for (const [key, snap] of snaps) {
+    start(key);
+    receive("duel_snapshot", snap);
+    for (const el of document.querySelectorAll(".mg-tile")) {
+      hover(el);
+      const parts = tipMeta.textContent.split("  |  ");
+      check(open() && tipName.textContent === el.shown && parts[0] === `Cost: ${cost(el)} ${names[snap.you_resource.id]}` &&
+        parts.filter(part => part.startsWith("Cost:")).length === 1, `tooltip of ${key} ${el.shown}: ${tipMeta.textContent}`);
+      hover(el, "mouseleave");
+      check(!open(), "tooltip stayed open");
+    }
+  }
+
+  start("druid");
+  receive("duel_snapshot", fixture.forms.moonkin);
+  hover(tile("starsurge"));
+  const meta = () => tipMeta.textContent;
+  const usual = meta();
+  check(usual.startsWith("Cost: 15 Mana  |  ") && usual.includes("Type: Arcane"), "price of Starsurge: " + usual);
+  for (const [name, price] of [["stars", 0], ["moonkin", 15], ["aligned", 0], ["moonkin", 15]]) {
+    receive("duel_snapshot", fixture.forms[name] || fixture.free[name]);
+    check(open() && cost(tile("starsurge")) === String(price) && meta() === usual.replace("15", price), `open tooltip, ${name}: ${meta()}`);
+  }
+  // Another form has other buttons, and nothing of the old tooltip stays.
+  receive("duel_snapshot", fixture.forms.tree);
+  check(!open() && !tile("starsurge"), "tooltip of a button that is gone");
+  hover(tile("regrowth"));
+  check(meta().startsWith("Cost: 15 Mana"), "price of Regrowth: " + meta());
+  receive("duel_snapshot", fixture.free.swift);
+  check(meta().startsWith("Cost: 0 Mana"), "Regrowth with Nature's Swiftness: " + meta());
+  hover(tile("regrowth"), "mouseleave");
+  receive("duel_snapshot", fixture.forms.tree);
+  check(!open(), "a snapshot opened a tooltip");
+  // The log and the Codex keep the usual price.
+  showAbilityTip("Regrowth", "log-ability-druid", { clientX: 20, clientY: 20 });
+  check(meta().startsWith("Cost: 15 Mana"), "price in the log: " + meta());
+  hideItemTip();
+}
+
+// Names with an apostrophe are escaped in the log. Hovering or tapping them still finds their card.
+function testApostrophes() {
+  start("druid");
+  const names = ["Tiger's Fury", "Nature's Cure", "Nature's Swiftness"];
+  const phone = matchMedia("(max-width: 600px)").matches;
+  const leave = el => phone ? el.click() : el.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
+  for (const name of names) {
+    appendLine(`Druid(you) shifts to cast ${name}. <img src=x onerror="document.title='FAIL - markup'"> & "${name}"`);
+    const line = logDiv.lastElementChild;
+    const labels = [...line.querySelectorAll(".log-ability-druid")];
+    check(labels.length === 2 && labels.every(el => el.textContent === name && el.dataset.tipAbility === name), "labels of " + name);
+    check(!line.querySelector("img") && line.textContent.includes(`<img src=x onerror="document.title='FAIL - markup'"> & "${name}"`),
+      "the log line lost its escaping");
+    line.scrollIntoView({ block: "nearest" });
+    if (phone) labels[0].click();
+    else labels[0].dispatchEvent(new MouseEvent("mouseover", { bubbles: true, clientX: 20, clientY: 20 }));
+    check(mkgTooltip.classList.contains("tip-visible") && tipName.textContent === name && tipDesc.textContent &&
+      tipMeta.textContent.startsWith("Cost:"), "log tooltip of " + name);
+    leave(labels[0]);
+    check(!mkgTooltip.classList.contains("tip-visible"), "closed tooltip of " + name);
+  }
+  // Typed names go out as they are, and the server reads them. Item names are read here.
+  mode("text");
+  sent.length = 0;
+  cmdInput.value = "Tiger\u2019s Fury";
+  sendBtn.click();
+  check(sent.length === 1 && sent[0].data.ability_id === "Tiger\u2019s Fury", "typed name");
+  reply(sent[0], "rejected");
+  cmdInput.value = "/item weapon Crusader\u2019s Greatsword";
+  sendBtn.click();
+  check(sent.length === 2 && sent[1].data.items.weapon === "crusaders_greatsword", "typed item name");
+  check(["Nature's Cure", "nature\u2019s  cure", "NATURE\u2018S CURE", "natures_cure"].every(text => normalizeCommandInput(text) === "natures_cure"),
+    "apostrophes in a command");
+  sent.length = 0;
+  mode("buttons");
 }
 
 function testButtonStates() {
@@ -275,11 +384,11 @@ function testButtonStates() {
     held.classList.contains("is-unavailable") && !held.disabled, "stolen while stunned");
   // Its tooltip describes the free copy, also for an ability without a card of its own.
   for (const [key, name, meta, text] of [
-    ["fireball", "Fireball", "Cost: Free  |  Type: Fire  |  One use", "Fire damage"],
-    ["shield", "Power Word: Shield", "Cost: Free  |  One use", "absorb"],
-    ["penance", "Penance (Self)", "Cost: Free  |  One use", "Holy damage"],
-    ["saber", "Call Frostsaber", "Cost: Free  |  One use", "Bite"],
-    ["fury", "Fury of Azzinoth", "Cost: Free  |  One use", "4 strikes"],
+    ["fireball", "Fireball", "Cost: 0 Runic Power  |  Type: Fire  |  One use", "Fire damage"],
+    ["shield", "Power Word: Shield", "Cost: 0 Runic Power  |  One use", "absorb"],
+    ["penance", "Penance (Self)", "Cost: 0 Runic Power  |  One use", "Holy damage"],
+    ["saber", "Call Frostsaber", "Cost: 0 Runic Power  |  One use", "Bite"],
+    ["fury", "Fury of Azzinoth", "Cost: 0 Runic Power  |  One use", "4 strikes"],
   ]) {
     start("death_knight");
     // An accepted cast restored from a snapshot is named after what it casts.
@@ -288,7 +397,7 @@ function testButtonStates() {
     const button = tile("dark_simulacrum");
     check(button.stolen && button.shown === name, "stolen " + name);
     check(button.dataset.kind === (key === "saber" ? "summon" : undefined), "look of the stolen " + name);
-    showAbilityTip(button.shown, "log-ability-" + button.shownClass, { clientX: 20, clientY: 20 }, button.stolen);
+    showAbilityTip(button.shown, "log-ability-" + button.shownClass, { clientX: 20, clientY: 20 }, button.stolen, "0 Runic Power");
     if (key === "fury") {
       const green = "rgb(30, 255, 0)";
       check(getComputedStyle(button, "::before").backgroundColor === green && getComputedStyle(tipName).color === green,
@@ -1286,6 +1395,8 @@ function testInput() {
   testClassPresentation();
   testPrep();
   testForms();
+  testButtonTooltips();
+  testApostrophes();
   testButtonStates();
   testLayout();
   start("mage", "prep");

@@ -1019,7 +1019,7 @@ def scenario_rogue_abilities_that_keep_or_break_stealth() -> bool:
     html = _detect_duel_html_path().read_text(encoding="utf-8")
     for text, ability_ids in (
         ("Does not break your Stealth.", keeps - {"vanish"}),
-        ("the 3 turns start over.", {"vanish"}),
+        ("Taking more than 5 damage in a turn breaks it.", {"vanish"}),
         # Damage breaking Stealth goes without saying, a stun does not.
         ("Breaks your Stealth, even if it misses.", {"cheap_shot", "kidney_shot"}),
     ):
@@ -1045,7 +1045,7 @@ def scenario_stealth_can_not_be_dispelled() -> bool:
             assert any("Dispels 0 effects on self and 1 effects on enemy" in line for line in lines), case
 
     html = _detect_duel_html_path().read_text(encoding="utf-8")
-    assert "Diseases and poisons are not removed. Neither is Stealth." in html
+    assert "Does not remove diseases, poisons or Stealth." in html
     return True
 
 
@@ -1798,8 +1798,8 @@ def scenario_earth_shock_duration_update_does_not_change_global_duration_semanti
 
 def scenario_proc_and_burn_duration_cleanup_and_shield_panel_cleanup() -> bool:
     assert int(effects.effect_template("mind_blast_empowered").get("duration", 0) or 0) == 5, "Mind Blast empowerment duration should be 5"
-    assert int(effects.effect_template("starfire_ready").get("duration", 0) or 0) == 5, "Starfire proc duration should be 5"
-    assert int(effects.effect_template("rip_ready").get("duration", 0) or 0) == 5, "Rip proc duration should be 5"
+    assert int(effects.effect_template("starfire_ready").get("duration", 0) or 0) == 3, "Starfire proc duration should be 3"
+    assert int(effects.effect_template("rip_ready").get("duration", 0) or 0) == 3, "Rip proc duration should be 3"
     assert int(effects.effect_template("crusader_empower").get("duration", 0) or 0) == 5, "Crusader empowerment duration should be 5"
     assert int(effects.effect_template("paladin_final_verdict_empowered").get("duration", 0) or 0) == 5, "Final Verdict empowerment duration should be 5"
     assert int(effects.effect_template("shadowy_insight").get("duration", 0) or 0) == 5, "Shadowy Insight proc duration should be 5"

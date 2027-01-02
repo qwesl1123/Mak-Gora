@@ -12,11 +12,12 @@ from harness import (
 from games.duel.content.balance import DEFAULTS
 from games.duel.content.items import ITEMS
 from games.duel.engine import periodic_items
-from games.duel.engine.damage_types import damage_school
+from games.duel.engine.damage_types import SUBSCHOOL_RESISTANCE_STAT_BY_SUBSCHOOL, damage_school
 
 
 _BASE_RESOURCES = {"mp", "energy", "rage"}
 _RESOURCES = _BASE_RESOURCES | {"runic_power"}
+_DAMAGE_SCHOOLS = ("physical", *SUBSCHOOL_RESISTANCE_STAT_BY_SUBSCHOOL)
 _PET_RESOURCES = _BASE_RESOURCES | {"hp", "mp_regen", "energy_regen"}
 _PET_SPECIAL_FIELDS = {
     "attack", "action_text", "allow_while_crowd_control", "charge_text", "charge_turns", "consumes_self", "cost",
@@ -123,10 +124,11 @@ def _effect_fields(path, data):
         if field in data:
             _integer(f"{path}.{field}", data[field], 1)
     if "regen" in data:
-        _resources(f"{path}.regen", data["regen"], {"hp", "hp_pct", "hp_pct_turns", "mp", "energy"})
+        _resources(f"{path}.regen", data["regen"], {"hp", "hp_pct", "hp_pct_divisor", "hp_pct_turns", "mp", "energy"})
         if "hp_pct_turns" in data["regen"]:
             _integer(f"{path}.regen.hp_pct_turns", data["regen"]["hp_pct_turns"], 1)
             _integer(f"{path}.regen.hp_pct", data["regen"].get("hp_pct"), 1)
+            _integer(f"{path}.regen.hp_pct_divisor", data["regen"].get("hp_pct_divisor", 1), 1)
 
 
 def _check_ability(path, data):
@@ -187,12 +189,49 @@ def _check_ability(path, data):
         _refs(f"{path}.steals_ability.never", steal["never"], ABILITIES)
     if "spends_all" in data:
         _ref(f"{path}.spends_all", data["spends_all"], _RESOURCES)
+    if "spends_up_to" in data:
+        assert "spends_all" in data, f"{path}.spends_up_to: requires spends_all"
+        _integer(f"{path}.spends_up_to", data["spends_up_to"], 1)
+    bonuses = data.get("conditional_damage", [])
+    assert isinstance(bonuses, list), f"{path}.conditional_damage: expected a list"
+    for index, entry in enumerate(bonuses):
+        sub = f"{path}.conditional_damage[{index}]"
+        _integer(f"{sub}.bonus_pct", entry.get("bonus_pct"), 1)
+        _integer(f"{sub}.max_count", entry.get("max_count", 1), 1)
+        conditions = set(entry) - {"bonus_pct", "max_count"}
+        assert len(conditions) == 1, f"{sub}: expected one condition"
+        _ref(sub, *conditions, ("target_effect_tag", "target_effects", "from_stealth", "target_hp_below"))
+        assert resolver.ability_has_direct_damage(data), f"{sub}: only raises the hit"
+        if conditions & {"target_effect_tag", "target_effects"}:
+            # An area hit has one outgoing amount for all its recipients.
+            assert data.get("target_mode", "enemy") == "enemy", f"{sub}: needs a single recipient"
+        if "target_effect_tag" in entry:
+            assert any(entry["target_effect_tag"] in fx.get("tags", ()) for fx in EFFECT_TEMPLATES.values()), (
+                f"{sub}.target_effect_tag: no effect has it"
+            )
+        _refs(f"{sub}.target_effects", entry.get("target_effects", []), EFFECT_TEMPLATES)
+        if "target_hp_below" in entry:
+            _positive(f"{sub}.target_hp_below", entry["target_hp_below"])
+        assert entry.get("from_stealth", True) is True, f"{sub}.from_stealth"
     _refs(f"{path}.blocked_by_living_pets", data.get("blocked_by_living_pets", []), PETS)
     _refs(f"{path}.burst_dots", data.get("burst_dots", []), EFFECT_TEMPLATES)
     if "burst_log" in data:
         assert data.get("burst_dots") and data["burst_log"].strip(), f"{path}.burst_log: needs burst_dots and a text"
     _formula(path, data)
     _formula(path, data, prefix="heal_")
+    for field, category in (("hot", "hot"), ("battlefield", None)):
+        if field not in data:
+            continue
+        entry = data[field]
+        _ref(f"{path}.{field}.id", entry.get("id"), EFFECT_TEMPLATES)
+        assert EFFECT_TEMPLATES[entry["id"]].get("category") == category, f"{path}.{field}.id: wrong kind of effect"
+        _integer(f"{path}.{field}.duration", entry.get("duration"), 1)
+        assert str(entry.get("log") or "").strip(), f"{path}.{field}.log: required"
+        formula = entry if field == "hot" else data
+        _formula(f"{path}.{field}", formula)
+        assert formula.get("scaling") and formula.get("dice"), f"{path}.{field}: no tick formula"
+        if field == "battlefield":
+            assert data.get("direct_damage") is False and data.get("target_mode") == "aoe_enemy", f"{path}.{field}: no impact"
     for field in ("dot", "effect", "absorb", "pet_heal", "stealth_bonus", "grant_absorb_from_sacrifice"):
         if field not in data:
             continue
@@ -241,7 +280,7 @@ def _check_ability(path, data):
                 assert entry.get("type") == "dispel" and entry.get("nothing_log"), f"{sub}: incomplete cure"
                 assert "{effects}" in entry.get("log", ""), f"{sub}.log: must name the effects"
                 for kind, limit in entry["random"].items():
-                    _ref(f"{sub}.random", kind, ("poison", "disease"))
+                    _ref(f"{sub}.random", kind, ("magical", "poison", "disease"))
                     _integer(f"{sub}.random.{kind}", limit, 1)
                 continue
             if field == "self_effects" and entry.get("type") in ("dispel", "remove_crowd_control"):
@@ -422,6 +461,23 @@ def _check_record(table, key, data):
             _flag(f"{path}.persists_until_consumed", data.get("persists_until_consumed", False))
             if "entity_type" in data:
                 assert data["entity_type"].strip(), f"{path}.entity_type: required"
+            if "outgoing_damage_schools" in data:
+                _positive(f"{path}.outgoing_damage_mult", data.get("outgoing_damage_mult"))
+                _refs(f"{path}.outgoing_damage_schools", data["outgoing_damage_schools"], _DAMAGE_SCHOOLS)
+            if "free_cost" in data:
+                free = data["free_cost"]
+                _ref(f"{path}.free_cost.resource", free.get("resource"), _RESOURCES)
+                assert len({"abilities", "spell_schools"} & set(free)) == 1, f"{path}.free_cost: covers nothing or twice"
+                _refs(f"{path}.free_cost.abilities", free.get("abilities", []), ABILITIES)
+                _refs(f"{path}.free_cost.spell_schools", free.get("spell_schools", []), _DAMAGE_SCHOOLS)
+                _flag(f"{path}.free_cost.consumed", free.get("consumed", False))
+            if "tick_proc" in data:
+                proc = data["tick_proc"]
+                _ref(f"{path}.tick_proc.effect_id", proc.get("effect_id"), EFFECT_TEMPLATES)
+                _ref(f"{path}.tick_proc.requires_form", proc.get("requires_form"), effects.FORM_EFFECT_IDS)
+                _ref(f"{path}.tick_proc.resets_cooldown", proc.get("resets_cooldown"), ABILITIES)
+                _positive(f"{path}.tick_proc.chance", proc.get("chance"))
+                assert proc["chance"] <= 1 and proc["log"].strip(), f"{path}.tick_proc: needs a chance and a text"
             if "heal_damage_dealt_pct" in data:
                 _integer(f"{path}.heal_damage_dealt_pct", data["heal_damage_dealt_pct"], 1)
             if "on_reapply" in data:
@@ -521,6 +577,20 @@ def scenario_malformed_content_diagnostics():
         ("ABILITIES", ABILITIES, "agony", {"dot": {"id": "agony"}}, "dot.duration"),
         ("ABILITIES", ABILITIES, "agony", {"dot": {"id": "agony", "duration": 10}}, "dot"),
         ("ABILITIES", ABILITIES, "fireball", {"reject_if_active": True}, "reject_if_active"),
+        ("ABILITIES", ABILITIES, "fireball", {"spends_up_to": 50}, "spends_up_to"),
+        ("ABILITIES", ABILITIES, "shred", {"conditional_damage": [{"bonus_pct": 30}]}, "conditional_damage[0]"),
+        ("ABILITIES", ABILITIES, "shred", {"conditional_damage": [{"bonus_pct": 30, "target_effect_tag": "bled"}]},
+         "conditional_damage[0].target_effect_tag"),
+        ("ABILITIES", ABILITIES, "swipe", {"conditional_damage": ABILITIES["shred"]["conditional_damage"]},
+         "conditional_damage[0]"),
+        ("ABILITIES", ABILITIES, "rejuvenation", {"hot": {**ABILITIES["rejuvenation"]["hot"], "id": "rip"}}, "hot.id"),
+        ("ABILITIES", ABILITIES, "starfall", {"direct_damage": True}, "battlefield"),
+        ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "tigers_fury", {"outgoing_damage_schools": ["magical"]},
+         "outgoing_damage_schools"),
+        ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "shooting_stars", {"free_cost": {"resource": "mp", "abilities": ["absent"]}},
+         "free_cost.abilities"),
+        ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "moonfire",
+         {"tick_proc": {**EFFECT_TEMPLATES["moonfire"]["tick_proc"], "chance": 2}}, "tick_proc"),
         ("ABILITIES", ABILITIES, "storm_bolt", {"cannot_miss": False}, "cannot_miss"),
         ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "crimson_vial", {"regen": {"hp_pct": 30, "hp_pct_turns": 0}}, "regen.hp_pct_turns"),
         ("EFFECT_TEMPLATES", EFFECT_TEMPLATES, "agony", {"duration": -1}, "duration"),

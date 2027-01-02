@@ -28,6 +28,7 @@ from .effects import (
     untargetable_miss_log,
 )
 from .models import MatchState, PetState, PlayerState, combat_totals_entry
+from .rules import minimum_damage
 from ..content.items import ITEMS
 
 
@@ -199,7 +200,7 @@ def _periodic_outgoing_damage(
         outgoing_damage = int(outgoing_damage * passive_multiplier)
     if effect_multiplier != 1.0:
         outgoing_damage = int(outgoing_damage * effect_multiplier)
-    return outgoing_damage
+    return minimum_damage(base_raw_damage, outgoing_damage)
 
 
 def _periodic_target_log_label(owner_sid: str, target: PlayerState | PetState) -> str:

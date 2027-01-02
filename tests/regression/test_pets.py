@@ -621,7 +621,7 @@ def scenario_guarding_boar_takes_on_hit_effects() -> bool:
 def scenario_guard_lost_before_the_hit_lands() -> bool:
     # The attack is aimed at a guarded Hunter, but a Mindgames-twisted Kill
     # Command kills the boar first. The Hunter takes the hit with their own
-    # armor, and every strike keeps its own number even when one is reduced to 0.
+    # armor, and every strike keeps its own number, at least 1.
     match = make_match("warrior", "hunter", seed=3)
     warrior, hunter = _player_states(match)
     warrior.stats.update({"acc": 1000, "crit": 0})
@@ -635,7 +635,7 @@ def scenario_guard_lost_before_the_hit_lands() -> bool:
     rolls = [int(value) for value in re.findall(r"Roll d20 = (\d+)", line)]
     shown = [int(value) for value in re.findall(r"Deals (\d+) Physical damage", line)]
     assert len(rolls) == 4 and shown == [_expected_mitigated(roll, 200) for roll in rolls], line
-    assert 0 in shown[:-1] and max(shown) > 0, "The rolls should cover a strike that armor stops completely"
+    assert any(roll * 40 < 240 for roll in rolls[:-1]) and max(shown) > 1, "The rolls should cover a strike that armor alone would stop"
     assert hunter.res.hp_max - hunter.res.hp == sum(shown), "The Hunter should lose exactly what the log shows"
     return True
 

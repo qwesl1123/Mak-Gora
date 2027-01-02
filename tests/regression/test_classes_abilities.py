@@ -81,7 +81,7 @@ def scenario_generic_on_hit_healing_mindgames_backend() -> bool:
     assert rush["cost"] == {"rage": 0} and rush["resource_gain"] == {"rage": 5}
     assert (rush["cooldown"], rush["charges"]) == (20, 2)
     card = _detect_duel_html_path().read_text(encoding="utf-8").split("<h4>Victory Rush</h4>")[1].split("</div>")[0]
-    assert "Heals for Attack (1.3x) and d8 power on hit and generates 5 Rage." in card
+    assert "Heals for [Attack (1.3x) + d8] on hit and generates 5 Rage." in card
 
     normal_match = make_match("warrior", "priest", seed=9128)
     warrior_sid, priest_sid = normal_match.players
@@ -806,8 +806,8 @@ def scenario_special_handler_frenzied_regeneration_parity_and_denial_order() -> 
 
     regen = next((fx for fx in druid.effects if fx.get("id") == "frenzied_regeneration"), None)
     assert regen is not None, "Frenzied Regeneration handler should still apply the same HoT effect"
-    assert regen.get("regen") == {"hp_pct": 28, "hp_pct_turns": 4}, "Frenzied Regeneration handler should preserve rage-to-regen conversion"
-    assert druid.res.rage == 0, "Frenzied Regeneration handler should still consume all rage"
+    assert regen.get("regen") == {"hp_pct": 28, "hp_pct_divisor": 2, "hp_pct_turns": 4}, "Frenzied Regeneration handler should preserve rage-to-regen conversion"
+    assert druid.res.rage == 0, "Frenzied Regeneration should consume all rage up to its limit of 50"
     assert druid.cooldowns.get("frenzied_regeneration"), "Frenzied Regeneration handler should still consume cooldown on successful cast"
     assert any("channels Frenzied Regeneration." in line for line in _turn_lines(parity_match, 1)), "Frenzied Regeneration handler should preserve log wording"
 
@@ -2135,7 +2135,7 @@ def scenario_priest_clarity_of_mind_buff_and_empowerment() -> bool:
         assert int(template.get("duration", 0) or 0) == 4, "Clarity of Mind should last 4 turns"
         assert template.get("stackable") is True, "Clarity of Mind should be stackable"
         assert int(template.get("max_stacks", 0) or 0) == 2, "Clarity of Mind should cap at 2 stacks"
-        assert effects._EFFECT_PANEL_DESCRIPTION_BY_NAME.get("Clarity of Mind") == "Next Flash Heal or Penance increased by 40%.", "Clarity of Mind panel mouseover should match"
+        assert effects._EFFECT_PANEL_DESCRIPTION_BY_NAME.get("Clarity of Mind") == "Next Flash Heal or Penance increased by 40% (can be dispelled).", "Clarity of Mind panel mouseover should match"
 
         flash_match = make_match("priest", "warrior", seed=8801)
         priest, warrior = _player_states(flash_match)
@@ -2158,7 +2158,7 @@ def scenario_priest_clarity_of_mind_buff_and_empowerment() -> bool:
         clarity_entry = next((entry for entry in panel.get("buffs_magical", []) if entry.get("name") == "Clarity of Mind"), None)
         assert clarity_entry is not None, "Active effects should show Clarity of Mind"
         assert clarity_entry.get("stackable") is True and clarity_entry.get("stacks") == 2, "Active effects should show Clarity of Mind stack count"
-        assert clarity_entry.get("description") == "Next Flash Heal or Penance increased by 40%.", "Clarity of Mind mouseover description should match"
+        assert clarity_entry.get("description") == "Next Flash Heal or Penance increased by 40% (can be dispelled).", "Clarity of Mind mouseover description should match"
 
         clarity["duration"] = 1
         priest.cooldowns.pop("shield", None)
@@ -2285,7 +2285,7 @@ def scenario_shaman_shocks_apply_phase1_riders_and_lava_surge() -> bool:
     assert effects.has_effect(shaman, "lava_surge"), "Earth Shock hit should be able to grant Lava Surge at the 30% proc path"
     enemy_panel_after_earth = effects.build_effect_panel_payload(enemy)
     earth_shock_entry = next((entry for entry in enemy_panel_after_earth.get("debuffs_magical", []) if entry.get("name") == "Earth Shock"), None)
-    assert earth_shock_entry and earth_shock_entry.get("description") == "Single-target attacks, spells and crowd control on the enemy will miss.", "Earth Shock effect panel entry/description should match"
+    assert earth_shock_entry and earth_shock_entry.get("description") == "Single-target attacks, spells and crowd control will miss.", "Earth Shock effect panel entry/description should match"
     shaman_hp_before = shaman.res.hp
     submit_turn(earth_match, _DEF_PASS, "basic_attack")
     assert shaman.res.hp == shaman_hp_before, "Earth Shock should cause the target's next eligible attack to miss"
@@ -2875,7 +2875,7 @@ def scenario_shaman_chain_lightning_aoe_and_docs_and_effect_panel() -> bool:
     assert "Deals [Intellect (0.4x) + d4] Frost damage." in duel_html_text, "Frost Shock docs should list 0.4x Intellect scaling with d4"
     assert "Lava Lash is empowered to [Intellect (1.5x) + d6]" in duel_html_text, "Lava Lash docs should list 1.5x empowered scaling with d6"
     assert "On hit, the enemy's single-target attacks, spells and crowd control next turn will miss, and has a 30% chance to grant <span class=\"stat\">Lava Surge</span>" in duel_html_text, "Earth Shock docs should describe next-turn miss behavior"
-    assert "On hit, grants <span class=\"stat\">Flame Dance</span> for 5 turns (next Fire spell’s damage increased by 50%)" in duel_html_text, "Flame Shock docs should describe Flame Dance at 50%"
+    assert "On hit, grants 1 stack of <span class=\"stat\">Flame Dance</span> for 5 turns (max 3)" in duel_html_text and "Each Fire spell uses 1 stack to deal 50% more damage." in duel_html_text, "Flame Shock docs should describe Flame Dance at 50%"
     assert "Deals [Intellect (0.3x) + d4] Nature damage." in duel_html_text, "Lightning Bolt docs should list 0.3x Intellect scaling with d4"
     assert "On hit, freezes the target next turn (breaks on damage)" in duel_html_text, "Frost Shock docs should describe next-turn freeze rider"
     assert "Only usable below 50% HP." in duel_html_text, "Astral Shift docs should include the below-50% HP requirement"
@@ -3087,7 +3087,7 @@ def scenario_paladin_divine_storm_behavior_and_docs() -> bool:
     duel_html = _detect_duel_html_path().read_text()
     assert "Divine Storm" in duel_html and "divine_storm" in duel_html, "duel.html should document Divine Storm and its command"
     assert "Cost: 18 Mana" in duel_html and "Cooldown: 10" in duel_html, "duel.html should document Divine Storm cost and cooldown"
-    assert "up to 3 enemy targets total" in duel_html and "[(Attack x 0.7) + d6] Holy damage" in duel_html, "duel.html should document Divine Storm targeting and damage"
+    assert "up to 3 enemy targets total" in duel_html and "[Attack (0.7x) + d6] Holy damage" in duel_html, "duel.html should document Divine Storm targeting and damage"
     assert ability["name"] == "Divine Storm" and ability["classes"] == ["paladin"]
     assert re.search(r'"Magical": \[[^\]]*"Divine Storm"', duel_html), "Divine Storm docs should be categorized as magical for tooltip/icon metadata"
     assert re.search(r'"AoE": \[[^\]]*"Divine Storm"', duel_html), "Divine Storm docs should be categorized as AoE for tooltip/icon metadata"

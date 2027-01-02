@@ -80,7 +80,26 @@ def _active_pet(owner, template_id: str | None = None):
 
 
 def _expected_mitigated(raw: int, effective_stat: int) -> int:
-    return int(raw * (40 / (max(0, effective_stat) + 40)))
+    reduced = int(raw * (40 / (max(0, effective_stat) + 40)))
+    return max(1, reduced) if raw > 0 else reduced
+
+
+def _ready_cast(actor, target, ability) -> None:
+    """Meet every requirement of an ability, whatever it is, so that the actor can cast it now."""
+    if "requires_target_hp_below" in ability:
+        target.res.hp = target.res.hp_max // 10
+    if "requires_form" in ability:
+        effects.apply_form(actor, ability["requires_form"])
+    if "requires_effect" in ability:
+        effects.apply_effect_by_id(actor, ability["requires_effect"])
+    if ability.get("requires_circle"):
+        effects.apply_effect_by_id(actor, "demonic_circle")
+    if ability.get("requires_active_pet"):
+        _add_pet(actor, "pet", "emerald_serpent")
+    if "transform_pet" in ability:
+        _add_pet(actor, "pet", ability["transform_pet"]["from"])
+    if "sacrifice_pet" in ability:
+        _add_pet(actor, "pet", ability["sacrifice_pet"]["templates"][0])
 
 
 def _redirected_boar_damage_taken(enemy_class: str, enemy_action: str, *, boar_def: int, boar_magic_resist: int, seed: int) -> int:

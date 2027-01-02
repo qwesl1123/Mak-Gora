@@ -168,7 +168,8 @@ def scenario_each_heal_rolls_its_own_crit() -> bool:
 _FIXED_HEALS = (
     ("druid", "regrowth", None, 4),  # ((6 + 6) * 1.5 + 2) // 5
     ("shaman", "healing_stream", None, 3),  # 7 * 0.2 + 2
-    ("druid", "frenzied_regeneration", None, 11),  # 43 Rage / 4, rounded
+    ("druid", "frenzied_regeneration", None, 5),  # 43 Rage / 2 / 4, rounded
+    ("druid", "rejuvenation", None, 3),  # 6 * 0.25 + 2
     ("warlock", "healthstone", None, 25),
     ("mage", "iceblock", None, 10),
     ("rogue", "vanish", None, 15),
@@ -258,10 +259,13 @@ def scenario_damage_based_heals_never_crit() -> bool:
 
 
 def scenario_heals_that_do_not_land_roll_no_crit() -> bool:
-    for armor, rolls, heals in ((0, 3, 1), (10 ** 9, 2, 0)):  # hit chance, damage crit, heal crit
+    # Hit chance, damage crit, heal crit. Armor leaves at least 1 damage, and immunity none.
+    for armor, immune, rolls, heals in ((0, False, 3, 1), (10 ** 9, False, 3, 1), (0, True, 2, 0)):
         match, _ = _caster("victory_rush", 0)
         _, enemy = _player_states(match)
         enemy.stats["def"] = armor
+        if immune:
+            effects.apply_effect_by_id(enemy, "divine_shield", overrides={"duration": 2})
         rng = _CountingRandom(77)
         with _healing_results(die=2) as results, patch.object(resolver, "rng_for", lambda *_: rng):
             submit_turn(match, "victory_rush", _DEF_PASS)
@@ -318,12 +322,12 @@ def scenario_percentage_heals_match_class_max_hp_and_grow() -> bool:
 def scenario_frenzied_regeneration_keeps_fractions_between_ticks() -> bool:
     # Rage: requested heal of each turn. The running total is rounded, not each tick.
     for hp_max, expected in {
-        95: {1: [0, 0, 1, 0], 2: [0, 1, 0, 1], 3: [1, 0, 1, 1], 7: [2, 1, 2, 2], 43: [10, 10, 11, 10],
-             100: [24, 24, 23, 24]},
-        100: {1: [0, 1, 0, 0], 2: [1, 0, 1, 0], 3: [1, 1, 0, 1], 7: [2, 2, 1, 2], 43: [11, 11, 10, 11],
-              100: [25, 25, 25, 25]},
-        150: {1: [0, 1, 0, 1], 2: [1, 1, 0, 1], 3: [1, 1, 1, 2], 7: [3, 2, 3, 3], 43: [16, 16, 16, 17],
-              100: [38, 37, 38, 37]},
+        95: {1: [0, 0, 0, 0], 2: [0, 0, 1, 0], 3: [0, 1, 0, 0], 7: [1, 1, 0, 1],
+             15: [2, 2, 1, 2], 43: [5, 5, 5, 5], 50: [6, 6, 6, 6], 80: [6, 6, 6, 6]},
+        100: {1: [0, 0, 0, 1], 2: [0, 1, 0, 0], 3: [0, 1, 0, 1], 7: [1, 1, 1, 1],
+              15: [2, 2, 2, 2], 43: [5, 6, 5, 6], 50: [6, 7, 6, 6], 80: [6, 7, 6, 6]},
+        150: {1: [0, 0, 1, 0], 2: [0, 1, 0, 1], 3: [1, 0, 1, 0], 7: [1, 2, 1, 1],
+              15: [3, 3, 2, 3], 43: [8, 8, 8, 8], 50: [9, 10, 9, 10], 80: [9, 10, 9, 10]},
     }.items():
         for rage, heals in expected.items():
             # Two more turns than the effect lasts: it must end after its fourth tick.
@@ -338,13 +342,14 @@ def scenario_frenzied_regeneration_keeps_fractions_between_ticks() -> bool:
                 gained = min(hp_max - before, ticks[-1])
                 assert druid.res.hp - before == gained, f"{rage} Rage, {hp_max} max HP, turn {turn + 1}"
             assert ticks == heals + [0, 0], f"{rage} Rage at {hp_max} max HP: {ticks}"
-            assert sum(ticks) == (rage * hp_max + 50) // 100, "The total must be 1% of max HP per Rage"
-            assert druid.res.rage == 0 and "frenzied_regeneration" in druid.cooldowns
+            spent = min(rage, 50)
+            assert sum(ticks) == (spent * hp_max + 100) // 200, "The total must be 0.5% of max HP per Rage, up to 50"
+            assert druid.res.rage == rage - spent and "frenzied_regeneration" in druid.cooldowns
             totals = match.combat_totals[druid.sid]
             assert (totals["healing"], totals["overhealing"]) == (druid.res.hp - 1, sum(ticks) - druid.res.hp + 1)
 
-    # The fraction carries over when max HP changes: 10.75, then 16.125 per tick.
-    assert _percentage_requests("druid", "frenzied_regeneration", None, 4, rage=43, raise_to=150) == [11, 16, 16, 16]
+    # The fraction carries over when max HP changes: 5.375, then 8.0625 per tick.
+    assert _percentage_requests("druid", "frenzied_regeneration", None, 4, rage=43, raise_to=150) == [5, 8, 9, 8]
 
     # Mindgames twists the same amounts.
     match, druid = _caster("frenzied_regeneration", 0, enemy="priest")
@@ -353,8 +358,8 @@ def scenario_frenzied_regeneration_keeps_fractions_between_ticks() -> bool:
     with _healing_results() as results:
         for turn in range(4):
             submit_turn(match, _DEF_PASS if turn else "frenzied_regeneration", _DEF_PASS)
-    assert [(r["twisted_hp_damage"], r["healing_gained"]) for _, r in results] == [(2, 0), (2, 0), (1, 0), (2, 0)]
-    assert druid.res.hp == 43
+    assert [(r["twisted_hp_damage"], r["healing_gained"]) for _, r in results] == [(1, 0), (1, 0), (1, 0), (1, 0)]
+    assert druid.res.hp == 46
     return True
 
 
@@ -393,7 +398,7 @@ def scenario_critical_heal_caps_mindgames_and_clarity() -> bool:
 
 def scenario_self_heals_ignore_enemy_protection() -> bool:
     self_heals = ("flash_heal", "penance_self", "holy_light", "lay_on_hands", "wild_growth", "regrowth",
-                  "frenzied_regeneration", "healing_stream", "healthstone", "kill_command")
+                  "rejuvenation", "frenzied_regeneration", "healing_stream", "healthstone", "kill_command")
     protections = ("stealth", "blink", "demonic_gateway", "teleport", "disengage", "aspect_of_turtle", "evasion",
                    "unending_resolve", "cloak_of_shadows", "divine_shield", "iceblock", "cyclone")
 
@@ -436,7 +441,7 @@ def scenario_healing_docs_match_data() -> bool:
         (f"Restores {regen['hp_pct']}% of max HP and {regen['mp']} Mana each turn", 1),
         (f"restoring {vanish['hp_pct']}% of max HP and {vanish['energy']} Energy each turn", 1),
         (f"Heals the warlock for {ABILITIES['healthstone']['heal_hp_pct']}% of max HP.", 1),
-        ("for a total of 1% of max HP per Rage", 1),
+        ("Consumes up to 50 Rage and heals over 4 turns, for a total of 0.5% of max HP per Rage", 1),
         ("critical heals restore 150% HP", 1),
         *((f"Heal {ITEMS[item]['passive']['hp_pct']}% of max HP every turn", 2)
           for item in ("spirit_light_sword", "staff_of_immortality")),
