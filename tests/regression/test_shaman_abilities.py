@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from harness import ABILITIES, PET_AI, SOCKETS, _has_effect, _player_states, _turn_lines, effects, make_match, resolver, submit_turn
 from games.duel.engine.combat_log import participant_ref
-from .helpers import _add_pet, _guard_with_boar
+from .helpers import _add_pet, _expected_mitigated, _guard_with_boar
 from .test_bounded_combat_log import _check_bars
 
 
@@ -455,3 +455,119 @@ def scenario_stolen_shaman_casts_without_their_class() -> None:
                 assert knight.res.mp == 0 and "Restores" not in lines, lines
                 assert _has_effect(knight, "venom_flask") == (stolen != "cure_toxins")
                 assert _duration(knight, GUIDANCE) == (2 if stolen == "cure_toxins" else 3), lines
+
+
+def scenario_ancestral_guidance_buff_and_shield_have_their_own_rows() -> None:
+    def rows(match, shaman):
+        """Name to remaining turns of both rows, the same for both viewers."""
+        seen = []
+        for viewer in match.players:
+            side = "you" if viewer == shaman.sid else "enemy"
+            panel = SOCKETS.snapshot_for(match, viewer)[side + "_effect_panel"]["buffs_magical"]
+            assert all(row["description"] for row in panel)
+            seen.append({row["name"]: row["duration"] for row in panel if row["name"].startswith("Ancestral Guidance")})
+        assert seen[0] == seen[1]
+        return seen[0]
+
+    for seat in SEATS:
+        with _fixed_rolls():
+            match, shaman, enemy, turn = _duel(seat)
+            turn(GUIDANCE)
+            assert rows(match, shaman) == {"Ancestral Guidance": 2, "Ancestral Guidance Shield": 1}
+            # Playback shows the buff at its cast and the shield only at its own line.
+            for viewer in match.players:
+                snap = SOCKETS.snapshot_for(match, viewer)
+                shown = [[row["name"] for row in cue["panel"]["buffs_magical"]] for cues in snap["log_status"].values() for cue in cues]
+                assert shown == [["Ancestral Guidance"], ["Ancestral Guidance", "Ancestral Guidance Shield"]], shown
+            # The hit uses up the whole shield. The buff stays and grants the next one.
+            enemy.stats["atk"] = 100
+            turn(PASS, "basic_attack")
+            assert shaman.res.hp < 500 and rows(match, shaman) == {"Ancestral Guidance": 1, "Ancestral Guidance Shield": 1}
+            effects.remove_effect(shaman, "ancestral_guidance_shield")
+            shaman.res.absorbs.clear()
+            assert rows(match, shaman) == {"Ancestral Guidance": 1}
+            # The buff ends before its last shield does.
+            turn(PASS)
+            assert rows(match, shaman) == {"Ancestral Guidance Shield": 1}
+            turn(PASS)
+            assert rows(match, shaman) == {}
+
+
+def scenario_missed_lava_lash_shows_the_die_it_used() -> None:
+    for seat in SEATS:
+        for stacks, die, chance, outcome in ((0, "d4", 0, "Miss!"), (1, "d6", 0, "Miss!"), (0, "d4", 100, "Deals "), (1, "d6", 100, "Deals ")):
+            rolled = []
+            with (
+                patch.object(resolver, "roll", lambda die, _rng, sink=rolled: sink.append(die) or int(die[1:])),
+                patch.object(resolver, "hit_chance", lambda *_, chance=chance: chance),
+            ):
+                match, shaman, enemy, turn = _duel(seat)
+                if stacks:
+                    effects.apply_effect_by_id(shaman, "lava_surge")
+                line, = turn("lava_lash")
+            # The last die is the one that counts, and the only one shown.
+            assert rolled == (["d4", "d6"] if stacks else ["d4"]), rolled
+            assert line.count("Roll ") == 1 and f"Roll {die} = {die[1:]}. {outcome}" in line, line
+            assert line.count("Empowered by Lava Surge!") == stacks and not _has_effect(shaman, "lava_surge")
+            expected = 0 if not chance else (15 + 6 if stacks else 2 + 4)
+            assert enemy.res.hp == 500 - expected, line
+
+
+def scenario_chain_lightning_damage() -> None:
+    ability = ABILITIES["chain_lightning"]
+    assert (ability["cost"], ability["cooldown"], ability["subschool"]) == ({"mp": 10}, 8, "nature")
+    assert (ability["scaling"], ability["dice"]["type"], ability["target_mode"]) == ({"int": 0.9}, "d6", "aoe_enemy")
+    for seat in SEATS:
+        with _fixed_rolls():
+            match, shaman, enemy, turn = _duel(seat, "warlock")
+            _add_pet(enemy, "imp", "imp")
+            imp = enemy.pets["imp"]
+            imp.hp = imp.hp_max = 100
+            enemy.stats["magic_resist"] = 0
+            lines = turn("chain_lightning")
+            # The same 0.9 x 10 + 2 for everyone, before their own defenses.
+            assert enemy.res.hp == 500 - 11 and imp.hp == 100 - _expected_mitigated(11, imp.stats["def"]), lines
+
+
+def scenario_knocked_back_status() -> None:
+    """Typhoon and Thunderstorm share one status text, from their own word until the effect is gone."""
+    for caster_class, ability_id, effect_id, words in (
+        ("shaman", "thunderstorm", "thunderstorm", "Knocks the enemy away."),
+        ("druid", "typhoon", "typhoon_disoriented", "Blasts enemy away."),
+    ):
+        for seat in SEATS:
+            match = make_match(*(caster_class, "druid")[::seat])
+            caster, target = _player_states(match)[::seat]
+            if caster_class == "druid":
+                effects.apply_form(caster, "moonkin_form")
+            effects.apply_form(target, "cat_form")
+
+            def labels():
+                """What both viewers see on the target, highest priority first."""
+                seen = []
+                for viewer in match.players:
+                    side = "you" if viewer == target.sid else "enemy"
+                    status = sorted(SOCKETS.snapshot_for(match, viewer)[side + "_effects"], key=lambda fx: -fx["display"]["priority"])
+                    seen.append([(fx["display"]["label"], fx["source_class_id"]) for fx in status])
+                assert seen[0] == seen[1]
+                return seen[0]
+
+            submit_turn(match, *(ability_id, PASS)[::seat])
+            assert labels() == [("Knocked Back", caster_class), ("Cat Form", "druid")]
+            for viewer in match.players:
+                side = "you" if viewer == target.sid else "enemy"
+                snap = SOCKETS.snapshot_for(match, viewer)
+                (index, cue), = [(index, cue) for index, cues in snap["log_status"].items() for cue in cues if cue["side"] == side]
+                assert snap["log"][index][:cue["end"]].endswith(words)
+                assert "Knocked Back" in [fx["display"]["label"] for fx in cue["effects"]]
+                row, = snap[side + "_effect_panel"]["debuffs_magical"]
+                assert (row["name"], row["duration"]) == (effects.EFFECT_TEMPLATES[effect_id]["name"], 1) and row["description"]
+            submit_turn(match, PASS, PASS)
+            assert labels() == [("Cat Form", "druid")] and not _has_effect(target, effect_id)
+
+            # Crowd control matters more. Removing the effect takes its text away at once.
+            effects.apply_effect_by_id(target, effect_id, overrides={"source_sid": caster.sid})
+            effects.apply_effect_by_id(target, "stunned", overrides={"source_sid": caster.sid})
+            assert [label for label, _ in labels()] == ["Stunned", "Knocked Back", "Cat Form"]
+            effects.remove_effect(target, effect_id)
+            assert "Knocked Back" not in dict(labels())

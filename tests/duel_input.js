@@ -549,6 +549,7 @@ function testStatusTransitions() {
     friendlyStatus.scrollIntoView({ block: "center" });
     for (const [label, source, style] of [
       ["Stunned", "paladin", "pulse"], ["Stunned", "rogue", "pulse"], ["CYCLONED", "druid", "pulse"],
+      ["Knocked Back", "shaman", "pulse"], ["Knocked Back", "druid", "pulse"],
       ["Guarded", "hunter", "pulse"], ["Immune", "mage", "pulse"], ["Frozen", "hunter", "ice"],
       ["Feared", "priest", "terror"], ["Stealthed", "druid", "water"], ["Mindgamed", "priest", "mind"], ["Empowered", "mage", "embers"],
       ["Blinked", "mage", "wraith"], ["Teleported", "warlock", "wraith"], ["Disengaged", "hunter", "wraith"],
@@ -731,6 +732,27 @@ function testStatusPlayback(timers) {
   step();
   status("Cat Form");
   check(fx()?.dataset.transition === "mind" && fx().dataset.phase === "exit", "Mindgames expiry");
+
+  for (const [name, words, under, last] of [
+    ["thunderstorm", "Knocks the enemy away.", "Cat Form", "Druid uses their bare hands to cast Pass Turn. Passes the turn."],
+    ["typhoon", "Blasts enemy away.", "--", "Miss because of Typhoon!"],
+  ]) {
+    begin(name);
+    through(words, () => status(under));
+    status("Knocked Back");
+    const entrance = fx();
+    check(entrance?.dataset.transition === "pulse" && entrance.dataset.phase === "enter", name + " entrance");
+    check(enemyEffectsPanel.textContent.toLowerCase().includes(name), name + " panel");
+    while (timers.size) step();
+    status("Knocked Back");
+    check(!fx() || fx() === entrance, name + " restarted at the turn boundary");
+    send(fixture.statusTurns[name][2]);
+    through(last, () => status("Knocked Back"));
+    status("Knocked Back");
+    step();
+    status(under);
+    check(fx()?.dataset.transition === "pulse" && fx().dataset.phase === "exit", name + " expiry");
+  }
 
   begin("immune");
   while (timers.size) {

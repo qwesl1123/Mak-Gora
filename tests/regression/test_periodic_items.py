@@ -781,6 +781,7 @@ def scenario_periodic_self_heal_item_metadata_and_handler_validation() -> bool:
             "first_trigger_turn": 1,
             "hp_pct": hp_pct,
             "target_mode": "self",
+            **({"log_at_full_hp": False} if item_id == "staff_of_immortality" else {}),
         }, f"{item_id} must use the complete periodic self-heal schedule"
 
     assert periodic_items.PERIODIC_SELF_HEAL_HANDLER == "periodic_self_heal"
@@ -938,6 +939,26 @@ def scenario_periodic_self_heal_accounting_and_exceptions() -> bool:
     assert full.combat_totals[full_sid]["healing"] == 0
     assert full.combat_totals[full_sid]["overhealing"] == 3
     assert full.log[-1] == f"{participant_ref(full_sid)} heals 0 HP from Spirit Light Sword."
+
+    # The Staff says nothing when it restores nothing. Overhealing still counts.
+    for seat in (0, 1):
+        items = [None, None]
+        items[seat] = {"weapon": "staff_of_immortality"}
+        quiet = make_match("warrior", "priest", *items, seed=9431)
+        sid = quiet.players[seat]
+        owner = quiet.state[sid]
+        submit_turn(quiet, _DEF_PASS, _DEF_PASS)
+        assert not any("Staff of Immortality." in line and "HP" in line for line in quiet.log), quiet.log
+        assert quiet.combat_totals[sid]["healing"] == 0 and quiet.combat_totals[sid]["overhealing"] == 4
+        owner.res.hp = owner.res.hp_max - 2
+        submit_turn(quiet, _DEF_PASS, _DEF_PASS)
+        assert owner.res.hp == owner.res.hp_max
+        assert quiet.log[-1] == f"{participant_ref(sid)} heals 2 HP from Staff of Immortality."
+        # Mindgames still has something to tell at full HP.
+        effects.apply_effect_by_id(owner, "mindgames", overrides={"source_sid": quiet.players[1 - seat]})
+        submit_turn(quiet, _DEF_PASS, _DEF_PASS)
+        assert owner.res.hp == owner.res.hp_max - 4
+        assert "healing from Staff of Immortality into Shadow damage" in quiet.log[-1], quiet.log[-1]
 
     for index, starting_hp in enumerate((0, -2)):
         rescue = make_match(

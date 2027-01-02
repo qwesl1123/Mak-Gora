@@ -150,6 +150,10 @@ from .test_shaman_abilities import (
     scenario_flame_dance_stacks_and_spends_one,
     scenario_flame_dance_playback_keeps_a_renewed_stack,
     scenario_stolen_shaman_casts_without_their_class,
+    scenario_ancestral_guidance_buff_and_shield_have_their_own_rows,
+    scenario_missed_lava_lash_shows_the_die_it_used,
+    scenario_chain_lightning_damage,
+    scenario_knocked_back_status,
 )
 from .test_spirit_link import (
     scenario_spirit_link_totem_definition_and_codex,
@@ -558,6 +562,7 @@ from .test_pets import (
     scenario_hunter_redirect_removed_on_pet_dismiss,
     scenario_hunter_serpent_special_respects_stealth,
     scenario_pet_action_text_persists_on_miss,
+    scenario_pets_see_live_stealth,
     scenario_mindgames_does_not_flip_autonomous_pet_damage,
     scenario_imp_firebolt_immunity_logs_under_cloak,
     scenario_imp_firebolt_target_check_ordering,
@@ -777,6 +782,7 @@ from .test_classes_abilities import (
     scenario_mind_blast_empowered_formula_consume_and_rng_order,
     scenario_empowered_cast_spent_on_dodge,
     scenario_empowerment_consumed_on_miss_but_not_on_rejection,
+    scenario_missed_hits_are_numbered_once,
     scenario_lava_surge_and_flame_dance_stack_on_lava_lash,
 )
 
@@ -1167,6 +1173,7 @@ SCENARIOS = [
     scenario_negative_non_damage_effect_does_not_break_feared,
     scenario_hunter_serpent_special_respects_stealth,
     scenario_pet_action_text_persists_on_miss,
+    scenario_pets_see_live_stealth,
     scenario_mindgames_does_not_flip_autonomous_pet_damage,
     scenario_imp_firebolt_immunity_logs_under_cloak,
     scenario_imp_firebolt_target_check_ordering,
@@ -1348,6 +1355,7 @@ SCENARIOS = [
     scenario_mind_blast_empowered_formula_consume_and_rng_order,
     scenario_empowered_cast_spent_on_dodge,
     scenario_empowerment_consumed_on_miss_but_not_on_rejection,
+    scenario_missed_hits_are_numbered_once,
     scenario_lava_surge_and_flame_dance_stack_on_lava_lash,
     scenario_critical_heals_restore_150_percent,
     scenario_critical_heal_logs_and_result_flag,
@@ -1473,6 +1481,10 @@ SCENARIOS = [
     scenario_flame_dance_stacks_and_spends_one,
     scenario_flame_dance_playback_keeps_a_renewed_stack,
     scenario_stolen_shaman_casts_without_their_class,
+    scenario_ancestral_guidance_buff_and_shield_have_their_own_rows,
+    scenario_missed_lava_lash_shows_the_die_it_used,
+    scenario_chain_lightning_damage,
+    scenario_knocked_back_status,
     scenario_class_effects_agree_with_the_log,
     scenario_class_effect_files_load_in_order,
     scenario_called_pet_is_there_before_its_first_hit,

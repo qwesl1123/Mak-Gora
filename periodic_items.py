@@ -274,7 +274,7 @@ def periodic_self_heal(
 
     if healing_result.get("twisted_by_mindgames"):
         context.match.log.append(str(healing_result.get("log") or ""))
-    else:
+    elif gained > 0 or passive.get("log_at_full_hp", True):
         context.match.log.append(
             f"{participant_ref(owner.sid)} heals {gained} HP{healing_result.get('resource_cue', '')} from {item_name}."
         )

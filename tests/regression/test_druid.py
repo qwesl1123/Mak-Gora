@@ -264,7 +264,7 @@ def scenario_druid_forms_end_only_what_belongs_to_them() -> None:
                         effects.apply_effect_by_id(druid, effect_id, overrides={"duration": 9})
                     effects.start_battlefield_effect(druid, "starfall", duration=7, base=8, dice="d4", multiplier=1.0)
                     for effect_id in KEPT_BY_DRUID[1:]:
-                        regen = {"hp_pct": 20, "hp_pct_divisor": 2, "hp_pct_turns": 4} if "frenzied" in effect_id else {"hp": 3}
+                        regen = {"hp_pct": 20, "hp_pct_turns": 4} if "frenzied" in effect_id else {"hp": 3}
                         effects.apply_effect_by_id(druid, effect_id, overrides={
                             "duration": 7, **({"regen": regen} if "regen" in EFFECT_TEMPLATES[effect_id] else {})})
                     for effect_id in KEPT_ON_ENEMY:
@@ -731,7 +731,7 @@ def scenario_two_starfalls_are_fair() -> None:
 
 def scenario_frenzied_regeneration_spends_at_most_50_rage() -> None:
     for seat in SEATS:
-        for rage, heal, left in ((10, 5, 0), (30, 15, 0), (50, 25, 0), (80, 25, 30), (100, 25, 50), (1, 1, 0), (15, 8, 0)):
+        for rage, heal, left in ((10, 10, 0), (30, 30, 0), (50, 50, 0), (80, 50, 30), (100, 50, 50), (1, 1, 0), (15, 15, 0)):
             match, druid, enemy, turn = _duel("bear", seat)
             druid.res.hp, druid.res.hp_max, druid.res.rage = 20, 100, rage
             assert _button(match, druid, "frenzied_regeneration") == {"usable": True, "cost": {"rage": rage - left}}

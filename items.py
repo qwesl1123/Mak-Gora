@@ -54,6 +54,7 @@ ITEMS = {
             "first_trigger_turn": 1,
             "hp_pct": 4,
             "target_mode": "self",
+            "log_at_full_hp": False,
         },
     },
     "steel_daggers": {

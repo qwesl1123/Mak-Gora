@@ -159,7 +159,7 @@ window.WHATS_NEW = [
           { name: "Shred", who: "druid", what: "Damage", was: "1.5 x Attack", now: "0.5 x Attack, and 30% more for each different bleed on the target" },
           { name: "Rip", who: "druid", what: "Damage", was: "2.0 x Attack", now: "0.7 x Attack, and a bleed for 0.15 x Attack per turn over 4 turns" },
           { name: "Frenzied Regeneration", who: "druid", what: "Price", was: "All Rage", now: "Up to 50 Rage" },
-          { name: "Frenzied Regeneration", who: "druid", what: "Healing for each Rage", was: "1% of max HP", now: "0.5% of max HP" },
+          { name: "Chain Lightning", who: "shaman", what: "Damage", was: "0.6 x Intellect", now: "0.9 x Intellect" },
           { name: "Earth Shock", who: "shaman", what: "Makes these miss", was: "Attacks", now: "Single-target attacks, spells and crowd control. Area attacks land." },
         ],
         lines: [
@@ -190,6 +190,7 @@ window.WHATS_NEW = [
           "Elemental Blast and Elemental Insight each extend a running Ancestral Guidance by 1 turn. Elemental Blast has to hit for it.",
           "Typhoon now makes all new hostile casts miss, Twin Blades can strike again only on single-target Physical hits, and we fixed healing, damage credit against pets, empowered casts and Frenzied Regeneration at zero Rage.",
           "Mass Dispel no longer removes Stealth.",
+          "Pets can hit a champion who left Stealth earlier in the same turn.",
           "Rogues get Venom Flask, a poison for every enemy in range, and Crimson Vial, which heals 30% of max HP over 4 turns.",
           "Vanish now grants Shot in the Dark: the next Cheap Shot stuns for 2 turns.",
           "An Ambush proc now lasts 2 turns instead of 1. Each new proc restarts the timer.",

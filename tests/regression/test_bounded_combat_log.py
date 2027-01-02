@@ -1273,7 +1273,7 @@ def scenario_resource_reveal_costs_gains_and_forms() -> bool:
     druid.res.rage, druid.res.hp = 40, 50
     submit_turn(match, "frenzied_regeneration", "pass_turn")
     _check_bars(match, druid, "rage", [("cast Frenzied Regeneration.", 0)])
-    _check_bars(match, druid, "hp", [("cast Frenzied Regeneration.", 50), ("recovers 5 HP", 55)])
+    _check_bars(match, druid, "hp", [("cast Frenzied Regeneration.", 50), ("recovers 10 HP", 60)])
 
     # Denied casts spend nothing.
     match = make_match("mage", "warrior")

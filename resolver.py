@@ -1776,8 +1776,8 @@ def _handle_frenzied_regeneration_special(ctx: SpecialAbilityHandlerContext) -> 
         "frenzied_regeneration",
         overrides={
             "duration": 4,
-            # Half a percent of max HP for each Rage.
-            "regen": {"hp_pct": spent_rage, "hp_pct_divisor": 2, "hp_pct_turns": 4},
+            # One percent of max HP for each Rage.
+            "regen": {"hp_pct": spent_rage, "hp_pct_turns": 4},
             "healing_producer": "player",
             "healing_producer_sid": ctx.actor.sid,
             "healing_source_name": "Frenzied Regeneration",
@@ -2039,18 +2039,17 @@ def dot_tick_damage(actor: PlayerState, formula: Mapping[str, Any], rng: Any, mu
 def resolve_accuracy_stage(
     *,
     rng: Any,
-    prefix: str,
     forced_miss_log: str | None,
     weapon_miss_chance: float,
     cannot_miss: bool,
     accuracy: int,
 ) -> AccuracyResolutionResult:
     if forced_miss_log:
-        return AccuracyResolutionResult(landed=False, miss_log=f"{prefix}{forced_miss_log}")
+        return AccuracyResolutionResult(landed=False, miss_log=forced_miss_log)
     if weapon_miss_chance > 0 and rng.random() <= weapon_miss_chance:
-        return AccuracyResolutionResult(landed=False, miss_log=f"{prefix}Misfire!")
+        return AccuracyResolutionResult(landed=False, miss_log="Misfire!")
     if not cannot_miss and rng.randint(1, 100) > accuracy:
-        return AccuracyResolutionResult(landed=False, miss_log=f"{prefix}Miss!")
+        return AccuracyResolutionResult(landed=False, miss_log="Miss!")
     return AccuracyResolutionResult(landed=True)
 
 
@@ -2328,7 +2327,9 @@ def resolve_end_of_turn_stage(
         rng,
         apply_damage,
         absorb_suffix,
-        turn_ctx.stealth_targeting,
+        # Champions act at once and share a stealth snapshot. Pets act after them,
+        # so they get none and only go by the stealth their target still has.
+        {},
         should_miss_due_to_stealth,
         untargetable_miss_log,
         can_evasion_force_miss,
@@ -4177,14 +4178,30 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
             accuracy_resolution = resolve_accuracy_stage(
                 rng=r,
-                prefix=prefix,
                 forced_miss_log=forced_miss_log,
                 weapon_miss_chance=miss_chance,
                 cannot_miss=is_aoe or bool(ability.get("cannot_miss")),
                 accuracy=int(accuracy),
             )
+            # Data-driven ability empowerment ("empowered_by" ability metadata),
+            # reusing the per-cast snapshot taken before this loop.
+            # RNG-order contract: the base die was already rolled above and
+            # accuracy has already resolved, so the override die is rolled only
+            # here, keeping the seeded base-roll -> accuracy -> override-roll
+            # sequence unchanged. A miss used the charge up as well, so it also
+            # rolls and shows the die of the empowered cast.
+            dice_override = (active_empowerment or {}).get("dice_override") or {}
+            if dice_override.get("type"):
+                roll_power = roll(dice_override["type"], r)
+                if dice_data:
+                    # Replace the already-displayed base-roll log line so the
+                    # combat log only shows the override die.
+                    log_parts.pop()
+                log_parts.append(f"{prefix}Roll {dice_override['type']} = {roll_power}.")
             if not accuracy_resolution.landed:
-                log_parts.append(accuracy_resolution.miss_log or f"{prefix}Miss!")
+                # The roll already names the hit. Without one the miss does.
+                shows_roll = bool(dice_data or dice_override.get("type"))
+                log_parts.append(("" if shows_roll else prefix) + accuracy_resolution.miss_log)
                 continue
 
             # Spend the stack before the on-hit effects, so Flame Shock can grant a new one even at the maximum.
@@ -4194,24 +4211,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
 
             raw = 0
             local_scaling = dict(scaling)
-            # Data-driven ability empowerment ("empowered_by" ability metadata),
-            # reusing the per-cast snapshot taken before this loop.
-            # RNG-order contract: the base die was already rolled above and
-            # accuracy has already resolved, so the override die is rolled only
-            # here — after the hit lands — keeping the seeded base-roll ->
-            # accuracy -> override-roll sequence unchanged.
-            if active_empowerment is not None:
-                scaling_override = active_empowerment.get("scaling_override")
-                if scaling_override:
-                    local_scaling = dict(scaling_override)
-                dice_override = active_empowerment.get("dice_override") or {}
-                if dice_override.get("type"):
-                    roll_power = roll(dice_override["type"], r)
-                    if dice_data:
-                        # Replace the already-displayed base-roll log line so the
-                        # combat log only shows the override die.
-                        log_parts.pop()
-                    log_parts.append(f"{prefix}Roll {dice_override['type']} = {roll_power}.")
+            scaling_override = (active_empowerment or {}).get("scaling_override")
+            if scaling_override:
+                local_scaling = dict(scaling_override)
             if flat_damage is not None:
                 raw = int(flat_damage)
             elif "atk" in local_scaling:
