@@ -1310,7 +1310,8 @@ plays its usual effects. Numbers and the status word stay readable, and one blow
 as one. The wind, the fire, the smoke, the shell, the bubble and the forms go on while the card is
 flipped. The ice and the
 turned bar are on its front. They always move, also with reduced motion. Only the totem,
-Mindgames and Apocalypse draw from one champion to the other. Never do that in a new class effect.
+Mindgames, Apocalypse and Pyroblast draw from one champion to the other. Pyroblast's sun is thrown from the Mage's box
+to the enemy's on purpose, and only when it hits the champion. Never do that in another new class effect unless the owner asks for it.
 Mindgames does so only for damage that the other champion dealt. The event of damage that
 champions dealt to themselves has `self_hit`, so take the source from there and never from the
 `by` of the heal. Dragon Roar shakes the champion and the pet box each at their own first hit.
