@@ -259,10 +259,13 @@ def scenario_damage_based_heals_never_crit() -> bool:
 
 
 def scenario_heals_that_do_not_land_roll_no_crit() -> bool:
-    for armor, rolls, heals in ((0, 3, 1), (10 ** 9, 2, 0)):  # hit chance, damage crit, heal crit
+    # Hit chance, damage crit, heal crit. Armor leaves at least 1 damage, and immunity none.
+    for armor, immune, rolls, heals in ((0, False, 3, 1), (10 ** 9, False, 3, 1), (0, True, 2, 0)):
         match, _ = _caster("victory_rush", 0)
         _, enemy = _player_states(match)
         enemy.stats["def"] = armor
+        if immune:
+            effects.apply_effect_by_id(enemy, "divine_shield", overrides={"duration": 2})
         rng = _CountingRandom(77)
         with _healing_results(die=2) as results, patch.object(resolver, "rng_for", lambda *_: rng):
             submit_turn(match, "victory_rush", _DEF_PASS)

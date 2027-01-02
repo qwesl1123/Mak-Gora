@@ -488,6 +488,7 @@ When a resource gain is logged, the log must use the actual amount returned by `
 Every gain needs a cue in the log text, or its bar moves only after the whole turn has played:
 
 * A gain set in ability data (`resource_gain`, `resource_gain_on_dealt`, `on_hit_resource_gains`) has one already. It needs no words of its own, because its bar moves with the number of the hit. A flat `resource_gain` on an ability without damage gets its own sentence, "Restores" for Mana and Energy and "Generates" for the others.
+* Use `on_hit_resource_gains` for a fixed gain from every hit that lands, such as Mangle's 15 Rage, also when a shield takes the whole hit. Without `chance` it always comes. `log` gives it a sentence of its own, as for Aimed Shot, and without `log` it comes with the number of its hit. Gains that depend on the damage stay in `resource_gain_on_dealt`.
 * New code that grants a resource puts `resource_cue(player, rage=gained)` on the text of what caused it, with the returned amount.
 * A flat gain moves its bar once, with the first hit. A gain from damage is still one grant, but each hit shows its own part, extra strikes and pets hit by an area attack included. `reserve_gain_cues()` keeps a place at each number and `fill_gain_cues()` splits the granted amount over them. Log those lines only after the grant.
 * Only the small mana and energy refill at the end of a turn has no cue.
@@ -622,11 +623,22 @@ Canonical damage order:
 1. Compute base raw damage.
 2. Apply outgoing modifiers.
 3. Resolve target and redirects.
-4. Apply incoming modifiers and mitigation.
+4. Apply incoming modifiers and mitigation, down to the universal minimum of 1.
 5. Apply immunity/absorb/HP damage.
 6. Produce actual dealt HP damage.
 7. Trigger resource gains, lifesteal, healing, and post-damage reactions from actual dealt damage.
 8. Format logs from final resolved damage data.
+
+### Universal minimum damage
+
+A hit with positive raw damage deals at least 1 after everything that scales or reduces it, and before shields.
+This holds for every class and item, each hit of a multi-hit cast, each target of an area attack, DoT ticks, bleeds, pets and
+queued packets.
+
+* `mitigate_damage()` is the one place that reduces damage, and it applies the minimum. Never reduce damage anywhere else.
+* Code that scales a hit by itself, such as an item proc, passes the amount before and after to `rules.minimum_damage()`.
+* Raw damage of 0 stays 0. Misses, dodges and immunity are decided separately and still stop all of it.
+* A shield can absorb that 1. Gains, lifesteal and totals still count the HP or shield that was really taken.
 
 Do not use speculative pre-mitigation damage for damage-based resource gains, healing, lifesteal, or combat totals.
 
@@ -853,12 +865,12 @@ Attached DoTs can supply `dot.log` on application and refresh, such as `Infects 
 
 * An ability without direct damage is only its DoT. It rolls the tick from its own `dice` and `scaling`, or uses a flat `dot.tick_damage`. A DoT attached to a hit keeps its formula inside `dot`.
 * A DoT-only cast with `target_mode: "aoe_enemy"` checks the champion and each living pet or totem independently. Roll once per susceptible recipient in that order. Show one application sentence before any champion miss or immunity. The throw breaks the caster's Stealth even if nobody was hit.
-* A DoT attached to a hit applies whenever that hit lands, also when a shield absorbs all of it or Mindgames turns it into healing. A miss or an immune hit applies nothing. `from_dealt_damage` still needs damage past the shield.
+* A DoT attached to a hit applies whenever that hit lands, also when a shield absorbs all of it or Mindgames turns it into healing. A miss or an immune hit applies nothing. Ask `landed_on()` who was hit, as `burst_dots` does, and never decide it from an amount. `from_dealt_damage` still needs damage past the shield.
 * `skip_first_tick` starts the ticks on the next turn without losing one, and `log` replaces the "applies" text. `reject_if_active` on the ability refuses a recast while the DoT runs.
 * On the effect template, `tick_ramp` (`step`, `max`) raises every tick, `ignore_mitigation` skips all mitigation and `lifesteal_pct` heals the caster.
 * A bleed is a physical DoT with the `bleed` tag. Mechanics that care about bleeds read the tag, never a list of IDs.
 * `tick_proc` on the template rolls once for every tick that can hurt the enemy champion, after all ticks of the turn, while the caster is in `requires_form`. Ticks on pets and totems never roll. It resets one cooldown and applies one effect, announced once per turn.
-* `mitigate_dot_tick()` reduces every tick, on champions, on pets and in a burst. A tick never drops below 1 there. Only immunity stops it completely.
+* `mitigate_dot_tick()` reduces every tick, on champions, on pets and in a burst. Like any hit it stays at 1 or more, and only immunity stops it completely.
 
 ### Battlefield effects
 
@@ -1022,6 +1034,13 @@ Static docs should match backend behavior. If a mechanic has an intentional exce
 Include weapon actives in `ability_buttons` only with the required weapon.
 Use the same admission checks as typed commands. The item card supplies the
 tooltip. Fury of Azzinoth keeps its green color even on cooldown or when stolen.
+
+The price on a button and in its tooltip comes from `costOf()` in `duel-input.js`, which reads the live `cost` of `ability_buttons`.
+A free cast shows 0, and an open tooltip follows every snapshot. Tooltips in the log and the Codex show the usual price.
+
+IDs have no apostrophe, but players also type names such as Tiger's Fury. `normalize_command_input()` and the page's
+`normalizeCommandInput()` therefore drop the straight and the curly ones. Log lines are escaped before names are marked. Look
+such a name up with `unescapeHtml()` and put only the escaped text back into the HTML.
 
 In effect-panel text, write a multiplier as its data field in braces, such as
 `{damage_mult}`, instead of typing the percentage. For a direct share use

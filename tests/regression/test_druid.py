@@ -954,6 +954,208 @@ def scenario_druid_against_shields_immunity_and_mindgames() -> None:
                 assert enemy.res.hp == 500 and not effects.has_effect(enemy, ability_id) and 300 - pet.hp == hit + tick, ability_id
 
 
+def _armor(*targets) -> None:
+    """Enough defenses to leave nothing of a hit, were it not for the minimum of 1."""
+    for target in targets:
+        target.stats.update(physical_reduction=10 ** 6, magic_resist=10 ** 6, **{"def": 10 ** 6})
+
+
+def scenario_moonfire_and_thrash_land_with_every_hit() -> None:
+    """Whether the damage over time lands depends on the hit, never on how much of it was left."""
+    with _rolls():
+        for seat in SEATS:
+            for ability_id in ("moonfire", "thrash", "rake", "rip"):
+                form, _, _, school, hit, tick, _ = ATTACKS[ability_id]
+                area = resolver.is_aoe_ability(ABILITIES[ability_id])
+
+                def start():
+                    duel = _duel(form, seat, "hunter")
+                    _ready(duel[1], ability_id)
+                    return *duel, _pet(duel[2])
+
+                # Armor leaves 1 of the hit and 1 of the tick, for the champion and for their pet.
+                match, druid, enemy, turn, pet = start()
+                _armor(enemy, pet)
+                lines = turn(ability_id)
+                assert effects.has_effect(enemy, ability_id) and effects.has_effect(pet, ability_id) == area, (ability_id, lines)
+                assert (500 - enemy.res.hp, 300 - pet.hp) == (2, 2 * area), (ability_id, lines)
+                assert match.combat_totals[druid.sid]["damage"] == 2 + 2 * area, ability_id
+                # A shield that takes all of it stops nothing, whatever armor left.
+                for armored in (False, True):
+                    _, _, enemy, turn, pet = start()
+                    effects.add_absorb(enemy, 200, source_name="Test Shield")
+                    if armored:
+                        _armor(enemy, pet)
+                    lines = turn(ability_id)
+                    assert enemy.res.hp == 500 and effects.has_effect(enemy, ability_id), (ability_id, armored, lines)
+                    assert effects.absorb_total(enemy) == 200 - (2 if armored else hit + tick), (ability_id, armored, lines)
+                    assert effects.has_effect(pet, ability_id) == area, (ability_id, armored, lines)
+                # Not even a hit that is rounded down to 0 would lose its DoT.
+                _, _, enemy, turn, _ = start()
+                _armor(enemy)
+                unfloored = lambda _raw, damage: damage
+                with patch.object(effects, "minimum_damage", unfloored), patch.object(resolver, "minimum_damage", unfloored):
+                    lines = turn(ability_id)
+                assert f"Deals 0 {school.title()} damage" in " ".join(lines) and effects.has_effect(enemy, ability_id), lines
+                # A miss, a dodge and immunity do. An area attack rolls no miss.
+                for protection in ("miss", "blink", "divine_shield", "die_by_sword" if school == "physical" else "cloak_of_shadows"):
+                    if protection == "miss" and area:
+                        continue
+                    _, _, enemy, turn, _ = start()
+                    if protection != "miss":
+                        effects.apply_effect_by_id(enemy, protection, overrides={"duration": 2})
+                    with _rolls(chance=100 * (protection != "miss")):
+                        lines = turn(ability_id)
+                    assert enemy.res.hp == 500 and not effects.has_effect(enemy, ability_id), (ability_id, protection, lines)
+            # A DoT made of the damage dealt still needs damage past the shield.
+            sized = {**ABILITIES["moonfire"], "dot": {"id": "moonfire", "duration": 2, "from_dealt_damage": True}}
+            with patch.dict(ABILITIES, moonfire=sized):
+                for shield, armored, each in ((0, False, 3), (0, True, 1), (200, False, None), (200, True, None)):
+                    _, _, enemy, turn = _duel("moonkin", seat)
+                    if shield:
+                        effects.add_absorb(enemy, shield, source_name="Test Shield")
+                    if armored:
+                        _armor(enemy)
+                    turn("moonfire")
+                    dot = effects.get_effect(enemy, "moonfire")
+                    assert (dot and dot["tick_damage"]) == each, (shield, armored, dot)
+
+
+def scenario_mangle_gives_rage_for_every_hit() -> None:
+    mangle = ABILITIES["mangle"]
+    assert mangle["on_hit_resource_gains"] == [{"resource": "rage", "amount": 15}] and "resource_gain" not in mangle
+    with _rolls():
+        for seat in SEATS:
+            for case, gained in (("plain", 15), ("shield", 15), ("armor", 15), ("both", 15), ("mindgames", 15), ("guard", 15),
+                                 ("miss", 0), ("blink", 0), ("evasion", 0), ("divine_shield", 0), ("die_by_sword", 0), ("cyclone", 0)):
+                match, druid, enemy, turn = _duel("bear", seat, "hunter")
+                if case in ("shield", "both"):
+                    effects.add_absorb(enemy, 200, source_name="Test Shield")
+                if case in ("armor", "both"):
+                    _armor(enemy)
+                if case == "mindgames":
+                    effects.apply_effect_by_id(druid, case, overrides={"duration": 2, "source_sid": enemy.sid})
+                elif case == "guard":
+                    _guard_with_boar(enemy).action_consumed = True
+                elif case in EFFECT_TEMPLATES:
+                    effects.apply_effect_by_id(enemy, case, overrides={"duration": 2})
+                with _rolls(chance=100 * (case != "miss")):
+                    lines = turn("mangle")
+                assert druid.res.rage == 50 + gained, (case, lines)
+                # It comes with the number of the hit, and only then.
+                moved = [text for text, res, _ in _bar_cues(match, druid.sid, "you") if res["rage"] == 65]
+                assert bool(moved) == bool(gained) and all(text.endswith("Physical damage.") for text in moved[:1]), (case, moved)
+            # Rage still stops at the maximum.
+            match, druid, _, turn = _duel("bear", seat)
+            druid.res.rage = druid.res.rage_max - 4
+            turn("mangle")
+            assert druid.res.rage == druid.res.rage_max
+            # Maul's Rage keeps to the damage that Maul dealt.
+            _, druid, enemy, turn = _duel("bear", seat)
+            effects.add_absorb(enemy, 5, source_name="Test Shield")
+            turn("maul")
+            assert druid.res.rage == 50 + 3 * (500 - enemy.res.hp) == 59
+
+
+def scenario_names_with_apostrophes_work_as_commands() -> None:
+    named = {ability_id: ability["name"] for ability_id, ability in ABILITIES.items() if "'" in ability["name"]}
+    assert named == {"tigers_fury": "Tiger's Fury", "natures_cure": "Nature's Cure", "natures_swiftness": "Nature's Swiftness"}
+
+    def accepted(match, player, typed):
+        """What the server makes of the text a player sends."""
+        match.submitted.clear()
+        action, _ = SOCKETS._parse_action_payload({"ability_id": typed, "turn": match.turn})
+        assert resolver.submit_action(match, player.sid, action), typed
+        return match.submitted[player.sid]["ability_id"]
+
+    for seat in SEATS:
+        for ability_id, name in named.items():
+            match, druid, _, _ = _duel("cat" if ability_id == "tigers_fury" else "tree", seat, "death_knight")
+            for apostrophe in ("'", "\u2019", "\u2018", ""):
+                typed = name.replace("'", apostrophe)
+                for text in (typed, typed.lower(), typed.upper(), f"  {typed.replace(' ', '   ')} ", typed.replace(" ", "_")):
+                    assert accepted(match, druid, text) == ability_id, text
+            assert accepted(match, druid, ability_id) == accepted(match, druid, ability_id.upper()) == ability_id
+        # A Death Knight can also name what they stole.
+        with _rolls():
+            match, druid, knight, turn = _duel("tree", seat, "death_knight")
+            knight.res.runic_power = 100
+            turn("natures_swiftness", "dark_simulacrum")
+            for text in ("Nature's Swiftness", "nature\u2019s swiftness", "natures_swiftness", "Dark Simulacrum"):
+                assert accepted(match, knight, text) == "dark_simulacrum", text
+        # Nothing else becomes a command.
+        for text in ("'", "Nature Cure", "Nature's", "Tiger\"s Fury"):
+            try:
+                accepted(match, druid, text)
+            except (ValueError, resolver.IneligibleAction):
+                continue
+            raise AssertionError(f"{text!r} should not be a command")
+
+
+def scenario_button_costs_follow_every_modifier() -> None:
+    """The button and its tooltip show one price: what the server asks for and what the cast then takes."""
+    def prices(match, druid, enemy, pool="mp"):
+        """The price of every button, after checking each against admission. A free cast sends none."""
+        shown = {ability_id: button.get("cost", {}).get(pool, 0)
+                 for ability_id, button in SOCKETS.snapshot_for(match, druid.sid)["ability_buttons"].items()}
+        before, cooldowns = getattr(druid.res, pool), druid.cooldowns
+        druid.cooldowns = {}
+        for ability_id, cost in shown.items():
+            if ABILITIES[ability_id].get("requires_effect") or ability_id == "frenzied_regeneration":
+                continue
+            for left, enough in ((cost, True), (cost - 1, False)):
+                if left >= 0:
+                    setattr(druid.res, pool, left)
+                    error = resolver.action_submission_error(druid, enemy, ability_id) or ""
+                    assert error.startswith("Not enough") != enough, (ability_id, cost, left, error)
+        setattr(druid.res, pool, before)
+        druid.cooldowns = cooldowns
+        return shown
+
+    spells = ("starsurge", "moonfire", "sunfire", "starfall", "wrath", "starfire")
+    heals = ("wild_growth", "regrowth", "rejuvenation")
+    with _rolls():
+        for seat in SEATS:
+            for form, effect_id, waived in (("moonkin", "shooting_stars", ("starsurge",)), ("moonkin", "celestial_alignment", spells),
+                                            ("tree", "natures_swiftness", heals)):
+                for ending in ("use", "expiry", "shapeshift"):
+                    match, druid, enemy, turn = _duel(form, seat)
+                    druid.res.mp = druid.res.mp_max
+                    usual = prices(match, druid, enemy)
+                    assert all(usual[ability_id] == ABILITIES[ability_id]["cost"]["mp"] > 0 for ability_id in waived), usual
+                    if effect_id in ABILITIES and "passive" not in ABILITIES[effect_id]["tags"]:
+                        turn(effect_id)
+                    else:
+                        effects.apply_effect_by_id(druid, effect_id)
+                    druid.res.mp = 50
+                    free = prices(match, druid, enemy)
+                    assert free == {**usual, **dict.fromkeys(waived, 0)}, (effect_id, free)
+                    if ending == "use":
+                        turn(waived[0])
+                        assert druid.res.mp == 52, effect_id  # only the refill
+                        # Celestial Alignment pays for every cast, and a proc for one.
+                        after = free if effect_id == "celestial_alignment" else usual
+                    elif ending == "expiry":
+                        for _ in range(_left(druid, effect_id)):
+                            assert prices(match, druid, enemy) == free, effect_id
+                            turn(PASS)
+                        after = usual
+                    else:
+                        turn("bear")
+                        bear = SOCKETS.snapshot_for(match, druid.sid)
+                        assert bear["you_resource"]["id"] == "rage" and not set(waived) & set(bear["ability_buttons"]), effect_id
+                        assert prices(match, druid, enemy, "rage")["thrash"] == 15
+                        turn(form)
+                        after = usual
+                    assert prices(match, druid, enemy) == after, (effect_id, ending)
+            # Challenger's Chestplate raises prices while the pool is full, and the cast takes the raised price.
+            match, druid, enemy, turn = _duel("moonkin", seat, items={"armor": "challengers_chestplate"})
+            druid.res.mp = druid.res.mp_max
+            cost = _button(match, druid, "starsurge")["cost"]["mp"]
+            turn("starsurge")
+            assert cost == 18 and druid.res.mp == druid.res.mp_max - cost + 2
+
+
 def scenario_druid_with_legendary_equipment() -> None:
     with _rolls():
         for seat in SEATS:

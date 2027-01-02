@@ -274,7 +274,7 @@ def scenario_attached_dot_text_and_burst():
                     resource_gain_on_dealt={"runic_power": "damage_with_absorbed"})
     with patch.dict(ABILITIES, mark=apply, burst=burst), patch.dict(EFFECT_TEMPLATES, winter_mark=dot, second_mark={**dot, "name": "Second Mark"}):
         for seat in (1, -1):
-            for case in ("plain", "shield", "guard", "miss", "immune", "mindgames", "two marks", "zero hit"):
+            for case in ("plain", "shield", "guard", "miss", "immune", "mindgames", "two marks", "armored hit"):
                 match, actor, target, turn = _duel(seat)
                 actor.res.runic_power_max = 100
                 recipient = _guard_with_boar(target) if case == "guard" else target
@@ -303,7 +303,7 @@ def scenario_attached_dot_text_and_burst():
                     effects.apply_effect_by_id(actor, "mindgames")
                 elif case == "two marks":
                     effects.apply_effect_by_id(target, "second_mark", overrides={"duration": 2, "tick_damage": 8})
-                elif case == "zero hit":
+                elif case == "armored hit":
                     target.stats["physical_reduction"] = 200
 
                 total = match.combat_totals[actor.sid]["damage"]
@@ -324,6 +324,6 @@ def scenario_attached_dot_text_and_burst():
                         assert len(bursts) == 1 and bursts[-1]["by"] == "frost", bursts
                     if case == "two marks":
                         assert "12 Frost damage and 10 Frost damage!" in line and not effects.has_effect(target, "second_mark")
-                    gained = {"mindgames": 0, "zero hit": 12, "two marks": 24}.get(case, 14)
+                    gained = {"mindgames": 0, "armored hit": 13, "two marks": 24}.get(case, 14)
                     assert actor.res.runic_power == gained
                     assert match.combat_totals[actor.sid]["damage"] - total == gained - (8 if case == "shield" else 0)

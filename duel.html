@@ -3665,7 +3665,7 @@
 
         <h3>Combat Mechanics</h3>
         <div class="doc-content">
-          <p><strong>Damage Types:</strong> Damage bonuses apply before the defenses of each champion or pet hit. Physical damage is reduced by DEF + Armor. Magical damage (Holy, Fire, Nature, Frost, Shadow or Arcane) is normally reduced by DEF + Magic Resist + the matching school resistance.</p>
+          <p><strong>Damage Types:</strong> Damage bonuses apply before the defenses of each champion or pet hit. Physical damage is reduced by DEF + Armor. Magical damage (Holy, Fire, Nature, Frost, Shadow or Arcane) is normally reduced by DEF + Magic Resist + the matching school resistance. Every hit that lands deals at least 1 damage, which a shield can still absorb.</p>
           
           <p><strong>Critical Hits:</strong> Each class has a crit chance. Critical hits deal 150% damage, and critical heals restore 150% HP using the healer's own crit chance. Heals over time, heals to full or for a share of max HP, and heals based on damage dealt can't crit.</p>
           
@@ -3800,6 +3800,12 @@
           .replace(/>/g, "&gt;")
           .replace(/"/g, "&quot;")
           .replace(/'/g, "&#039;");
+      }
+
+      // Reads a name back out of escaped text, to look it up. Never put the result into HTML.
+      function unescapeHtml(html) {
+        const plain = { amp: "&", lt: "<", gt: ">", quot: '"', "#039": "'" };
+        return html.replace(/&(amp|lt|gt|quot|#039);/g, (_, code) => plain[code]);
       }
 
       function escapeRegExp(text) {
@@ -4823,7 +4829,7 @@
         return html.replace(
           /<span class="(log-ability-[^"]+)">([^<]+)<\/span>/g,
           (match, cls, name) => {
-            if (abilityTipData[name]) {
+            if (abilityTipData[unescapeHtml(name)]) {
               return `<span class="${cls}" data-tip-ability="${name.replace(/"/g, '&quot;')}">${name}</span>`;
             }
             return match;
@@ -6046,6 +6052,7 @@
 
       function normalizeCommandInput(text) {
         return (text || "")
+          .replace(/['\u2018\u2019]/g, "")
           .trim()
           .toLowerCase()
           .split(/\s+/)
@@ -6487,7 +6494,8 @@
 
         // Abilities without a card of their own.
         abilityTipData["Penance (Self)"] = abilityTipData["Penance"];
-        for (const pet of ["Frostsaber", "Emerald Serpent", "Barrens Boar"]) abilityTipData["Call " + pet] = petTipData[pet];
+        // The button that calls a Hunter's pet goes by the pet's name alone.
+        for (const pet of ["Frostsaber", "Emerald Serpent", "Barrens Boar"]) abilityTipData["Call " + pet] = abilityTipData[pet] = petTipData[pet];
         // A totem and the ability that summons it share a name and a card.
         for (const totem of ["Mana Tide Totem", "Capacitor Totem", "Spirit Link Totem"]) abilityTipData[totem] = petTipData[totem];
         const fury = itemTooltips["Twin Blades of Azzinoth"].lines.find(line => line.type === "active");
@@ -6538,7 +6546,7 @@
         mkgTooltip.classList.add("tip-visible");
       }
 
-      function showAbilityTip(abilityName, abilityClass, e, stolen = false) {
+      function showAbilityTip(abilityName, abilityClass, e, stolen = false, cost = "") {
         const d = abilityTipData[abilityName];
         if (!d) return;
 
@@ -6550,9 +6558,12 @@
         tipName.style.color = col;
         tipName.style.textShadow = `0 0 14px color-mix(in srgb, ${col} 40%, transparent), 0 1px 3px rgba(0,0,0,0.9)`;
 
-        // A stolen ability is free, and only its damage type still applies.
-        tipMeta.textContent = !stolen ? d.meta || ""
-          : ["Cost: Free", ...d.meta.split("  |  ").filter(part => part.startsWith("Type:")), "One use"].join("  |  ");
+        // A button passes what its ability costs right now. Elsewhere the Codex price stands.
+        let meta = (d.meta || "").split("  |  ");
+        if (cost) meta = ["Cost: " + cost, ...meta.filter(part => part && !part.startsWith("Cost:"))];
+        // Of a stolen ability, only the cost and the damage type still apply.
+        if (stolen) meta = [...meta.filter(part => /^(Cost|Type):/.test(part)), "One use"];
+        tipMeta.textContent = meta.join("  |  ");
 
         // Clear item-only fields
         tipStats.textContent = "";

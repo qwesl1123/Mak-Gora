@@ -448,6 +448,8 @@ def scenario_prep_selection_name_uses_current_submission() -> bool:
 def scenario_command_input_normalizes_abilities_and_items() -> bool:
     assert resolver.normalize_command_input(" ring  of   ice ") == "ring_of_ice", "spaces should collapse into underscores"
     assert resolver.normalize_command_input("freeZing trAp") == "freezing_trap", "commands should be case-insensitive"
+    for typed in ("Crusader's Greatsword", "crusader\u2019s  GREATSWORD", "\u2018Crusader\u2018s Greatsword\u2019"):
+        assert resolver.normalize_command_input(typed) == "crusaders_greatsword", "names keep their apostrophes, IDs have none"
     assert resolver.normalize_command_input("rage cristal") == "rage_cristal", "item commands should normalize the same way"
 
     match = make_match("mage", "hunter", seed=321)
@@ -644,8 +646,8 @@ def scenario_demonic_circle_teleport_uses_exact_log_tooltip() -> bool:
 
     assert "function stampAbilityTips(html) {" in duel_html_text, \
         "The existing ability-tooltip stamper must remain present"
-    assert "if (abilityTipData[name]) {" in duel_html_text, \
-        "Ability tooltip stamping must retain its exact abilityTipData lookup"
+    assert "if (abilityTipData[unescapeHtml(name)]) {" in duel_html_text, \
+        "Ability tooltip stamping must look up the plain name, because the line is escaped already"
     assert 'data-tip-ability="${name.replace(/"/g, \'&quot;\')}"' in duel_html_text, \
         "The existing stamper should keep the exact matched ability name as its tooltip key"
 

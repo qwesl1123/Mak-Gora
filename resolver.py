@@ -21,7 +21,7 @@ from .damage_types import (
     normalize_damage_source_kind,
 )
 from .dice import rng_for, roll
-from .rules import base_damage, hit_chance, clamp
+from .rules import base_damage, hit_chance, clamp, minimum_damage
 from ..content.abilities import ABILITIES
 from ..content.classes import CLASSES, class_display_name, normalize_class_id
 from ..content.items import ITEMS
@@ -30,13 +30,15 @@ from ..content.pets import PETS
 
 
 MAX_ABILITY_ID_CHARACTERS = 100
+# No ID has one, but names such as Tiger's Fury do. Phones type the curly ones.
+_APOSTROPHES = str.maketrans("", "", "'\u2018\u2019")
 
 
 def normalize_command_input(text: object) -> str:
     """Normalize player-entered command text to canonical lookup form."""
     if not isinstance(text, str):
         return ""
-    return "_".join(text.strip().lower().split())
+    return "_".join(text.translate(_APOSTROPHES).lower().split())
 
 
 def normalize_player_action(action: object) -> Dict[str, str]:
@@ -2581,7 +2583,7 @@ def resolve_damage_modification_stage(
         modified_damage = modified_damage * (100 + conditional_bonus_pct) // 100
     if death_doubled and modified_damage > 0:
         modified_damage *= 2
-    return modified_damage
+    return minimum_damage(raw_damage, modified_damage)
 
 
 def effect_name(effect_id: str) -> str:
@@ -4268,6 +4270,7 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                     log_parts.append(f"{prefix}Damage Doubled!")
                 if conditional_bonus_pct and reduced > 0:
                     log_parts.append(f"{prefix}Damage increased by {conditional_bonus_pct}%!")
+                hit_log_index = len(log_parts)
                 if reduced > 0:
                     if did_crit:
                         critical_instances.add(len(per_hit_damage_values))
@@ -4371,6 +4374,9 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                             "runic_power": f"generates {gained} runic power.",
                         }.get(resource, str(gain["log"]))
                         log_parts.append(f"{prefix}{resource_log}" + resource_cue(actor, **{resource: gained}))
+                    elif gained > 0:
+                        # Without words of its own, the gain comes with the number of its hit.
+                        log_parts[hit_log_index] += resource_cue(actor, **{resource: gained})
             heal_on_hit = int(ability.get("heal_on_hit", 0) or 0)
             heal_scaling = ability.get("heal_scaling", {}) or {}
             heal_dice = ability.get("heal_dice")
@@ -5572,7 +5578,6 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             )
             remaining = int(pet_result.get("hp_damage", 0) or 0)
             absorbed = int(pet_result.get("absorbed", 0) or 0)
-            flipped_heal = int(pet_result.get("mindgames_healing", 0) or 0)
             breakdown = pet_result.get("absorbed_breakdown", [])
             total_incoming = displayed_damage(pet_result)
             if total_incoming > 0:
@@ -5588,8 +5593,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
                 log.append(pet_log)
             if remaining > 0:
                 pet_total_damage += remaining
-            resolved_hit_total = remaining + flipped_heal
-            if resolved_hit_total > 0 and pet.hp > 0:
+            # Only a packet that landed names its recipient, whatever a shield took of it.
+            if pet_result.get("recipient") is not None and pet.hp > 0:
                 pet_hits.append((pet_label, pet_result))
             if pet.hp <= 0:
                 handle_pet_defeat(target, pet, log=log)
@@ -5779,6 +5784,17 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
             totals = combat_totals_entry(match.combat_totals, sid)
             totals["damage"] += dealt_amount
 
+    def landed_on(cast: ActionResult, hit: DamageApplicationResult) -> PlayerState | PetState | None:
+        """Return who the cast's hit landed on, or None after a miss, a dodge or an immune hit.
+
+        The amount never decides this. A hit that a shield took whole, or that
+        Mindgames turned into healing, has landed.
+        """
+        recipient = hit.get("recipient") or cast.get("landed_recipient")
+        if recipient is None or is_damage_immune(recipient, "physical" if cast["school"] == "physical" else "magic"):
+            return None
+        return recipient
+
     def burst_dots(
         actor_sid: str,
         cast: ActionResult,
@@ -5790,8 +5806,8 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         listed = ability.get("burst_dots", ())
         if not listed:
             return ""
-        recipient = hit.get("recipient") or cast.get("landed_recipient")
-        if recipient is None or is_damage_immune(recipient, "physical" if cast["school"] == "physical" else "magic"):
+        recipient = landed_on(cast, hit)
+        if recipient is None:
             return ""
         label = pet_label or _entity_log_label(recipient)
         names, damages, flips = [], [], []
@@ -5833,15 +5849,12 @@ def _resolve_committed_turn(match: MatchState, payload_key: str) -> None:
         dot_data = ability.get("dot") or {}
         if not dot_data:
             return
-        trigger_total = int(damage_data.get("hp_damage", 0) or 0) + int(damage_data.get("mindgames_healing", 0) or 0)
-        # A fully absorbed hit still landed, so its DoT applies. Immune and
-        # missed hits absorb nothing. A DoT sized by the damage dealt has
-        # nothing to work with there, so it still needs damage past the shield.
-        absorbed = 0 if dot_data.get("from_dealt_damage") else int(damage_data.get("absorbed", 0) or 0)
-        if trigger_total + absorbed <= 0:
+        target = landed_on(result, damage_data)
+        if target is None or (isinstance(target, PetState) and target.hp <= 0):
             return
-        target = damage_data["recipient"]
-        if isinstance(target, PetState) and target.hp <= 0:
+        # A DoT sized by the damage dealt has nothing to work with behind a shield.
+        trigger_total = int(damage_data.get("hp_damage", 0) or 0) + int(damage_data.get("mindgames_healing", 0) or 0)
+        if dot_data.get("from_dealt_damage") and trigger_total <= 0:
             return
         dot_id = dot_data["id"]
         if dot_data.get("from_dealt_damage"):

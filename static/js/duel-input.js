@@ -6,7 +6,7 @@
   const controls = document.querySelector(".controls");
   if (!header || !controls) return;
 
-  let mode = "text", classKey = "", cooldowns = {}, buttonStates = {};
+  let mode = "text", classKey = "", cooldowns = {}, buttonStates = {}, resourceName = "Mana";
   let options = {}, catalogEntries = [];
   let action = null, tiles = [];
   try { if (localStorage.getItem(STORE) === "buttons") mode = "buttons"; } catch {}
@@ -100,6 +100,23 @@
   placeBar();
   const canHover = matchMedia("(hover: hover)");
 
+  // One live price for the corner of the button and for its tooltip.
+  function costOf(tile) {
+    const { cmd } = tile.a;
+    return (buttonStates[cmd] || options.abilities?.[cmd])?.cost?.[bar.dataset.resource] ?? 0;
+  }
+
+  // The button under the mouse, so that its open tooltip follows every snapshot.
+  let hovered = null;
+  function showTip(tile, event) {
+    hovered = { tile, event };
+    showAbilityTip(tile.shown, "log-ability-" + tile.shownClass, event, tile.stolen, costOf(tile) + " " + resourceName);
+  }
+  function hideTip() {
+    hovered = null;
+    hideItemTip();
+  }
+
   // The 77px name area fits 11 Courier characters. Leave the lower
   // right corner of a second line clear for the cost.
   function needsSmallName(name) {
@@ -109,7 +126,7 @@
   }
 
   function build(visible) {
-    hideItemTip();
+    hideTip();
     bar.replaceChildren();
     tiles = [];
     if (!classKey) return;
@@ -124,8 +141,8 @@
         make("span", { className: "mg-cd" }),
       );
       tile.addEventListener("click", () => select(a.cmd));
-      tile.addEventListener("mouseenter", event => canHover.matches && showAbilityTip(tile.shown, "log-ability-" + tile.shownClass, event, tile.stolen));
-      tile.addEventListener("mouseleave", () => canHover.matches && hideItemTip());
+      tile.addEventListener("mouseenter", event => canHover.matches && showTip(tile, event));
+      tile.addEventListener("mouseleave", () => canHover.matches && hideTip());
       tile.a = a;
       dress(tile);
       tiles.push(tile);
@@ -227,6 +244,7 @@
     const resource = data.you_resource;
     bar.style.setProperty("--cost-color", resource?.color || "var(--mana-blue)");
     bar.dataset.resource = resource?.id || "mp";
+    resourceName = resource?.label || "Mana";
     // Discard only unsubmitted picks. The server owns in-flight and accepted actions.
     if (action.state === "selected" && action.cmd !== "pass_turn" &&
         (!visible.some(a => a.cmd === action.cmd) || cooldowns[action.cmd] > 0)) {
@@ -257,7 +275,6 @@
     tiles.forEach(tile => {
       const { cmd } = tile.a;
       const state = buttonStates[cmd];
-      const cost = (state || options.abilities?.[cmd])?.cost?.[bar.dataset.resource];
       const turns = Number(cooldowns[cmd]) || 0;
       const unavailable = turns > 0 || state?.usable === false;
       tile.classList.toggle("is-cooling", turns > 0);
@@ -272,9 +289,10 @@
       tile.classList.toggle("is-selected", !done && pick === cmd);
       tile.classList.toggle("is-locked-in", done && pick === cmd);
       tile.setAttribute("aria-pressed", String(pick === cmd));
-      tile.querySelector(".mg-cost").textContent = cost ?? 0;
+      tile.querySelector(".mg-cost").textContent = costOf(tile);
       tile.querySelector(".mg-cd").textContent = turns > 0 ? turns : "";
     });
+    if (hovered && mkgTooltip.classList.contains("tip-visible")) showTip(hovered.tile, hovered.event);
   }
 
   function setMode(next, save) {

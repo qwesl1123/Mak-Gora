@@ -28,7 +28,7 @@ from harness import (
 )
 from games.duel.engine import periodic_items
 from games.duel.engine.combat_log import damage_phrase, participant_ref
-from .helpers import _add_pet
+from .helpers import _add_pet, _ready_cast
 from .test_admission_and_event_rates import (
     FakeClock, _call, _isolated_admission, _registered_handlers,
 )
@@ -1306,20 +1306,7 @@ def scenario_every_ability_shows_its_resource_changes() -> bool:
             _add_pet(target, "imp")
             if dodged:
                 effects.apply_effect_by_id(target, "blink")
-            if "requires_target_hp_below" in ability:
-                target.res.hp = 100
-            if "requires_form" in ability:
-                effects.apply_form(actor, ability["requires_form"])
-            if "requires_effect" in ability:
-                effects.apply_effect_by_id(actor, ability["requires_effect"])
-            if ability.get("requires_circle"):
-                effects.apply_effect_by_id(actor, "demonic_circle")
-            if ability.get("requires_active_pet"):
-                _add_pet(actor, "pet", "emerald_serpent")
-            if "transform_pet" in ability:
-                _add_pet(actor, "pet", ability["transform_pet"]["from"])
-            if "sacrifice_pet" in ability:
-                _add_pet(actor, "pet", ability["sacrifice_pet"]["templates"][0])
+            _ready_cast(actor, target, ability)
             started = {player.sid: {key: getattr(player.res, key) for key in resources} for player in (actor, target)}
             submit_turn(match, *actions)
             if "transform_pet" in ability:

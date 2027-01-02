@@ -40,6 +40,7 @@ from .helpers import (
     _pet_took_damage_or_died,
     _active_pet,
     _expected_mitigated,
+    _ready_cast,
 )
 
 from .test_classes_abilities import (
@@ -1848,14 +1849,19 @@ def scenario_pet_attacks_use_shared_mitigation_stats() -> bool:
 
 
 def scenario_break_on_damage_and_lifesteal_use_post_mitigation_damage() -> bool:
-    cc_match = make_match("rogue", "mage", seed=4005)
-    rogue_sid, mage_sid = cc_match.players
-    mage = cc_match.state[mage_sid]
-    effects.apply_effect_by_id(mage, "ring_of_ice_freeze", overrides={"duration": 2})
-    mage.stats["def"] = 9999
-    mage.stats["physical_reduction"] = 9999
-    submit_turn(cc_match, "sinister_strike", _DEF_PASS)
-    assert _has_effect(mage, "ring_of_ice_freeze"), "break-on-damage CC should persist when post-mitigation damage is 0"
+    # Armor leaves at least 1 damage, which breaks the freeze. A shield that takes it all does not.
+    for shield in (0, 50):
+        cc_match = make_match("rogue", "mage", seed=4005)
+        rogue, mage = _player_states(cc_match)
+        rogue.stats["acc"] = 1000
+        effects.apply_effect_by_id(mage, "ring_of_ice_freeze", overrides={"duration": 2})
+        mage.stats["def"] = 9999
+        mage.stats["physical_reduction"] = 9999
+        if shield:
+            effects.add_absorb(mage, shield, source_name="Test Shield")
+        submit_turn(cc_match, "basic_attack", _DEF_PASS)
+        assert mage.res.hp_max - mage.res.hp == (0 if shield else 1)
+        assert _has_effect(mage, "ring_of_ice_freeze") == bool(shield), "only HP damage should break the freeze"
 
     life_match = make_match("priest", "warrior", seed=4006)
     priest_sid, warrior_sid = life_match.players
@@ -2837,3 +2843,232 @@ def scenario_physical_proc_immunity():
         submit_turn(match, "fireball", "die_by_sword")
     assert warrior.res.hp == warrior.res.hp_max - 5, list(match.log)
     assert match.combat_totals[mage.sid]["damage"] == 5
+
+
+_WALL = 10 ** 6
+
+
+def _armored_duel(actor_class, seat, *, items=None, enemy="mage", wall=_WALL):
+    """A sure hit, in either seat, on an enemy with every kind of mitigation at once. Every die shows 2."""
+    match = make_match(*(actor_class, enemy)[::seat], *(items, None)[::seat], seed=77)
+    actor, target = _player_states(match)[::seat]
+    actor.stats.update(acc=1000, crit=0)
+    target.stats.update(crit=0, **{"def": wall, "physical_reduction": wall, "magic_resist": wall})
+    target.stats.update(dict.fromkeys(SUBSCHOOL_RESISTANCE_STAT_BY_SUBSCHOOL.values(), wall))
+    target.res.hp = target.res.hp_max = 1000
+    if wall:
+        # Both add up past the cap of 80%.
+        for effect_id in ("barkskin", "iceblock_dr"):
+            effects.apply_effect_by_id(target, "barkskin", overrides={"id": effect_id, "duration": 9, "value": 0.6})
+        assert abs(effects.mitigation_multiplier(target) - 0.2) < 1e-9
+
+    def turn(action, other=_DEF_PASS):
+        submit_turn(match, *(action, other)[::seat], allow_overkill=True)
+        return _turn_lines(match, match.turn)
+
+    return match, actor, target, turn
+
+
+def _armored_pet(owner, name="pet", template="frostsaber"):
+    _add_pet(owner, name, template)
+    pet = owner.pets[name]
+    pet.hp = pet.hp_max = 300
+    pet.stats.update(eva=0, **{"def": _WALL, "magic_resist": _WALL, "physical_reduction": _WALL})
+    pet.action_consumed = True
+    return pet
+
+
+def _shown_damage(match, viewer):
+    """Every damage number of this turn that the viewer sees, in the order of the log."""
+    snap = SOCKETS.snapshot_for(match, viewer.sid)
+    first = len(snap["log"]) - len(_turn_lines(match, match.turn))
+    return [int(snap["log"][index][start:end].split()[0]) for index, ranges in sorted(snap["log_damage"].items())
+            if index >= first for start, end, *_ in ranges]
+
+
+def scenario_every_damaging_ability_deals_at_least_one() -> None:
+    """Cast every damaging ability of every class, new ones included, against all mitigation at once."""
+    covered = 0
+    for ability_id, ability in ABILITIES.items():
+        dot = ability.get("dot") or ability.get("battlefield")
+        if "passive" in ability["tags"] or not (dot or resolver.ability_has_direct_damage(ability)):
+            continue
+        covered += 1
+        weapon = ability.get("requires_weapon")
+        for seat in (1, -1):
+            match, actor, target, turn = _armored_duel(
+                (ability.get("classes") or ["warrior"])[0], seat, items={"weapon": weapon} if weapon else None)
+            pet = _armored_pet(target)
+            for resource in ("mp", "energy", "rage", "runic_power"):
+                setattr(actor.res, resource, getattr(actor.res, f"{resource}_max"))
+            _ready_cast(actor, target, ability)
+            target_hp = target.res.hp
+            lines = turn(ability_id)
+            if not resolver.ability_has_direct_damage(ability):
+                lines += turn(_DEF_PASS)  # A DoT may wait for the next turn with its first tick.
+            lost, pet_lost = target_hp - target.res.hp, 300 - pet.hp
+            hits = ability.get("hits", 1)
+            assert lost >= hits and (pet_lost >= hits or not resolver.is_aoe_ability(ability)), (ability_id, seat, lines)
+            assert 0 not in _shown_damage(match, actor) and "Deals 0" not in " ".join(lines), (ability_id, seat, lines)
+            assert match.combat_totals[actor.sid]["damage"] == lost + pet_lost, (ability_id, seat, lines)
+    assert covered > 60, covered
+
+
+def scenario_minimum_damage_keeps_formulas_shields_and_protection() -> None:
+    # Wherever mitigation left any damage, it leaves exactly as much as before.
+    match, _, target, _ = _armored_duel("warrior", 1, wall=0)
+    for reduction in (0, 0.35, 0.8):
+        target.effects = []
+        effects.apply_effect_by_id(target, "barkskin", overrides={"duration": 9, "value": reduction})
+        for defense in (0, 7, 40, 160, 1000):
+            target.stats["def"] = defense
+            for raw in range(61):
+                old = int(int(raw * (40 / (40 + defense))) * (1.0 - reduction))
+                assert effects.mitigate_damage(raw, target, "physical") == (max(1, old) if raw else 0), (raw, defense, reduction)
+    assert effects.mitigate_damage(-3, target, "physical") <= 0
+
+    def strike(**fields):
+        return {"name": "Test Strike", "classes": ["warrior"], "tags": ["attack", "physical"], "cost": {}, "cooldown": 0,
+                "school": "physical", "damage_type": "physical", **fields}
+
+    with patch.dict(ABILITIES, three_hits=strike(flat_damage=5, hits=3), no_damage=strike(flat_damage=0)):
+        for seat in (1, -1):
+            # Every hit counts for itself.
+            match, warrior, target, turn = _armored_duel("warrior", seat)
+            line = " ".join(turn("three_hits"))
+            assert damage_text(line)[0].count("Deals 1 Physical damage") == 3 and target.res.hp == 997, line
+            # A shield takes what mitigation left, so it can still stop all of it.
+            for shield, hp, left in ((50, 1000, 47), (2, 999, 0)):
+                match, warrior, target, turn = _armored_duel("warrior", seat)
+                effects.add_absorb(target, shield, source_name="Test Shield")
+                turn("three_hits")
+                assert (target.res.hp, effects.absorb_total(target)) == (hp, left)
+                assert match.combat_totals[warrior.sid]["damage"] == 1000 - hp
+            # An ability without damage stays without damage.
+            match, _, target, turn = _armored_duel("warrior", seat)
+            lines = turn("no_damage")
+            assert target.res.hp == 1000 and not _shown_damage(match, target), lines
+            # A miss, a dodge and immunity still deal nothing, to the hit and to a tick.
+            for protection in ("miss", "blink", "evasion", "divine_shield", "die_by_sword", "cyclone"):
+                match, warrior, target, turn = _armored_duel("warrior", seat)
+                effects.apply_effect_by_id(target, "rake", overrides={"duration": 4, "source_sid": warrior.sid, "tick_damage": 5})
+                if protection != "miss":
+                    effects.apply_effect_by_id(target, protection, overrides={"duration": 2})
+                with patch.object(resolver, "hit_chance", lambda *_, hits=protection != "miss": 100 * hits):
+                    lines = turn("three_hits")
+                ticks = protection in ("miss", "blink", "evasion")
+                assert target.res.hp == 1000 - ticks and effects.has_effect(target, "rake"), (protection, lines)
+                assert match.combat_totals[warrior.sid]["damage"] == ticks, (protection, lines)
+
+
+def scenario_minimum_damage_for_ticks_pets_and_items() -> None:
+    for seat in (1, -1):
+        # Bleeds, burns and magical DoTs, on the champion and on a pet.
+        match, warrior, target, turn = _armored_duel("warrior", seat)
+        pet = _armored_pet(target)
+        ticking = ("rake", "burn", "moonfire", "frost_fever")
+        for bearer in (target, pet):
+            for effect_id in ticking:
+                effects.apply_effect_by_id(bearer, effect_id, overrides={"duration": 4, "tick_damage": 3, "source_sid": warrior.sid})
+        lines = turn(_DEF_PASS)
+        assert (1000 - target.res.hp, 300 - pet.hp) == (len(ticking),) * 2, lines
+        assert match.combat_totals[warrior.sid]["damage"] == 2 * len(ticking)
+
+        # Pets, against a champion and against the pet that guards them.
+        for guarded in (False, True):
+            match, hunter, target, turn = _armored_duel("hunter", seat, enemy="hunter")
+            _add_pet(hunter, "cat", "frostsaber")
+            hunter.pets["cat"].stats["acc"] = 1000
+            guard = None
+            if guarded:
+                guard = _guard_with_boar(target, hp=300)
+                guard.stats.update(**{"def": _WALL, "magic_resist": _WALL})
+                guard.action_consumed = True
+            lines = turn(_DEF_PASS)
+            lost = (1000 - target.res.hp, 300 - guard.hp if guard else 0)
+            assert min(lost) == 0 and max(lost) >= 1 and bool(lost[1]) == guarded, (guarded, lines)
+            assert set(_shown_damage(match, hunter)) == {1}, lines
+
+        # Equipment. Each item adds its own packets to the 1 damage of the hit itself.
+        for actor_class, action, item, packets in (
+            ("warrior", "basic_attack", "void_blades", 1),
+            ("warrior", "basic_attack", "thunderfury", 1),
+            ("warrior", "basic_attack", "wand_of_fire", 1),
+            ("rogue", "basic_attack", "steel_daggers", 1),
+            ("warrior", "basic_attack", "twin_blades_azzinoth", 1),
+            ("warrior", "rampage", "twin_blades_azzinoth", 2),
+            ("mage", "fireball", "dragonwrath", 1),
+            ("mage", "arcane_barrage", "dragonwrath", 3),
+        ):
+            match, actor, target, turn = _armored_duel(actor_class, seat, items={"weapon": item})
+            actor.res.rage = actor.res.rage_max
+            _ready_cast(actor, target, ABILITIES[action])
+            rng = random.Random(5)
+            rng.random = lambda: 0.0
+            with patch.object(resolver, "rng_for", lambda *_, rng=rng: rng), patch.object(resolver, "hit_chance", lambda *_: 100):
+                lines = turn(action)
+            hits = ABILITIES[action].get("hits", 1)
+            assert _shown_damage(match, actor) == [1] * (hits + packets), (item, action, lines)
+            assert 1000 - target.res.hp == hits + packets == match.combat_totals[actor.sid]["damage"], (item, action, lines)
+
+        # Vial of Shadows and Chaos Bane strike a champion and their pet on turn 5.
+        for slot, item in (("trinket", "vial_of_shadows"), ("weapon", "shadowmourne")):
+            match, warrior, target, turn = _armored_duel("warrior", seat, items={slot: item})
+            pet = _armored_pet(target)
+            for _ in range(5):
+                pet.action_consumed = True
+                before = target.res.hp, pet.hp
+                lines = turn(_DEF_PASS)
+            assert (before[0] - target.res.hp, before[1] - pet.hp) == (1, 1), (item, lines)
+
+        # The caster's own penalty cannot round a hit away either: 0.9 of 1 is still 1.
+        match, mage, target, turn = _armored_duel("mage", seat, items={"armor": "challengers_chestplate"}, wall=0)
+        mage.res.mp = mage.res.mp_max // 4
+        mage.stats["atk"] = 0
+        assert effects.challenger_resource_stance_mode(mage) == "wrath"
+        with patch.object(resolver, "roll", lambda *_: 1):
+            lines = turn("basic_attack")
+        assert target.res.hp == 999, lines
+
+
+def scenario_minimum_damage_feeds_gains_lifesteal_and_totals() -> None:
+    """What a cast earns still comes from the damage that it really dealt."""
+    for seat in (1, -1):
+        # Rage and Runic Power from damage: 1 for the champion and 1 for their pet.
+        for actor_class, ability_id, resource in (("warrior", "cleave", "rage"), ("death_knight", "blood_boil", "runic_power")):
+            for shield in (0, 50):
+                match, actor, target, turn = _armored_duel(actor_class, seat)
+                pet = _armored_pet(target)
+                if shield:
+                    effects.add_absorb(target, shield, source_name="Test Shield")
+                actor.res.rage = 50 if resource == "rage" else 0
+                cost = ABILITIES[ability_id]["cost"].get(resource, 0)
+                before = getattr(actor.res, resource)
+                lines = turn(ability_id)
+                dealt = (1000 - target.res.hp) + (300 - pet.hp)
+                # Blood Boil's disease has ticked by now too. Its first hit is what pays.
+                earned = 2 if resource == "runic_power" or not shield else 1
+                assert getattr(actor.res, resource) == before - cost + earned, (ability_id, shield, lines)
+                assert match.combat_totals[actor.sid]["damage"] == dealt, (ability_id, shield, lines)
+        # Lifesteal heals for the HP that was taken, and nothing for what a shield took.
+        for actor_class, ability_id, items, hits in (
+            ("warlock", "drain_life", None, 1), ("warrior", "fury_of_azzinoth", {"weapon": "twin_blades_azzinoth"}, 4),
+        ):
+            for shield in (0, 50):
+                match, actor, target, turn = _armored_duel(actor_class, seat, items=items)
+                actor.res.hp = 20
+                if shield:
+                    effects.add_absorb(target, shield, source_name="Test Shield")
+                lines = turn(ability_id)
+                dealt = 1000 - target.res.hp
+                assert (dealt == 0) == bool(shield) and (shield or dealt >= hits), (ability_id, lines)
+                totals = match.combat_totals[actor.sid]
+                assert (actor.res.hp - 20, totals["healing"], totals["damage"]) == (dealt,) * 3, (ability_id, shield, lines)
+        # So does a DoT with lifesteal.
+        match, priest, target, turn = _armored_duel("priest", seat)
+        priest.res.hp = 20
+        turn("vampiric_touch")
+        lines = turn(_DEF_PASS)
+        totals = match.combat_totals[priest.sid]
+        assert totals["damage"] == 1000 - target.res.hp >= 1, lines
+        assert priest.res.hp - 20 == totals["healing"], lines

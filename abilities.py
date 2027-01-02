@@ -519,7 +519,7 @@ ABILITIES = {
         "classes": ["druid"],
         "requires_form": "bear_form",
         "requires_form_log": "Must be in Bear Form.",
-        "resource_gain": {"rage": 15},
+        "on_hit_resource_gains": [{"resource": "rage", "amount": 15}],
     },
     "thrash": {
         "name": "Thrash",

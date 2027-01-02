@@ -195,7 +195,7 @@ window.WHATS_NEW = [
           "An Ambush proc now lasts 2 turns instead of 1. Each new proc restarts the timer.",
           "Warriors get Storm Bolt, a free hammer throw that stuns for 1 turn and gives Rage for the damage it deals.",
           "Dragon Roar's bleed and Wildfire Bomb's burn land even when a shield takes the whole hit.",
-          "Damage over time always deals at least 1, unless the target is immune.",
+          "Every hit that lands now deals at least 1 damage before shields, including each strike of a multi-hit attack, damage over time, pets and equipment.",
           "Frenzied Regeneration heals even when you have only 1 to 3 Rage.",
           "The log says that Astral Shift is ready on the turn it becomes usable, not one turn late.",
           "Champions and pets now hit based on Accuracy minus Evasion, with a minimum of 15% and a maximum of 95%.",

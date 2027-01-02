@@ -21,7 +21,7 @@ from .damage_types import (
     subschool_resistance_stat,
 )
 from .dice import roll
-from .rules import base_damage as calc_base_damage, mitigate
+from .rules import base_damage as calc_base_damage, minimum_damage, mitigate
 
 
 class PlayerProducedHealingEvent(TypedDict, total=False):
@@ -2784,7 +2784,8 @@ def mitigate_damage(
     if current_challenger_mode in ("might", "wrath"):
         for passive in challenger_resource_stance_passives(target):
             incoming_multiplier *= float(passive.get("high_incoming_damage_multiplier" if current_challenger_mode == "might" else "low_incoming_damage_multiplier", 1.0) or 1.0)
-    return int(reduced * mitigation_multiplier(target) * incoming_multiplier)
+    # Every hit, tick, pet attack and item packet is reduced here, before shields.
+    return minimum_damage(raw, int(reduced * mitigation_multiplier(target) * incoming_multiplier))
 
 
 def resolve_incoming_damage(
@@ -3327,7 +3328,7 @@ def trigger_on_hit_passives(
                     if secondary_proc_base_damage is None
                     else int(secondary_proc_base_damage)
                 )
-                extra = int(strike_again_base * multiplier)
+                extra = minimum_damage(strike_again_base, int(strike_again_base * multiplier))
                 if extra > 0:
                     bonus_damage += extra
                     damage_events.append(
@@ -3351,7 +3352,7 @@ def trigger_on_hit_passives(
             intellect = modify_stat(attacker, "int", attacker.stats.get("int", 0))
             raw = int(intellect * int_multiplier) + int(roll_power)
             if attacker_outgoing_multiplier != 1.0:
-                raw = int(raw * attacker_outgoing_multiplier)
+                raw = minimum_damage(raw, int(raw * attacker_outgoing_multiplier))
             if raw <= 0:
                 continue
             reduced = mitigate_damage(
@@ -3402,7 +3403,7 @@ def trigger_on_hit_passives(
                     roll_power,
                 )
             if attacker_outgoing_multiplier != 1.0:
-                raw = int(raw * attacker_outgoing_multiplier)
+                raw = minimum_damage(raw, int(raw * attacker_outgoing_multiplier))
             if raw <= 0:
                 continue
             reduced = mitigate_damage(
@@ -3547,7 +3548,8 @@ def trigger_on_hit_passives(
                         roll_power,
                     )
                 if attacker_outgoing_multiplier != 1.0:
-                    duplicate_raw = int(duplicate_raw * attacker_outgoing_multiplier)
+                    duplicate_raw = minimum_damage(
+                        duplicate_raw, int(duplicate_raw * attacker_outgoing_multiplier))
                 if duplicate_raw <= 0:
                     continue
 
@@ -3900,14 +3902,14 @@ def advance_dot_tick(effect: Dict[str, Any]) -> int:
 
 
 def mitigate_dot_tick(raw_damage: int, target: PlayerState | PetState, effect: Mapping[str, Any]) -> int:
-    """Reduce one tick for whoever carries the DoT. It never rounds down to nothing.
+    """Reduce one tick for whoever carries the DoT.
 
     Immunity is the caller's check, because it does stop a tick completely.
     """
     if effect.get("ignore_mitigation"):
         return raw_damage
     school = normalize_school(effect.get("school") or "physical") or "physical"
-    return max(1, mitigate_damage(raw_damage, target, school, subschool=effect.get("subschool")))
+    return mitigate_damage(raw_damage, target, school, subschool=effect.get("subschool"))
 
 
 def remaining_dot_damage(target, effect):
