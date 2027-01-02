@@ -18,10 +18,10 @@ from harness import (
 PASS = "pass_turn"
 FILES = [f"duel-{name}.js" for name in (
     "fx-stage", "mindgames", "apocalypse", "plagues", "ice-block", "cyclone", "wildfire", "poison", "stealth", "dragon-roar",
-    "turtle-shell", "divine-shield", "druid-forms")]
+    "turtle-shell", "divine-shield", "druid-forms", "pyroblast", "lava-lash")]
 
 
-def _duel(first: str, second: str, *turns, weapon: str | None = None):
+def _duel(first: str, second: str, *turns, weapon: str | None = None, setup=None):
     """Play the turns and return both seats' snapshots, the first player's first."""
     match = make_match(first, second, {"weapon": weapon} if weapon else None)
     for player in _player_states(match):
@@ -29,6 +29,8 @@ def _duel(first: str, second: str, *turns, weapon: str | None = None):
         player.res.hp, player.res.hp_max = 400, 500
         player.res.rage = player.res.runic_power = 100
         effects.remove_stealth(player)
+    if setup:
+        setup(match)
     for actions in turns:
         submit_turn(match, *actions)
     return [SOCKETS.snapshot_for(match, viewer) for viewer in match.players]
@@ -61,6 +63,7 @@ def scenario_class_effects_agree_with_the_log() -> bool:
     evades = pattern(r"evades the attack — Miss!", "g")
     dispels = pattern(r"dispels \d+ [\w ]*effects?\.")
     shifts = pattern(r" shifts into (Bear|Cat|Moonkin|Tree) Form\.")
+    empowers = pattern(r"Empowered by (?:Lava Surge|Flame Dance)!", "g")
     bleed = pattern(r"^Dragon Roar applies bleed on [A-Z][a-z]+(?: [A-Z][a-z]+)?(\(you\))?\.$")
 
     # "to cast ..." begins an effect, and the panel's names keep the ones that last.
@@ -124,6 +127,27 @@ def scenario_class_effects_agree_with_the_log() -> bool:
             line = _line(snapshot, f" to cast {name}")[1]
             found = shifts.search(line)
             assert found and f"{found[1]} Form" == name, line
+
+    # Pyroblast is thrown at its name and lands with its number. Without a hit on the champion it has no such cue.
+    def ready(match, *names):
+        for name in names:
+            effects.apply_effect_by_id(_player_states(match)[0], name)
+
+    def fire_cues(snapshot, ability):
+        index, line = _line(snapshot, f" to cast {ABILITIES[ability]['name']}")
+        return line, [cue for cue in snapshot["log_resources"][index]
+                      if (cue.get("event") or {}).get("kind") == "damage" and cue["event"]["source"] == ability]
+
+    for answer, hits in ((PASS, 1), ("divine_shield", 0)):
+        for snapshot in _duel("mage", "paladin", ("pyroblast", answer), setup=lambda match: ready(match, "hot_streak")):
+            line, cues = fire_cues(snapshot, "pyroblast")
+            assert len(cues) == hits and all(cue["end"] > line.index("Pyroblast") for cue in cues), line
+
+    # Lava Lash is as strong as the number of empowers that its line names.
+    for names in ((), ("lava_surge",), ("flame_dance",), ("lava_surge", "flame_dance")):
+        for snapshot in _duel("shaman", "mage", ("lava_lash", PASS), setup=lambda match: ready(match, *names)):
+            line, cues = fire_cues(snapshot, "lava_lash")
+            assert len(empowers.findall(line)) == len(names) and len(cues) == 1, line
 
     # The smoke of Stealth is for whoever is stealthed, a thief of Vanish too, from the word that hides them on.
     assert "if (stealthed) window.smokeVeil?.wear(" in reader

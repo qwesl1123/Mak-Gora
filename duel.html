@@ -3724,6 +3724,8 @@
     <script src="{{ versioned_static('js/duel-turtle-shell.js') }}"></script>
     <script src="{{ versioned_static('js/duel-divine-shield.js') }}"></script>
     <script src="{{ versioned_static('js/duel-druid-forms.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-pyroblast.js') }}"></script>
+    <script src="{{ versioned_static('js/duel-lava-lash.js') }}"></script>
     <script src="{{ versioned_static('js/duel-shadowmourne.js') }}"></script>
     <script src="{{ versioned_static('js/duel-dragonwrath.js') }}"></script>
     <script src="{{ versioned_static('js/duel-playback.js') }}"></script>
@@ -5965,6 +5967,24 @@
         // "Druid uses Wand of Fire to cast Bear Form. shifts into Bear Form."
         const shifted = window.druidForms && / shifts into (Bear|Cat|Moonkin|Tree) Form\./.exec(text);
         if (shifted) added.push({ end: castOf(shifted[1] + " Form"), act() { druidForms.shift({ card: cardOf(otherSide(struck)), form: shifted[1].toLowerCase() }); } });
+        // "Mage uses Wand of Fire to cast Pyroblast. Roll d10 = 6. Deals 39 Fire damage." The fire gathers at the name, is thrown
+        // just before the number and lands with it. When nothing reaches the champion, it goes out.
+        const pyro = castOf("Pyroblast");
+        if (pyro && window.pyroblast) {
+          const card = cardOf(struck), foe = cardOf(otherSide(struck)), cue = champions.find(({ event }) => event?.kind === "damage" && event.source === "pyroblast"), hit = (ranges || []).find(range => range[1] > pyro);
+          added.push({ end: pyro, act() { pyroblast.gather({ card: foe, foe: card }); } });
+          if (cue && hit) {
+            added.push({ end: hit[0] - 7, act() { pyroblast.hurl(foe); } });
+            cue.act = () => { pyroblast.strike({ card, foe }); show(cue); };
+          } else added.push({ end: Array.from(text).length, act() { pyroblast.loose(foe); } });
+        }
+        // "Shaman uses Wand of Fire to cast Lava Lash. Empowered by Lava Surge! Roll d6 = 5. Empowered by Flame Dance! Deals 30 Fire
+        // damage." The line names everything that empowers the blow, and the blow is as strong as it names things: 0, 1 or 2.
+        const lashed = castOf("Lava Lash") && champions.find(({ event }) => event?.kind === "damage" && event.source === "lava_lash");
+        if (lashed && window.lavaLash) {
+          const heat = (text.match(/Empowered by (?:Lava Surge|Flame Dance)!/g) || []).length;
+          lashed.act = () => { lavaLash.strike({ card: cardOf(lashed.side), heat }); show(lashed); };
+        }
         cues.push(...added);
         cues.sort(inRevealOrder);
       }

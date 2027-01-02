@@ -26,7 +26,7 @@ Core files:
 * `static/js/duel-bar-effects.js`: the one table from a hit or heal to its HP bar effect. `duel-bar-fx.js` is the drawing engine and the other `duel-bar-fx-*.js` files hold the effects.
 * `static/js/duel-bar-looks.js` and `static/css/duel-bar-looks.css`: the animated contents of the HP, mana, rage, energy and Runic Power bars, for champions and pets.
 * `static/js/duel-spirit-link.js` and `static/css/duel-spirit-link.css`: the link that carries HP between a totem and its owner.
-* `static/js/duel-fx-stage.js` and `static/css/duel-special.css`: the one canvas over both champion boxes, for class effects that need more room than a bar. Each effect has its own file: `duel-mindgames.js`, `duel-apocalypse.js`, `duel-plagues.js` (the Death Knight's diseases), `duel-ice-block.js`, `duel-cyclone.js`, `duel-wildfire.js`, `duel-poison.js` (Venom Flask), `duel-stealth.js`, `duel-dragon-roar.js`, `duel-turtle-shell.js` (Aspect of the Turtle), `duel-divine-shield.js` and `duel-druid-forms.js`.
+* `static/js/duel-fx-stage.js` and `static/css/duel-special.css`: the one canvas over both champion boxes, for class effects that need more room than a bar. Each effect has its own file: `duel-mindgames.js`, `duel-apocalypse.js`, `duel-plagues.js` (the Death Knight's diseases), `duel-ice-block.js`, `duel-cyclone.js`, `duel-wildfire.js`, `duel-poison.js` (Venom Flask), `duel-stealth.js`, `duel-dragon-roar.js`, `duel-turtle-shell.js` (Aspect of the Turtle), `duel-divine-shield.js`, `duel-druid-forms.js`, `duel-pyroblast.js` and `duel-lava-lash.js` (three strengths, by how many empowers the line names).
 * `static/js/duel-mobile.js`: phone tap and tooltip interactions, panel expansion and viewport handling. Activate only at the same breakpoint and undo mobile bindings on exit.
 * `tests/regression/`: domain-organized deterministic regression scenarios.
 * `tests/regression/registry.py`: authoritative scenario registration and execution order (`SCENARIOS`, `run_all`, `validate_scenario_registry`).
@@ -1310,7 +1310,8 @@ plays its usual effects. Numbers and the status word stay readable, and one blow
 as one. The wind, the fire, the smoke, the shell, the bubble and the forms go on while the card is
 flipped. The ice and the
 turned bar are on its front. They always move, also with reduced motion. Only the totem,
-Mindgames and Apocalypse draw from one champion to the other. Never do that in a new class effect.
+Mindgames, Apocalypse and Pyroblast draw from one champion to the other. Pyroblast's sun is thrown from the Mage's box
+to the enemy's on purpose, and only when it hits the champion. Never do that in another new class effect unless the owner asks for it.
 Mindgames does so only for damage that the other champion dealt. The event of damage that
 champions dealt to themselves has `self_hit`, so take the source from there and never from the
 `by` of the heal. Dragon Roar shakes the champion and the pet box each at their own first hit.
